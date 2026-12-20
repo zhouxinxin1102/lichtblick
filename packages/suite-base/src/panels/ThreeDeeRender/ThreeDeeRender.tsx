@@ -62,6 +62,8 @@ import {
 import type { LayerSettingsTransform } from "./renderables/FrameAxes";
 import { PublishClickEventMap, PublishClickType } from "./renderables/PublishClickTool";
 import { DEFAULT_PUBLISH_SETTINGS } from "./renderables/PublishSettings";
+import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
+import { projectLayers } from "./semanticLayers";
 import { Shared3DPanelState, ThreeDeeRenderProps } from "./types";
 
 /**
@@ -358,13 +360,20 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
 
   // Rebuild the settings sidebar tree as needed
   useEffect(() => {
-    context.updatePanelSettingsEditor({
+    const tree = projectLayers(
+      settingsTree ?? {},
+      interfaceMode === "3d" ? (topics ?? []) : [],
+      focusedSettingsPath,
       actionHandler,
-      enableFilter: true,
-      focusedPath: focusedSettingsPath,
-      nodes: settingsTree ?? {},
-    });
-  }, [actionHandler, context, focusedSettingsPath, settingsTree]);
+      (names, value) => {
+        const extension = renderer?.sceneExtensions.get(FoxgloveSceneEntities.extensionId);
+        if (extension instanceof FoxgloveSceneEntities) {
+          extension.setLayerVisibility(names, value);
+        }
+      },
+    );
+    context.updatePanelSettingsEditor({ ...tree, enableFilter: true });
+  }, [actionHandler, context, focusedSettingsPath, settingsTree, interfaceMode, topics, renderer]);
 
   // Update the renderer's reference to `config` when it changes. Note that this does *not*
   // automatically update the settings tree.

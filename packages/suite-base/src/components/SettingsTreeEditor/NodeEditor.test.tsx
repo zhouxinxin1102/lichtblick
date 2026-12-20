@@ -20,6 +20,7 @@ import {
   NodeEditorProps,
   SelectVisibilityFilterValue,
 } from "@lichtblick/suite-base/components/SettingsTreeEditor/types";
+import { projectLayers } from "@lichtblick/suite-base/panels/ThreeDeeRender/semanticLayers";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 // Keyed by the last path segment (e.g. "visibilityFilter", "textFilter") since multiple
@@ -693,4 +694,59 @@ describe("NodeEditor inline actions", () => {
       });
     });
   });
+});
+
+it("keeps group scope when collapsed, searched and filtered", () => {
+  const setVisibility = jest.fn();
+  const dispatch = jest.fn();
+  const topics = ["/first", "/second"].map((sourceTopic) => ({
+    name: sourceTopic + "/scene",
+    schemaName: "foxglove.SceneUpdate",
+    derivedOrigin: { sourceTopic, sourceSchema: "Objects", extensionId: "demo" },
+    semanticLayer: {
+      id: "shape",
+      displayName: { en: "Shape" },
+      groupPath: [{ id: "objects", displayName: { en: "Objects", zh: "对象" } }],
+    },
+  }));
+  const tree = projectLayers(
+    {
+      topics: {
+        children: {
+          "/first/scene": { visible: true },
+          "/second/scene": { visible: false },
+          "/plain/topic": { visible: true },
+        },
+      },
+    },
+    topics,
+    undefined,
+    dispatch,
+    setVisibility,
+  );
+  expect(Object.keys(tree.nodes.topics!.children!)).toEqual(["/plain/topic"]);
+  setupFn({
+    path: ["semanticLayers"],
+    settings: tree.nodes.semanticLayers,
+    actionHandler: tree.actionHandler,
+  });
+  expect(screen.getByText("对象 / Objects")).toBeInTheDocument();
+  expect(screen.getByText("Shape (/second/scene)")).toBeInTheDocument();
+  const header = screen.getByTestId("settings__nodeHeaderToggle__semanticLayers");
+  fireEvent.click(header);
+  expect(screen.queryByText("对象 / Objects")).not.toBeInTheDocument();
+  fireEvent.click(header);
+  act(() => {
+    changeVisibilityFilter("visible");
+  });
+  expect(screen.queryByText("Shape (/second/scene)")).not.toBeInTheDocument();
+  act(() => {
+    changeTextFilter("first");
+  });
+  expect(screen.getByText("Shape (/first/scene)")).toBeInTheDocument();
+  expect(setVisibility).not.toHaveBeenCalled();
+  expect(dispatch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByRole("checkbox")[1]!);
+  expect(setVisibility).toHaveBeenCalledTimes(1);
+  expect(setVisibility).toHaveBeenCalledWith(["/first/scene", "/second/scene"], { visible: true });
 });

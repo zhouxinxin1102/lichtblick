@@ -1643,7 +1643,10 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     const toggleTopicVisibility = (value: boolean) => {
       for (const extension of this.sceneExtensions.values()) {
         for (const node of extension.settingsNodes()) {
-          if (node.path[0] === "topics") {
+          if (
+            node.path[0] === "topics" &&
+            !(this.interfaceMode === "3d" && this.topicsByName?.get(node.path[1]!)?.semanticLayer)
+          ) {
             extension.handleSettingsAction({
               action: "update",
               payload: { path: [...node.path, "visible"], input: "boolean", value },

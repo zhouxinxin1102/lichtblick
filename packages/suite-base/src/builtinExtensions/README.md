@@ -16,9 +16,15 @@ After installing the repository dependencies, generate a small public recording 
 node packages/suite-base/src/builtinExtensions/generateDemoObjects.mjs ./demo-objects.mcap
 ```
 
-The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, select the geometry and labels topics separately, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
+The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, expand **Semantic layers → 示例 / Demo → 对象 / Objects**, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
 
 `outputTopicSuffix` is optional on `registerMessageConverter`. It is a nonempty relative path with no empty, `.` or `..` segments. The output name is the source topic followed by `/` and that suffix. Registrations declare outputs at activation time; message content cannot change their names. Duplicate suffixes for the same input schema are rejected during one extension's activation. A derived name colliding with a real topic or another derived name is omitted and logged as an error. Without this option, existing `convertTo` priority, conversion, and sampling behavior remain in place. Derived topics resolve back to their source for normal and range subscriptions. A preloaded derived branch does not include raw or sibling history unless that branch is also preloaded.
+
+### Semantic layers in 3D
+
+A named `foxglove.SceneUpdate` output can declare `semanticLayer` as shown in `DemoObjects.ts`. Supply a classification `id`, a `displayName` with required `en` and optional `zh`, and a nonempty `groupPath` of groups with the same ID and label format. IDs use ASCII letters, digits, underscores or hyphens, with optional dots between nonempty segments. Keep IDs stable when translating labels. Group identity includes the extension namespace, extension ID and ancestor IDs. If labels disagree, the first derived topic in lexical order supplies the group label. Siblings with identical labels show their derived topic names.
+
+Each panel saves settings by derived topic. Expand a leaf to check the source and derived names or change its color. A mixed group click shows all descendants, including filtered and collapsed leaves. Click again to hide them. **Topics** actions affect only ungrouped topics. To verify, search for Geometry, click the Objects group, clear the filter and check both leaves. Reload the layout and compare visibility and color with a second 3D panel.
 
 ### Complete SceneUpdate frames
 

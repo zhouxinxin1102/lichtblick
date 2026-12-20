@@ -251,3 +251,31 @@ it.each([
   expect(console.error).toHaveBeenCalled();
   jest.mocked(console.error).mockClear();
 });
+
+const group = { id: "demo", displayName: { en: "Demo" } };
+const layer = { ...group, groupPath: [group] };
+it.each([
+  { semanticLayer: null },
+  { semanticLayer: { ...layer, id: "bad/id" } },
+  { semanticLayer: { ...layer, displayName: { en: " " } } },
+  { semanticLayer: { ...layer, groupPath: [] } },
+  { semanticLayer: { ...layer, groupPath: [null] } },
+  { semanticLayer: { ...layer, displayName: { en: "Demo", zh: 4 } } },
+  { semanticLayer: layer, outputTopicSuffix: undefined },
+  { semanticLayer: layer, toSchemaName: "other" },
+])("rejects malformed semantic registration %o", (overrides) => {
+  const points = buildContributionPoints(ExtensionBuilder.extensionInfo(), {
+    activate(ctx) {
+      ctx.registerMessageConverter({
+        fromSchemaName: "demo.Objects",
+        toSchemaName: "foxglove.SceneUpdate",
+        outputTopicSuffix: "scene",
+        converter: () => ({}),
+        ...overrides,
+      } as InstalledMessageConverter);
+    },
+  });
+  expect(points.messageConverters).toHaveLength(0);
+  expect(console.error).toHaveBeenCalled();
+  jest.mocked(console.error).mockClear();
+});

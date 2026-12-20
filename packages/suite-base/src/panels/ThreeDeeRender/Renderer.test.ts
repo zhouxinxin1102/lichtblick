@@ -29,7 +29,9 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { RendererConfig } from "./IRenderer";
 import { Renderable } from "./Renderable";
+import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
 import { PrimitivePool } from "./renderables/primitives/PrimitivePool";
+import { projectLayers } from "./semanticLayers";
 
 jest.mock("./Picker", () => {
   const actual = jest.requireActual("./Picker");
@@ -286,6 +288,102 @@ describe("3D Renderer", () => {
         },
       };
     }
+
+    it("isolates semantic group updates from native topics and other panels", () => {
+      const { renderer, flush, ids } = setup();
+      const second = setup().renderer;
+      const group = { id: "demo", displayName: { en: "Demo", zh: "示例" } };
+      const grouped = topics.map((t) => ({
+        ...t,
+        derivedOrigin: { sourceTopic: "/" + t.name, sourceSchema: "demo.Objects" },
+        semanticLayer: {
+          id: "shape",
+          displayName: { en: "Shape" },
+          groupPath: [group, { id: "objects", displayName: { en: "Objects" } }],
+        },
+      }));
+      renderer.setTopics([...grouped, { name: "native", schemaName }]);
+      const extension = renderer.sceneExtensions.get(
+        FoxgloveSceneEntities.extensionId,
+      ) as FoxgloveSceneEntities;
+      const project = () =>
+        projectLayers(
+          renderer.settings.tree(),
+          grouped,
+          ["topics", "geometry"],
+          renderer.settings.handleAction,
+          (names, value) => {
+            extension.setLayerVisibility(names, value);
+          },
+        );
+      renderer.settings.errors.addToTopic("geometry", "sample", "Geometry error");
+      const tree = project();
+      expect(Object.keys(tree.nodes.topics!.children!)).toEqual(["native"]);
+      const path = tree.focusedPath!;
+      expect(path).toHaveLength(4);
+      const siblings = path.slice(0, -1).reduce((nodes, key) => nodes[key]!.children!, tree.nodes);
+      expect(siblings[path.at(-1)!]).toMatchObject({
+        error: "Geometry error",
+        fields: {
+          color: { input: "rgba" },
+          sourceTopic: { value: "/geometry", disabled: true },
+          derivedTopic: { value: "geometry", disabled: true },
+        },
+      });
+      tree.actionHandler({
+        action: "update",
+        payload: { input: "rgba", value: "#112233", path: [...path, "color"] },
+      });
+      expect(renderer.config.topics.geometry).toMatchObject({ color: "#112233" });
+      const toggle = (target: readonly string[], { value }: { value: boolean }) => {
+        project().actionHandler({
+          action: "update",
+          payload: { path: [...target, "visible"], input: "boolean", value },
+        });
+      };
+      toggle(path, { value: false });
+      expect(renderer.config.topics.geometry?.visible).toBe(false);
+      expect(project().nodes.semanticLayers?.groupVisibility).toBe("mixed");
+      const change = jest.fn();
+      renderer.on("configChange", change);
+      toggle(path.slice(0, -1), { value: true });
+      expect(change).toHaveBeenCalledTimes(1);
+      expect(project().nodes.semanticLayers?.groupVisibility).toBe("all");
+      flush(frame("A"));
+      expect(ids()).toBe("A");
+      toggle(["semanticLayers"], { value: false });
+      expect(ids()).toBe("");
+      expect(project().nodes.semanticLayers?.groupVisibility).toBe("none");
+      expect(renderer.config.topics.native?.visible).toBe(true);
+      renderer.settings.handleAction({
+        action: "perform-node-action",
+        payload: { path: ["topics"], id: "show-all" },
+      });
+      expect(renderer.config.topics.geometry?.visible).toBe(false);
+      expect(second.config.topics.geometry?.visible).toBe(true);
+      const restored = new Renderer({
+        ...defaultRendererProps,
+        canvas,
+        config: JSON.parse(JSON.stringify(renderer.config)!) as RendererConfig,
+      });
+      const moved = grouped.map((t) => ({
+        ...t,
+        semanticLayer: { ...t.semanticLayer, displayName: { en: "Renamed" }, groupPath: [group] },
+      }));
+      restored.setTopics(moved);
+      const next = projectLayers(
+        restored.settings.tree(),
+        moved,
+        ["topics", "geometry"],
+        jest.fn(),
+        jest.fn(),
+      );
+      expect(next.focusedPath).toHaveLength(3);
+      expect(restored.config.topics.geometry).toMatchObject({ visible: false, color: "#112233" });
+      restored.dispose();
+      renderer.dispose();
+      second.dispose();
+    });
 
     it("matches ALL geometry with fewer pool operations over repeated cycles", () => {
       const { renderer, children, ids, flush } = setup();

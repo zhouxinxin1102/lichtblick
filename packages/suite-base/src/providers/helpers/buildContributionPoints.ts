@@ -8,6 +8,7 @@ import { CameraModelsMap } from "@lichtblick/den/image/types";
 import Logger from "@lichtblick/log";
 import {
   RegisterMessageConverterArgs,
+  SemanticLabel,
   ExtensionContext,
   TopicAliasFunction,
   ExtensionModule,
@@ -23,6 +24,17 @@ import { ExtensionInfo } from "@lichtblick/suite-base/types/Extensions";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 
 const log = Logger.getLogger(__filename);
+
+function validLabel(label: Partial<SemanticLabel> | undefined): boolean {
+  const name = label?.displayName;
+  return (
+    typeof label?.id === "string" &&
+    /^[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*$/.test(label.id) &&
+    typeof name?.en === "string" &&
+    name.en.trim().length > 0 &&
+    (typeof name.zh === "undefined" || (typeof name.zh === "string" && name.zh.trim().length > 0))
+  );
+}
 
 export function buildContributionPoints(
   extension: ExtensionInfo,
@@ -73,6 +85,23 @@ export function buildContributionPoints(
     registerMessageConverter: <Src>(messageConverter: RegisterMessageConverterArgs<Src>) => {
       const suffix = messageConverter.outputTopicSuffix;
       // Extension modules may be plain JavaScript.
+      const layer = messageConverter.semanticLayer;
+      if (typeof layer !== "undefined") {
+        if (
+          typeof suffix !== "string" ||
+          messageConverter.toSchemaName !== "foxglove.SceneUpdate"
+        ) {
+          throw new Error("Semantic layer requires a named foxglove.SceneUpdate output");
+        }
+        if (
+          !validLabel(layer) ||
+          !Array.isArray(layer.groupPath) ||
+          layer.groupPath.length === 0 ||
+          !Array.from(layer.groupPath).every(validLabel)
+        ) {
+          throw new Error("Invalid semantic layer id, displayName or groupPath");
+        }
+      }
       const mode: unknown = messageConverter.sceneUpdateMode;
       if (
         mode != undefined &&
@@ -136,9 +165,10 @@ export function buildContributionPoints(
       const fn = new Function("module", "require", unwrappedExtensionSource);
       fn(module, require, {});
     }
-    const wrappedExtensionModule = typeof unwrappedExtensionSource === "string"
-      ? module.exports as ExtensionModule
-      : unwrappedExtensionSource;
+    const wrappedExtensionModule =
+      typeof unwrappedExtensionSource === "string"
+        ? (module.exports as ExtensionModule)
+        : unwrappedExtensionSource;
 
     wrappedExtensionModule.activate(ctx);
   } catch (err: unknown) {
