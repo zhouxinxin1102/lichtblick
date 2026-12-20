@@ -5,9 +5,27 @@ import { ExtensionModule } from "@lichtblick/suite";
 import { BuiltinExtensionLoader } from "@lichtblick/suite-base/services/extension/BuiltinExtensionLoader";
 import { ExtensionInfo } from "@lichtblick/suite-base/types/Extensions";
 
+import DemoObjects from "./DemoObjects";
 import HelloWorld from "./HelloWorld";
 
 const extensions: readonly { info: ExtensionInfo; module: ExtensionModule }[] = [
+  {
+    info: {
+      id: "builtin.demo-objects",
+      name: "demo-objects",
+      qualifiedName: "builtin.demo-objects",
+      displayName: "Demo Objects",
+      description: "Synthetic objects to independent geometry and label SceneUpdate topics",
+      homepage: "",
+      keywords: [],
+      license: "MPL-2.0",
+      namespace: "local",
+      publisher: "Lichtblick",
+      version: "1.0.0",
+      source: "builtin",
+    },
+    module: DemoObjects,
+  },
   {
     info: {
       id: "builtin.hello-world",

@@ -71,6 +71,27 @@ export function buildContributionPoints(
     },
 
     registerMessageConverter: <Src>(messageConverter: RegisterMessageConverterArgs<Src>) => {
+      const suffix = messageConverter.outputTopicSuffix;
+      if (suffix != undefined) {
+        if (
+          !suffix ||
+          suffix.split("/").some((part) => !part || part === "." || part === "..") ||
+          suffix.startsWith("/")
+        ) {
+          throw new Error(`Invalid converter output topic suffix: ${suffix}`);
+        }
+        if (
+          messageConverters.some(
+            (existing) =>
+              existing.fromSchemaName === messageConverter.fromSchemaName &&
+              existing.outputTopicSuffix === suffix,
+          )
+        ) {
+          throw new Error(
+            `Duplicate converter output for ${messageConverter.fromSchemaName}/${suffix}`,
+          );
+        }
+      }
       log.debug(
         `Extension ${extension.qualifiedName} registering message converter from: ${messageConverter.fromSchemaName} to: ${messageConverter.toSchemaName}`,
       );

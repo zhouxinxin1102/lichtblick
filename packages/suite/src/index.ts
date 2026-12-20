@@ -617,6 +617,12 @@ export type RegisterMessageConverterArgs<Src> = {
   fromSchemaName: string;
   toSchemaName: string;
   /**
+   * Optional stable output path relative to each source topic (for example `viz/geometry`).
+   * This exposes a separate topic named `${sourceTopic}/${outputTopicSuffix}` with the
+   * `toSchemaName` schema. Omit it for the existing convertTo behavior.
+   */
+  outputTopicSuffix?: string;
+  /**
    * Indicates whether this converter is safe to run when messages are sampled to
    * only the latest-per-render-tick. If false or unset, the converter is treated
    * as needing all messages.

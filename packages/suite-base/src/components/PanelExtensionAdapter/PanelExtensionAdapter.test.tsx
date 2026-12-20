@@ -35,6 +35,63 @@ import PanelExtensionAdapter from "./PanelExtensionAdapter";
 import { BuiltinPanelExtensionContext } from "./types";
 
 describe("PanelExtensionAdapter", () => {
+  it("maps independent derived subscriptions to their shared source", async () => {
+    const sig = signal();
+    const payloads: unknown[] = [];
+    const initPanel = (context: PanelExtensionContext) => {
+      context.subscribe([
+        { topic: "/demo/objects" },
+        { topic: "/demo/objects/viz/geometry", preload: true },
+        { topic: "/demo/objects/viz/labels" },
+      ]);
+      context.subscribe([{ topic: "/demo/objects/viz/labels" }]);
+    };
+    render(
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup
+            fixture={{
+              topics: [{ name: "/demo/objects", schemaName: "demo.Objects" }],
+              messageConverters: [
+                {
+                  fromSchemaName: "demo.Objects",
+                  toSchemaName: "foxglove.SceneUpdate",
+                  outputTopicSuffix: "viz/geometry",
+                  converter: () => ({}),
+                },
+                {
+                  fromSchemaName: "demo.Objects",
+                  toSchemaName: "foxglove.SceneUpdate",
+                  outputTopicSuffix: "viz/labels",
+                  converter: () => ({}),
+                },
+              ],
+              setSubscriptions: (_, payload) => {
+                if (payload.length > 0) {
+                  payloads.push(payload);
+                  if (payloads.length === 2) {
+                    sig.resolve();
+                  }
+                }
+              },
+            }}
+          >
+            <PanelExtensionAdapter config={{}} saveConfig={() => {}} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>,
+    );
+    await act(async () => undefined);
+    await sig;
+    expect(payloads).toEqual([
+      [
+        { topic: "/demo/objects", preloadType: "partial" },
+        { topic: "/demo/objects", preloadType: "full" },
+        { topic: "/demo/objects", preloadType: "partial" },
+      ],
+      [{ topic: "/demo/objects", preloadType: "partial" }],
+    ]);
+  });
   it("should call initPanel", async () => {
     expect.assertions(1);
 

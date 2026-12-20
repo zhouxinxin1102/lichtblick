@@ -70,6 +70,7 @@ import { maybeCast } from "@lichtblick/suite-base/util/maybeCast";
 import { getTelemetry } from "@lichtblick/suite-base/util/telemetry";
 
 import { PanelConfigVersionError } from "./PanelConfigVersionError";
+import { resolveDerivedTopics } from "./derivedTopics";
 import {
   buildPanelTelemetryLabels,
   createPanelFrameTelemetryState,
@@ -586,6 +587,7 @@ function PanelExtensionAdapter(
         const topicToSchemaNameMap = new Map(
           sortedTopics.map((topic) => [topic.name, topic.schemaName]),
         );
+        const derivedTopics = resolveDerivedTopics(sortedTopics, messageConverters);
 
         // Use the same conversion resolution as renderState to identify converters that apply.
         const { topicSchemaConverters } = collateTopicSchemaConversions(
@@ -596,11 +598,13 @@ function PanelExtensionAdapter(
 
         const subscribePayloads = localSubs.map((item): InternalSubscribePayload => {
           const preloadType = item.preload === true ? "full" : "partial";
+          const derived = derivedTopics.get(item.topic);
+          const sourceTopic = derived?.sourceTopic.name ?? item.topic;
 
           // Preload requires full message history, so sampling is never allowed here.
           // Also, if the panel didn't request sampling, default to "needs all".
           if (item.preload === true || item.sampling?.mode !== "latest-per-render-tick") {
-            return { topic: item.topic, preloadType };
+            return { topic: sourceTopic, preloadType };
           }
 
           // Sampling is only allowed if the converter explicitly declares it supports
@@ -608,21 +612,20 @@ function PanelExtensionAdapter(
           // Native/direct paths are denied by default.
           // If allowed, we set both the sampling request and the internal authorization bit.
           // MessagePipeline merge logic strips sampling requests unless authorization is present.
-          const converter = getConverterForSubscription(
-            item,
-            topicToSchemaNameMap,
-            topicSchemaConverters,
-          );
+          const converter =
+            derived?.converter ??
+            getConverterForSubscription(item, topicToSchemaNameMap, topicSchemaConverters);
           const topicSchemaName = topicToSchemaNameMap.get(item.topic);
           const isNativePath =
-            item.convertTo == undefined ||
-            (topicSchemaName != undefined && topicSchemaName === item.convertTo);
+            derived == undefined &&
+            (item.convertTo == undefined ||
+              (topicSchemaName != undefined && topicSchemaName === item.convertTo));
           const samplingAllowed = isNativePath
             ? false
             : converter?.supportsLatestPerRenderTick === true;
 
           return {
-            topic: item.topic,
+            topic: sourceTopic,
             preloadType,
             samplingRequest: samplingAllowed ? item.sampling : undefined,
             samplingAuthorized: samplingAllowed ? true : undefined,

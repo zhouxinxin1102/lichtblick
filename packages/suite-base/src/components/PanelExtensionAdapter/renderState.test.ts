@@ -109,6 +109,56 @@ const setup = (inputOverride: Partial<BuilderRenderStateInput> = {}) => {
   };
 };
 
+describe("derived SceneUpdate render state", () => {
+  it("discovers both outputs and keeps preloaded history scoped to the subscribed branch", () => {
+    const geometry = jest.fn(() => ({ entities: ["geometry"] }));
+    const labels = jest.fn(() => ({ entities: ["labels"] }));
+    const initial = makeInitialState();
+    const input = {
+      ...initial,
+      subscriptions: [{ topic: "test" }, { topic: "test/viz/geometry", preload: true }],
+      messageConverters: [
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "viz/geometry",
+          converter: geometry,
+        },
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "viz/labels",
+          converter: labels,
+        },
+      ],
+    };
+    const build = initRenderStateBuilder();
+    const result = build(input);
+    expect(result?.topics?.slice(-2)).toEqual([
+      { name: "test/viz/geometry", schemaName: "foxglove.SceneUpdate" },
+      { name: "test/viz/labels", schemaName: "foxglove.SceneUpdate" },
+    ]);
+    expect(result?.currentFrame?.map((message) => message.topic)).toEqual([
+      "test",
+      "test/viz/geometry",
+    ]);
+    expect(result?.allFrames?.map((message) => message.topic)).toEqual([
+      "test",
+      "test/viz/geometry",
+    ]);
+    expect(result?.currentFrame?.[1]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
+
+    const paused = build({
+      ...input,
+      currentFrame: undefined,
+      subscriptions: [{ topic: "test/viz/labels", preload: true }],
+    });
+    expect(paused?.currentFrame?.map((message) => message.topic)).toEqual(["test/viz/labels"]);
+    expect(paused?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/labels"]);
+    expect(paused?.currentFrame?.[0]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
+  });
+});
+
 describe("renderState", () => {
   function makeBlock(topic: string, receiveTime: RosTime): any {
     return {

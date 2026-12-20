@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import { SceneEntity, SceneUpdate } from "@foxglove/schemas";
+
+import { ExtensionModule } from "@lichtblick/suite";
+
+type DemoObject = { id: string; x: number; y: number; z: number; label: string };
+type DemoObjectsMessage = { objects: DemoObject[] };
+
+function makeEntity(object: DemoObject, timestamp: { sec: number; nsec: number }): SceneEntity {
+  return {
+    id: object.id,
+    timestamp,
+    frame_id: "map",
+    lifetime: { sec: 0, nsec: 0 },
+    frame_locked: true,
+    metadata: [],
+    arrows: [],
+    cubes: [],
+    spheres: [],
+    cylinders: [],
+    triangles: [],
+    lines: [],
+    texts: [],
+    models: [],
+  };
+}
+
+const DemoObjects: ExtensionModule = {
+  activate(context) {
+    context.registerMessageConverter<DemoObjectsMessage>({
+      fromSchemaName: "demo.Objects",
+      toSchemaName: "foxglove.SceneUpdate",
+      outputTopicSuffix: "viz/geometry",
+      converter: (message, event): SceneUpdate => ({
+        deletions: [],
+        entities: message.objects.map((object) => ({
+          ...makeEntity(object, event.receiveTime),
+          spheres: [
+            {
+              pose: {
+                position: { x: object.x, y: object.y, z: object.z },
+                orientation: { x: 0, y: 0, z: 0, w: 1 },
+              },
+              size: { x: 0.3, y: 0.3, z: 0.3 },
+              color: { r: 0.2, g: 0.6, b: 1, a: 1 },
+            },
+          ],
+        })),
+      }),
+    });
+    context.registerMessageConverter<DemoObjectsMessage>({
+      fromSchemaName: "demo.Objects",
+      toSchemaName: "foxglove.SceneUpdate",
+      outputTopicSuffix: "viz/labels",
+      converter: (message, event): SceneUpdate => ({
+        deletions: [],
+        entities: message.objects.map((object) => ({
+          ...makeEntity(object, event.receiveTime),
+          texts: [
+            {
+              pose: {
+                position: { x: object.x, y: object.y, z: object.z + 0.4 },
+                orientation: { x: 0, y: 0, z: 0, w: 1 },
+              },
+              color: { r: 1, g: 1, b: 1, a: 1 },
+              font_size: 0.2,
+              text: object.label,
+              scale_invariant: false,
+              billboard: true,
+            },
+          ],
+        })),
+      }),
+    });
+  },
+};
+
+export default DemoObjects;
