@@ -109,6 +109,140 @@ const setup = (inputOverride: Partial<BuilderRenderStateInput> = {}) => {
   };
 };
 
+describe("derived SceneUpdate render state", () => {
+  it("discards a source event after the last branch unsubscribes, but keeps it for branch switches", () => {
+    const initial = makeInitialState();
+    const converters = [
+      {
+        fromSchemaName: "schema",
+        toSchemaName: "foxglove.SceneUpdate",
+        outputTopicSuffix: "viz/geometry",
+        converter: (message: unknown) => ({ branch: "geometry", source: message }),
+      },
+      {
+        fromSchemaName: "schema",
+        toSchemaName: "foxglove.SceneUpdate",
+        outputTopicSuffix: "viz/labels",
+        converter: (message: unknown) => ({ branch: "labels", source: message }),
+      },
+    ];
+    const build = initRenderStateBuilder();
+    const geometry = { topic: "test/viz/geometry" };
+    const labels = { topic: "test/viz/labels" };
+    const e1 = initial.currentFrame![0]!;
+    const base = { ...initial, messageConverters: converters };
+    const first = build({ ...base, subscriptions: [geometry] });
+    expect(first?.currentFrame?.[0]?.originalMessageEvent).toBe(e1);
+
+    // Both branches resolve to the same physical topic, so paused switching may replay E1.
+    const switched = build({ ...base, currentFrame: undefined, subscriptions: [labels] });
+    expect(switched?.currentFrame?.map((message) => message.topic)).toEqual([labels.topic]);
+    expect(switched?.currentFrame?.[0]?.originalMessageEvent).toBe(e1);
+
+    build({ ...base, currentFrame: undefined, subscriptions: [{ topic: "test" }] });
+    const fromRaw = build({ ...base, currentFrame: undefined, subscriptions: [geometry] });
+    expect(fromRaw?.currentFrame?.[0]?.originalMessageEvent).toBe(e1);
+
+    build({ ...base, currentFrame: undefined, subscriptions: [] });
+    // An in-flight old frame after unsubscribe must not repopulate the source cache.
+    build({ ...base, currentFrame: [e1], subscriptions: [] });
+    const resumed = build({ ...base, currentFrame: undefined, subscriptions: [geometry] });
+    expect(resumed?.currentFrame).toEqual([]);
+
+    const e2 = { ...e1, receiveTime: { sec: 2, nsec: 0 }, message: { from: "fresh" } };
+    const fresh = build({ ...base, currentFrame: [e2], subscriptions: [geometry] });
+    expect(fresh?.currentFrame?.map((message) => message.topic)).toEqual([geometry.topic]);
+    expect(fresh?.currentFrame?.[0]?.originalMessageEvent).toBe(e2);
+    expect(fresh?.currentFrame?.[0]?.message).toEqual({
+      branch: "geometry",
+      source: e2.message,
+    });
+  });
+  it("discovers both outputs and keeps preloaded history scoped to the subscribed branch", () => {
+    const geometry = jest.fn(() => ({ entities: ["geometry"] }));
+    const labels = jest.fn(() => ({ entities: ["labels"] }));
+    const initial = makeInitialState();
+    const input = {
+      ...initial,
+      subscriptions: [{ topic: "test" }, { topic: "test/viz/geometry", preload: true }],
+      messageConverters: [
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "viz/geometry",
+          converter: geometry,
+        },
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "viz/labels",
+          converter: labels,
+        },
+      ],
+    };
+    const build = initRenderStateBuilder();
+    const result = build(input);
+    expect(result?.topics?.slice(-2)).toEqual([
+      { name: "test/viz/geometry", schemaName: "foxglove.SceneUpdate" },
+      { name: "test/viz/labels", schemaName: "foxglove.SceneUpdate" },
+    ]);
+    expect(result?.currentFrame?.map((message) => message.topic)).toEqual([
+      "test",
+      "test/viz/geometry",
+    ]);
+    expect(result?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/geometry"]);
+    expect(result?.currentFrame?.[1]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
+
+    const paused = build({
+      ...input,
+      currentFrame: undefined,
+      subscriptions: [{ topic: "test/viz/labels", preload: true }],
+    });
+    expect(paused?.currentFrame?.map((message) => message.topic)).toEqual(["test/viz/labels"]);
+    expect(paused?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/labels"]);
+    expect(paused?.currentFrame?.[0]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
+  });
+
+  it("does not preload raw, legacy, or sibling history from a derived source read", () => {
+    const initial = makeInitialState();
+    const state = initRenderStateBuilder()({
+      ...initial,
+      subscriptions: [
+        { topic: "test" },
+        { topic: "test", convertTo: "foxglove.SceneUpdate" },
+        { topic: "test/viz/geometry", preload: true },
+        { topic: "test/viz/labels" },
+      ],
+      messageConverters: [
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          converter: () => ({ legacy: true }),
+        },
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "viz/geometry",
+          converter: () => ({ geometry: true }),
+        },
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "viz/labels",
+          converter: () => ({ labels: true }),
+        },
+      ],
+    });
+    expect(state?.currentFrame?.map((message) => message.topic)).toEqual([
+      "test",
+      "test",
+      "test/viz/geometry",
+      "test/viz/labels",
+    ]);
+    expect(state?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/geometry"]);
+  });
+});
+
 describe("renderState", () => {
   function makeBlock(topic: string, receiveTime: RosTime): any {
     return {

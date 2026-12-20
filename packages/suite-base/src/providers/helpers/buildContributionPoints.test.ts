@@ -192,14 +192,43 @@ describe("buildContributionPoints", () => {
   });
 });
 
-test("activates a directly imported built-in module", () => {
+it("activates a directly imported built-in module", () => {
   const info = {
-    id: "builtin.test", name: "test", qualifiedName: "builtin.test", displayName: "Test",
-    description: "", homepage: "", keywords: [], license: "MPL-2.0", namespace: "local" as const,
-    publisher: "Lichtblick", version: "1.0.0",
+    id: "builtin.test",
+    name: "test",
+    qualifiedName: "builtin.test",
+    displayName: "Test",
+    description: "",
+    homepage: "",
+    keywords: [],
+    license: "MPL-2.0",
+    namespace: "local" as const,
+    publisher: "Lichtblick",
+    version: "1.0.0",
   };
   const points = buildContributionPoints(info, {
-    activate(ctx) { ctx.registerPanel({ name: "Hello", initPanel: () => undefined }); },
+    activate(ctx) {
+      ctx.registerPanel({ name: "Hello", initPanel: () => undefined });
+    },
   });
   expect(points.panels["builtin.test.Hello"]).toBeDefined();
+});
+
+it("rejects duplicate independent outputs during built-in activation", () => {
+  const info = ExtensionBuilder.extensionInfo();
+  const converter = {
+    fromSchemaName: "demo.Objects",
+    toSchemaName: "foxglove.SceneUpdate",
+    outputTopicSuffix: "viz/geometry",
+    converter: () => ({}),
+  };
+  const points = buildContributionPoints(info, {
+    activate(ctx) {
+      ctx.registerMessageConverter(converter);
+      ctx.registerMessageConverter(converter);
+    },
+  });
+  expect(points.messageConverters).toHaveLength(1);
+  expect(console.error).toHaveBeenCalled();
+  jest.mocked(console.error).mockClear();
 });

@@ -9,8 +9,8 @@
 
 /* eslint-disable jest/no-done-callback */
 
-import { render } from "@testing-library/react";
-import { act } from "react";
+import { render, waitFor } from "@testing-library/react";
+import { act, useContext } from "react";
 import { createStore } from "zustand";
 
 import { Condvar, signal } from "@lichtblick/den/async";
@@ -25,6 +25,7 @@ import {
 } from "@lichtblick/suite";
 import MockPanelContextProvider from "@lichtblick/suite-base/components/MockPanelContextProvider";
 import { AlertsContext, AlertsContextStore } from "@lichtblick/suite-base/context/AlertsContext";
+import { ExtensionCatalogContext } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import { PLAYER_CAPABILITIES } from "@lichtblick/suite-base/players/constants";
 import { AdvertiseOptions } from "@lichtblick/suite-base/players/types";
 import * as PanelStateContextProvider from "@lichtblick/suite-base/providers/PanelStateContextProvider";
@@ -35,6 +36,221 @@ import PanelExtensionAdapter from "./PanelExtensionAdapter";
 import { BuiltinPanelExtensionContext } from "./types";
 
 describe("PanelExtensionAdapter", () => {
+  it("reconciles an early derived subscription when topics and converters arrive", async () => {
+    const payloads: string[][] = [];
+    const delivered: string[] = [];
+    let initCount = 0;
+    let catalog: React.ContextType<typeof ExtensionCatalogContext>;
+    const CaptureCatalog = () => {
+      catalog = useContext(ExtensionCatalogContext);
+      return null;
+    };
+    const converter = (schema: string) => ({
+      fromSchemaName: schema,
+      toSchemaName: "foxglove.SceneUpdate",
+      outputTopicSuffix: "viz/geometry",
+      converter: () => ({ entities: [] }),
+    });
+    const setSubscriptions = (_: string, payload: readonly { topic: string }[]) => {
+      if (payload.length > 0) {
+        payloads.push(payload.map((entry) => entry.topic));
+      }
+    };
+    const initPanel = (context: PanelExtensionContext) => {
+      initCount++;
+      context.watch("currentFrame");
+      context.subscribe([{ topic: "/demo/objects/viz/geometry" }]);
+      context.onRender = (state, done) => {
+        delivered.push(...(state.currentFrame ?? []).map((event) => event.topic));
+        done();
+      };
+    };
+    const saveConfig = () => {};
+    const makeFixture = (schema?: string, second = 1): Fixture => ({
+      topics: schema == undefined ? [] : [{ name: "/demo/objects", schemaName: schema }],
+      frame:
+        schema == undefined
+          ? {}
+          : {
+              "/demo/objects": [
+                {
+                  topic: "/demo/objects",
+                  schemaName: schema,
+                  receiveTime: { sec: second, nsec: 0 },
+                  sizeInBytes: 1,
+                  message: {},
+                },
+              ],
+            },
+      setSubscriptions,
+    });
+    const Wrapper = ({ fixture }: { fixture: Fixture }) => (
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup fixture={fixture}>
+            <CaptureCatalog />
+            <PanelExtensionAdapter config={{}} saveConfig={saveConfig} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>
+    );
+    const handle = render(<Wrapper fixture={makeFixture()} />);
+    await act(async () => undefined);
+    expect(payloads.at(-1)).toEqual(["/demo/objects/viz/geometry"]);
+
+    handle.rerender(<Wrapper fixture={makeFixture("demo.Objects")} />);
+    await act(async () => undefined);
+    await act(async () => {
+      catalog?.setState({ installedMessageConverters: [converter("demo.Objects")] });
+    });
+    await waitFor(() => {
+      expect(payloads.at(-1)).toEqual(["/demo/objects"]);
+    });
+    await waitFor(() => {
+      expect(delivered).toContain("/demo/objects/viz/geometry");
+    });
+    const deliveredBeforeMappingChange = delivered.length;
+
+    handle.rerender(<Wrapper fixture={makeFixture("demo.NewObjects")} />);
+    await waitFor(() => {
+      expect(payloads.at(-1)).toEqual(["/demo/objects/viz/geometry"]);
+    });
+    await act(async () => {
+      catalog?.setState({ installedMessageConverters: [converter("demo.NewObjects")] });
+    });
+    await waitFor(() => {
+      expect(payloads.at(-1)).toEqual(["/demo/objects"]);
+    });
+    handle.rerender(<Wrapper fixture={makeFixture("demo.NewObjects", 2)} />);
+    await waitFor(() => {
+      expect(delivered.length).toBeGreaterThan(deliveredBeforeMappingChange);
+    });
+    expect(initCount).toBe(1);
+  });
+  it.each([
+    true,
+    false,
+  ])("authorizes sampling only for the selected converter when derived is safe: %s", async (derivedSafe) => {
+    const sig = signal();
+    let capturedPayload: unknown;
+    const initPanel = (context: PanelExtensionContext) => {
+      context.subscribe([
+        { topic: "/demo/objects/viz/geometry", sampling: { mode: "latest-per-render-tick" } },
+        {
+          topic: "/demo/objects",
+          convertTo: "foxglove.SceneUpdate",
+          sampling: { mode: "latest-per-render-tick" },
+        },
+      ]);
+    };
+    render(
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup
+            fixture={{
+              topics: [{ name: "/demo/objects", schemaName: "demo.Objects" }],
+              messageConverters: [
+                {
+                  fromSchemaName: "demo.Objects",
+                  toSchemaName: "foxglove.SceneUpdate",
+                  outputTopicSuffix: "viz/geometry",
+                  supportsLatestPerRenderTick: derivedSafe,
+                  converter: () => ({}),
+                },
+                {
+                  fromSchemaName: "demo.Objects",
+                  toSchemaName: "foxglove.SceneUpdate",
+                  supportsLatestPerRenderTick: !derivedSafe,
+                  converter: () => ({}),
+                },
+              ],
+              setSubscriptions: (_, payload) => {
+                if (payload.length === 2) {
+                  capturedPayload = payload;
+                  sig.resolve();
+                }
+              },
+            }}
+          >
+            <PanelExtensionAdapter config={{}} saveConfig={() => {}} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>,
+    );
+    await act(async () => undefined);
+    await sig;
+    expect(capturedPayload).toEqual([
+      {
+        topic: "/demo/objects",
+        preloadType: "partial",
+        samplingRequest: derivedSafe ? { mode: "latest-per-render-tick" } : undefined,
+        samplingAuthorized: derivedSafe ? true : undefined,
+      },
+      {
+        topic: "/demo/objects",
+        preloadType: "partial",
+        samplingRequest: derivedSafe ? undefined : { mode: "latest-per-render-tick" },
+        samplingAuthorized: derivedSafe ? undefined : true,
+      },
+    ]);
+  });
+  it("maps independent derived subscriptions to their shared source", async () => {
+    const sig = signal();
+    const payloads: unknown[] = [];
+    const initPanel = (context: PanelExtensionContext) => {
+      context.subscribe([
+        { topic: "/demo/objects" },
+        { topic: "/demo/objects/viz/geometry", preload: true },
+        { topic: "/demo/objects/viz/labels" },
+      ]);
+      context.subscribe([{ topic: "/demo/objects/viz/labels" }]);
+    };
+    render(
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup
+            fixture={{
+              topics: [{ name: "/demo/objects", schemaName: "demo.Objects" }],
+              messageConverters: [
+                {
+                  fromSchemaName: "demo.Objects",
+                  toSchemaName: "foxglove.SceneUpdate",
+                  outputTopicSuffix: "viz/geometry",
+                  converter: () => ({}),
+                },
+                {
+                  fromSchemaName: "demo.Objects",
+                  toSchemaName: "foxglove.SceneUpdate",
+                  outputTopicSuffix: "viz/labels",
+                  converter: () => ({}),
+                },
+              ],
+              setSubscriptions: (_, payload) => {
+                if (payload.length > 0) {
+                  payloads.push(payload);
+                  if (payloads.length === 2) {
+                    sig.resolve();
+                  }
+                }
+              },
+            }}
+          >
+            <PanelExtensionAdapter config={{}} saveConfig={() => {}} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>,
+    );
+    await act(async () => undefined);
+    await sig;
+    expect(payloads).toEqual([
+      [
+        { topic: "/demo/objects", preloadType: "partial" },
+        { topic: "/demo/objects", preloadType: "full" },
+        { topic: "/demo/objects", preloadType: "partial" },
+      ],
+      [{ topic: "/demo/objects", preloadType: "partial" }],
+    ]);
+  });
   it("should call initPanel", async () => {
     expect.assertions(1);
 

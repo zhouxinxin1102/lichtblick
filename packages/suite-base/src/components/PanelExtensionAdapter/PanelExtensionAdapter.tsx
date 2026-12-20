@@ -59,17 +59,20 @@ import {
   InternalSubscribePayload,
   PlayerAlert,
   PlayerPresence,
+  Topic as PlayerTopic,
 } from "@lichtblick/suite-base/players/types";
 import {
   useDefaultPanelTitle,
   usePanelSettingsTreeUpdate,
 } from "@lichtblick/suite-base/providers/PanelStateContextProvider";
+import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 import { PanelConfig, SaveConfig } from "@lichtblick/suite-base/types/panels";
 import { assertNever } from "@lichtblick/suite-base/util/assertNever";
 import { maybeCast } from "@lichtblick/suite-base/util/maybeCast";
 import { getTelemetry } from "@lichtblick/suite-base/util/telemetry";
 
 import { PanelConfigVersionError } from "./PanelConfigVersionError";
+import { resolveDerivedTopics } from "./derivedTopics";
 import {
   buildPanelTelemetryLabels,
   createPanelFrameTelemetryState,
@@ -93,7 +96,7 @@ const log = Logger.getLogger(__filename);
 function getConverterForSubscription(
   sub: Subscription,
   topicToSchemaNameMap: Map<string, string | undefined>,
-  topicSchemaConverters: Map<ConverterKey, { toSchemaName: string }[]>,
+  topicSchemaConverters: Map<ConverterKey, InstalledMessageConverter[]>,
 ): { toSchemaName: string; supportsLatestPerRenderTick?: boolean } | undefined {
   if (!sub.convertTo) {
     return undefined;
@@ -106,7 +109,49 @@ function getConverterForSubscription(
 
   const key = `${sub.topic}\n${String(topicSchemaName ?? "<no-schema>")}` as ConverterKey;
   const convertersForTopic = topicSchemaConverters.get(key) ?? [];
-  return convertersForTopic.find((conv) => conv.toSchemaName === sub.convertTo);
+  return convertersForTopic.find(
+    (conv) => conv.outputTopicSuffix == undefined && conv.toSchemaName === sub.convertTo,
+  );
+}
+
+function resolveSubscribePayloads(
+  subscriptions: readonly Subscription[],
+  sortedTopics: readonly PlayerTopic[],
+  messageConverters: readonly InstalledMessageConverter[] | undefined,
+): InternalSubscribePayload[] {
+  const topicToSchemaNameMap = new Map(sortedTopics.map((topic) => [topic.name, topic.schemaName]));
+  const derivedTopics = resolveDerivedTopics(sortedTopics, messageConverters);
+  const { topicSchemaConverters } = collateTopicSchemaConversions(
+    subscriptions,
+    sortedTopics,
+    messageConverters,
+  );
+
+  return subscriptions.map((item): InternalSubscribePayload => {
+    const preloadType = item.preload === true ? "full" : "partial";
+    const derived = derivedTopics.get(item.topic);
+    const sourceTopic = derived?.sourceTopic.name ?? item.topic;
+    if (item.preload === true || item.sampling?.mode !== "latest-per-render-tick") {
+      return { topic: sourceTopic, preloadType };
+    }
+
+    const converter =
+      derived?.converter ??
+      getConverterForSubscription(item, topicToSchemaNameMap, topicSchemaConverters);
+    const topicSchemaName = topicToSchemaNameMap.get(item.topic);
+    const isNativePath =
+      derived == undefined &&
+      (item.convertTo == undefined ||
+        (topicSchemaName != undefined && topicSchemaName === item.convertTo));
+    const samplingAllowed = isNativePath ? false : converter?.supportsLatestPerRenderTick === true;
+
+    return {
+      topic: sourceTopic,
+      preloadType,
+      samplingRequest: samplingAllowed ? item.sampling : undefined,
+      samplingAuthorized: samplingAllowed ? true : undefined,
+    };
+  });
 }
 
 type VersionedPanelConfig = Record<string, unknown> & { [VERSION_CONFIG_KEY]: number };
@@ -209,8 +254,15 @@ function PanelExtensionAdapter(
   const [forceConversion, setForceConversion] = useState(new Set<string>());
   const [watchedFields, setWatchedFields] = useState(new Set<keyof RenderState>());
   const messageConverters = useExtensionCatalog(selectInstalledMessageConverters);
+  const messageConvertersRef = useLatest(messageConverters);
 
   const [localSubscriptions, setLocalSubscriptions] = useState<Subscription[]>([]);
+  const logicalSubscriptionsRef = useRef<Subscription[]>([]);
+  const lastSubscriptionResolutionRef = useRef<{
+    subscriptions: readonly Subscription[];
+    topics: readonly PlayerTopic[];
+    converters: readonly InstalledMessageConverter[] | undefined;
+  }>();
 
   const [appSettings, setAppSettings] = useState(new Map<string, AppSettingValue>());
   const [subscribedAppSettings, setSubscribedAppSettings] = useState<string[]>([]);
@@ -251,6 +303,33 @@ function PanelExtensionAdapter(
   //
   // This getter allows the extension context to remain stable through pipeline changes
   const getMessagePipelineContext = useMessagePipelineGetter();
+
+  // The extension context stays stable while topics and registrations change. Reconcile its
+  // logical subscriptions against the latest source topics without asking the panel to subscribe again.
+  useEffect(() => {
+    if (!isPanelInitializedRef.current) {
+      return;
+    }
+    const subscriptions = logicalSubscriptionsRef.current;
+    const topics = getMessagePipelineContext().sortedTopics;
+    const previous = lastSubscriptionResolutionRef.current;
+    if (
+      previous?.subscriptions === subscriptions &&
+      previous.topics === topics &&
+      previous.converters === messageConverters
+    ) {
+      return;
+    }
+    lastSubscriptionResolutionRef.current = {
+      subscriptions,
+      topics,
+      converters: messageConverters,
+    };
+    getMessagePipelineContext().setSubscriptions(
+      panelId,
+      resolveSubscribePayloads(subscriptions, topics, messageConverters),
+    );
+  }, [getMessagePipelineContext, localSubscriptions, messageConverters, panelId, sortedTopics]);
 
   // initRenderStateBuilder render produces a function which computes the latest render state from a set of inputs
   // Spiritually its like a reducer
@@ -581,56 +660,19 @@ function PanelExtensionAdapter(
           return item;
         });
 
-        // Resolve topic -> schemaName for converter lookup. If we don't know the schema yet,
-        // we default to no sampling (safe "needs all" behavior).
-        const topicToSchemaNameMap = new Map(
-          sortedTopics.map((topic) => [topic.name, topic.schemaName]),
-        );
-
-        // Use the same conversion resolution as renderState to identify converters that apply.
-        const { topicSchemaConverters } = collateTopicSchemaConversions(
-          localSubs,
-          sortedTopics,
-          messageConverters,
-        );
-
-        const subscribePayloads = localSubs.map((item): InternalSubscribePayload => {
-          const preloadType = item.preload === true ? "full" : "partial";
-
-          // Preload requires full message history, so sampling is never allowed here.
-          // Also, if the panel didn't request sampling, default to "needs all".
-          if (item.preload === true || item.sampling?.mode !== "latest-per-render-tick") {
-            return { topic: item.topic, preloadType };
-          }
-
-          // Sampling is only allowed if the converter explicitly declares it supports
-          // latest-per-render-tick sampling.
-          // Native/direct paths are denied by default.
-          // If allowed, we set both the sampling request and the internal authorization bit.
-          // MessagePipeline merge logic strips sampling requests unless authorization is present.
-          const converter = getConverterForSubscription(
-            item,
-            topicToSchemaNameMap,
-            topicSchemaConverters,
-          );
-          const topicSchemaName = topicToSchemaNameMap.get(item.topic);
-          const isNativePath =
-            item.convertTo == undefined ||
-            (topicSchemaName != undefined && topicSchemaName === item.convertTo);
-          const samplingAllowed = isNativePath
-            ? false
-            : converter?.supportsLatestPerRenderTick === true;
-
-          return {
-            topic: item.topic,
-            preloadType,
-            samplingRequest: samplingAllowed ? item.sampling : undefined,
-            samplingAuthorized: samplingAllowed ? true : undefined,
-          };
-        });
-
+        const pipeline = getMessagePipelineContext();
+        const currentConverters = messageConvertersRef.current;
+        logicalSubscriptionsRef.current = localSubs;
+        lastSubscriptionResolutionRef.current = {
+          subscriptions: localSubs,
+          topics: pipeline.sortedTopics,
+          converters: currentConverters,
+        };
         setLocalSubscriptions(localSubs);
-        setSubscriptions(panelId, subscribePayloads);
+        pipeline.setSubscriptions(
+          panelId,
+          resolveSubscribePayloads(localSubs, pipeline.sortedTopics, currentConverters),
+        );
       },
 
       advertise: capabilities.includes(PLAYER_CAPABILITIES.advertise)
@@ -697,6 +739,12 @@ function PanelExtensionAdapter(
         if (!isMounted()) {
           return;
         }
+        logicalSubscriptionsRef.current = [];
+        lastSubscriptionResolutionRef.current = {
+          subscriptions: logicalSubscriptionsRef.current,
+          topics: getMessagePipelineContext().sortedTopics,
+          converters: messageConvertersRef.current,
+        };
         setLocalSubscriptions([]);
         setSubscriptions(panelId, []);
       },
@@ -898,6 +946,8 @@ function PanelExtensionAdapter(
         onUnmount();
       }
       isPanelInitializedRef.current = false;
+      logicalSubscriptionsRef.current = [];
+      lastSubscriptionResolutionRef.current = undefined;
       panelElement.remove();
       getMessagePipelineContext().setSubscriptions(panelId, []);
       getMessagePipelineContext().setPublishers(panelId, []);

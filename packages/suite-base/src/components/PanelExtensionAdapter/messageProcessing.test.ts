@@ -9,7 +9,137 @@ import { MessageEvent } from "@lichtblick/suite";
 import GlobalVariableBuilder from "@lichtblick/suite-base/testing/builders/GlobalVariableBuilder";
 import MessageEventBuilder from "@lichtblick/suite-base/testing/builders/MessageEventBuilder";
 
-import { convertMessage, forEachSortedArrays } from "./messageProcessing";
+import { resolveDerivedTopics } from "./derivedTopics";
+import {
+  collateTopicSchemaConversions,
+  convertMessage,
+  forEachSortedArrays,
+} from "./messageProcessing";
+
+describe("independent converter outputs", () => {
+  const source = { name: "/demo/objects", schemaName: "demo.Objects" };
+  const otherSource = { name: "/demo/other", schemaName: "demo.Objects" };
+  const geometry = jest.fn(() => ({ entities: ["geometry"] }));
+  const labels = jest.fn(() => ({ entities: ["labels"] }));
+  const converters = [
+    {
+      fromSchemaName: "demo.Objects",
+      toSchemaName: "foxglove.SceneUpdate",
+      outputTopicSuffix: "viz/geometry",
+      converter: geometry,
+    },
+    {
+      fromSchemaName: "demo.Objects",
+      toSchemaName: "foxglove.SceneUpdate",
+      outputTopicSuffix: "viz/labels",
+      converter: labels,
+    },
+  ];
+  const event: MessageEvent = {
+    topic: source.name,
+    schemaName: source.schemaName,
+    receiveTime: { sec: 7, nsec: 4 },
+    sizeInBytes: 12,
+    message: { objects: [] },
+  };
+
+  beforeEach(() => {
+    geometry.mockClear();
+    labels.mockClear();
+  });
+
+  it("discovers two stable names without replacing the source", () => {
+    expect([...resolveDerivedTopics([source, otherSource], converters).keys()]).toEqual([
+      "/demo/objects/viz/geometry",
+      "/demo/objects/viz/labels",
+      "/demo/other/viz/geometry",
+      "/demo/other/viz/labels",
+    ]);
+  });
+
+  it("delivers only the selected branch and preserves the exact source event", () => {
+    const subscription = [{ topic: "/demo/objects/viz/geometry" }, { topic: source.name }];
+    const resolved = collateTopicSchemaConversions(subscription, [source], converters);
+    const output: MessageEvent[] = [];
+    if (resolved.unconvertedSubscriptionTopics.has(event.topic)) {
+      output.push(event);
+    }
+    convertMessage(event, resolved.topicSchemaConverters, output);
+    expect(output.map((message) => message.topic)).toEqual([
+      source.name,
+      "/demo/objects/viz/geometry",
+    ]);
+    expect(output[0]).toBe(event);
+    expect(output[1]?.originalMessageEvent).toBe(event);
+    expect(output[1]?.receiveTime).toBe(event.receiveTime);
+    expect(geometry).toHaveBeenCalledTimes(1);
+    expect(labels).not.toHaveBeenCalled();
+  });
+
+  it("keeps independent topics separate across source topics and subscription changes", () => {
+    const both = collateTopicSchemaConversions(
+      [{ topic: "/demo/objects/viz/geometry" }, { topic: "/demo/other/viz/labels" }],
+      [source, otherSource],
+      converters,
+    );
+    const otherEvent = { ...event, topic: otherSource.name };
+    const output: MessageEvent[] = [];
+    convertMessage(event, both.topicSchemaConverters, output);
+    convertMessage(otherEvent, both.topicSchemaConverters, output);
+    expect(output.map((message) => message.topic)).toEqual([
+      "/demo/objects/viz/geometry",
+      "/demo/other/viz/labels",
+    ]);
+    const labelsOnly = collateTopicSchemaConversions(
+      [{ topic: "/demo/objects/viz/labels" }],
+      [source, otherSource],
+      converters,
+    );
+    const afterChange: MessageEvent[] = [];
+    convertMessage(event, labelsOnly.topicSchemaConverters, afterChange);
+    expect(afterChange.map((message) => message.topic)).toEqual(["/demo/objects/viz/labels"]);
+  });
+
+  it("rejects collisions with real topics and duplicate derived outputs", () => {
+    const real = { name: "/demo/objects/viz/geometry", schemaName: "real.Schema" };
+    expect(resolveDerivedTopics([source, real], converters).has(real.name)).toBe(false);
+    expect(resolveDerivedTopics([source], [...converters, converters[0]!]).has(real.name)).toBe(
+      false,
+    );
+    expect(console.error).toHaveBeenCalled();
+    jest.mocked(console.error).mockClear();
+  });
+
+  it.each([
+    "derived-first",
+    "legacy-first",
+  ])("keeps a legacy convertTo result alongside a derived result (%s)", (order) => {
+    const legacy = jest.fn(() => ({ entities: ["legacy"] }));
+    const legacyConverter = {
+      fromSchemaName: source.schemaName,
+      toSchemaName: "foxglove.SceneUpdate",
+      converter: legacy,
+    };
+    const derivedSubscription = { topic: "/demo/objects/viz/geometry" };
+    const legacySubscription = { topic: source.name, convertTo: "foxglove.SceneUpdate" };
+    const subscriptions =
+      order === "derived-first"
+        ? [derivedSubscription, legacySubscription]
+        : [legacySubscription, derivedSubscription];
+    const resolved = collateTopicSchemaConversions(
+      subscriptions,
+      [source],
+      [converters[0]!, legacyConverter],
+    );
+    const output: MessageEvent[] = [];
+    convertMessage(event, resolved.topicSchemaConverters, output);
+    expect(output.map((message) => message.topic).sort()).toEqual(
+      [source.name, "/demo/objects/viz/geometry"].sort(),
+    );
+    expect(geometry).toHaveBeenCalledTimes(1);
+    expect(legacy).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("forEachSortedArrays", () => {
   it("should not call forEach for empty arrays", () => {

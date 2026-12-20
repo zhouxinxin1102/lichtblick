@@ -6,6 +6,20 @@ The built-in loader supplies metadata and modules directly to the shared catalog
 
 The catalog assigns `source: "builtin"` only for the built-in loader and discards any `source` field supplied by external FOXE metadata. Built-ins cannot be installed or removed at runtime. On refresh, the catalog loads built-ins first and skips external extensions whose local ID or panel ID conflicts with a built-in. On install, conflicting external files remain stored but inactive; the result reports a conflict. There is currently no recovery UI for these retained files. The user must remove or replace the conflicting package outside this catalog flow; the catalog does not delete user files.
 
+## Independent converter outputs
+
+`DemoObjects.ts` is a source-tree example. When a data source exposes a topic with schema `demo.Objects`, it creates two `foxglove.SceneUpdate` topics, `<source>/viz/geometry` and `<source>/viz/labels`. For example, `/demo/objects` produces `/demo/objects/viz/geometry` and `/demo/objects/viz/labels`. The raw `/demo/objects` topic remains `demo.Objects`.
+
+After installing the repository dependencies, generate a small public recording from the repository root and open it in the application:
+
+```sh
+node packages/suite-base/src/builtinExtensions/generateDemoObjects.mjs ./demo-objects.mcap
+```
+
+The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves one synthetic point over five seconds. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, select the geometry and labels topics separately, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
+
+`outputTopicSuffix` is optional on `registerMessageConverter`. It is a nonempty relative path with no empty, `.` or `..` segments. The output name is the source topic followed by `/` and that suffix. Registrations declare outputs at activation time; message content cannot change their names. Duplicate suffixes for the same input schema are rejected during one extension's activation. A derived name colliding with a real topic or another derived name is omitted and logged as an error. Without this option, existing `convertTo` priority, conversion, and sampling behavior remain in place. Derived topics resolve back to their source for normal and range subscriptions. A preloaded derived branch does not include raw or sibling history unless that branch is also preloaded.
+
 ## Validation
 
 Yarn 4.17.0 and project dependencies were installed through the environment proxy. Targeted catalog, contribution, details, and list unit tests passed (86 tests after the latest lifecycle coverage). `yarn run tsc --noEmit` and targeted ESLint passed. `yarn web:serve` compiled and served the page; touching `HelloWorld.tsx` triggered a successful incremental rebuild. `yarn desktop:serve` compiled successfully. The owner will perform interactive Web and Desktop acceptance locally.

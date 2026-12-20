@@ -9,7 +9,6 @@ import * as _ from "lodash-es";
 import memoizeWeak from "memoize-weak";
 import { Writable } from "ts-essentials";
 
-import { filterMap } from "@lichtblick/den/collection";
 import { compare, toSec } from "@lichtblick/rostime";
 import {
   AppSettingValue,
@@ -32,6 +31,7 @@ import {
 import { HoverValue } from "@lichtblick/suite-base/types/hoverValue";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 
+import { resolveDerivedTopics } from "./derivedTopics";
 import {
   collateTopicSchemaConversions,
   convertMessage,
@@ -93,6 +93,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
   // the panel.
   const memoMapDifference = memoizeWeak(mapDifference);
   const memoCollateTopicSchemaConversions = memoizeWeak(collateTopicSchemaConversions);
+  const memoResolveDerivedTopics = memoizeWeak(resolveDerivedTopics);
 
   const prevRenderState: Writable<Immutable<RenderState>> = {};
 
@@ -149,6 +150,13 @@ function initRenderStateBuilder(): BuildRenderStateFn {
       messageConverters,
     );
     const { unconvertedSubscriptionTopics, topicSchemaConverters } = collatedConversions;
+    const derivedTopics = memoResolveDerivedTopics(sortedTopics, messageConverters);
+    const subscribedSourceTopics = new Set(
+      subscriptions.map(
+        (subscription) =>
+          derivedTopics.get(subscription.topic)?.sourceTopic.name ?? subscription.topic,
+      ),
+    );
     const conversionsChanged = prevCollatedConversions !== collatedConversions;
     const newConverters = memoMapDifference(
       topicSchemaConverters,
@@ -159,6 +167,14 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     if (prevSeekTime !== activeData?.lastSeekTime) {
       lastMessageByTopic.clear();
+    }
+    // A paused re-subscription must wait for the pipeline's fresh source event after this
+    // panel has dropped its last branch of that source. Keep the event while another branch
+    // (including raw) still subscribes to the same physical topic.
+    for (const topic of lastMessageByTopic.keys()) {
+      if (!subscribedSourceTopics.has(topic)) {
+        lastMessageByTopic.delete(topic);
+      }
     }
 
     if (watchedFields.has("didSeek")) {
@@ -212,7 +228,10 @@ function initRenderStateBuilder(): BuildRenderStateFn {
             // find any converters that can convert _from_ the schema name of the topic
             // the _to_ names of the converter become additional schema names for the topic entry
             for (const converter of messageConverters) {
-              if (converter.fromSchemaName === topic.schemaName) {
+              if (
+                converter.outputTopicSuffix == undefined &&
+                converter.fromSchemaName === topic.schemaName
+              ) {
                 if (!convertibleTo.includes(converter.toSchemaName)) {
                   convertibleTo.push(converter.toSchemaName);
                 }
@@ -227,7 +246,16 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           return newTopic;
         });
 
-        renderState.topics = topics;
+        renderState.topics = [
+          ...topics,
+          ...Array.from(
+            derivedTopics.values(),
+            ({ name, converter }): Topic => ({
+              name,
+              schemaName: converter.toSchemaName,
+            }),
+          ),
+        ];
         prevSortedTopics = sortedTopics;
       }
     }
@@ -253,10 +281,12 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               topicSchemaConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert },
+              { emitAlert, sourceEvent: messageEvent },
             );
           }
-          lastMessageByTopic.set(messageEvent.topic, messageEvent);
+          if (subscribedSourceTopics.has(messageEvent.topic)) {
+            lastMessageByTopic.set(messageEvent.topic, messageEvent);
+          }
         }
         renderState.currentFrame = postProcessedFrame;
         shouldRender.value = true;
@@ -272,7 +302,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               newConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert },
+              { emitAlert, sourceEvent: messageEvent },
             );
           }
         }
@@ -290,7 +320,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               topicSchemaConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert },
+              { emitAlert, sourceEvent: messageEvent },
             );
           }
         }
@@ -313,10 +343,28 @@ function initRenderStateBuilder(): BuildRenderStateFn {
         shouldRender.value = true;
         const blocksToProcess = newBlocks ?? prevBlocks ?? [];
         const frames: MessageEvent[] = (renderState.allFrames = []);
+        const preloadSubscriptions = subscriptions.filter((sub) => sub.preload === true);
+        const sourcesWithDerivedPreload = new Set(
+          preloadSubscriptions.flatMap((sub) => {
+            const source = derivedTopics.get(sub.topic)?.sourceTopic.name;
+            return source == undefined ? [] : [source];
+          }),
+        );
+        const preloadConversions = memoCollateTopicSchemaConversions(
+          subscriptions.filter(
+            (sub) =>
+              sub.preload === true ||
+              (!derivedTopics.has(sub.topic) && !sourcesWithDerivedPreload.has(sub.topic)),
+          ),
+          sortedTopics,
+          messageConverters,
+        );
         // only populate allFrames with topics that the panel wants to preload
         const topicsToPreloadForPanel = Array.from(
           new Set<string>(
-            filterMap(subscriptions, (sub) => (sub.preload === true ? sub.topic : undefined)),
+            preloadSubscriptions.map(
+              (sub) => derivedTopics.get(sub.topic)?.sourceTopic.name ?? sub.topic,
+            ),
           ),
         );
 
@@ -337,7 +385,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               // allFrames to be a complete set of messages for all subscribed topics so
               // we include all unconverted and converted messages, unlike in
               // currentFrame.
-              if (unconvertedSubscriptionTopics.has(messageEvent.topic)) {
+              if (preloadConversions.unconvertedSubscriptionTopics.has(messageEvent.topic)) {
                 frames.push(messageEvent);
               }
 
@@ -345,10 +393,10 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               if (schemaName) {
                 convertMessage(
                   { ...messageEvent, topicConfig: configTopics[messageEvent.topic] },
-                  topicSchemaConverters,
+                  preloadConversions.topicSchemaConverters,
                   frames,
                   undefined,
-                  { emitAlert },
+                  { emitAlert, sourceEvent: messageEvent },
                 );
               }
             },
@@ -411,6 +459,8 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           { ...messageEvent, topicConfig: configTopics[topic] },
           topicSchemaConverters,
           postProcessedFrame,
+          undefined,
+          { emitAlert, sourceEvent: messageEvent },
         );
       }
 

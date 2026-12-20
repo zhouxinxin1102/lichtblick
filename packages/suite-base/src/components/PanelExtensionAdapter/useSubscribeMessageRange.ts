@@ -14,6 +14,7 @@ import {
 } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import { getTelemetry } from "@lichtblick/suite-base/util/telemetry";
 
+import { resolveDerivedTopics } from "./derivedTopics";
 import { createMessageRangeIterator } from "./messageRangeIterator";
 import {
   buildPanelTelemetryLabels,
@@ -122,7 +123,8 @@ export function useSubscribeMessageRange(
       // already in flight (e.g. an MCAP chunk) still runs to completion.
       // Without start/end, players can still reuse their full-range caches.
       const abortController = new AbortController();
-      const rawBatchIterator = getBatchIterator(topic, {
+      const derived = resolveDerivedTopics(sortedTopics, messageConvertersRef.current).get(topic);
+      const rawBatchIterator = getBatchIterator(derived?.sourceTopic.name ?? topic, {
         start,
         end,
         abort: abortController.signal,

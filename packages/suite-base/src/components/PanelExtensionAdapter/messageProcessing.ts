@@ -14,6 +14,7 @@ import { Topic as PlayerTopic } from "@lichtblick/suite-base/players/types";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 import { formatTimeRaw } from "@lichtblick/suite-base/util/time";
 
+import { derivedTopicName, resolveDerivedTopics } from "./derivedTopics";
 import type { MessageConverterAlertHandler } from "./types";
 
 // Branded string to ensure that users go through the `converterKey` function to compute a lookup key
@@ -23,6 +24,7 @@ type TopicSchemaConverterMap = Map<ConverterKey, InstalledMessageConverter[]>;
 
 type ConvertMessageContext = {
   emitAlert?: MessageConverterAlertHandler;
+  sourceEvent?: Immutable<MessageEvent>;
 };
 
 // Create a string lookup key from a message event
@@ -65,11 +67,17 @@ export function convertMessage(
         continue;
       }
       convertedMessages.push({
-        topic: messageEvent.topic,
+        topic:
+          converter.outputTopicSuffix == undefined
+            ? messageEvent.topic
+            : derivedTopicName(messageEvent.topic, converter.outputTopicSuffix),
         schemaName: converter.toSchemaName,
         receiveTime: messageEvent.receiveTime,
         message: convertedMessage,
-        originalMessageEvent: messageEvent,
+        originalMessageEvent:
+          converter.outputTopicSuffix == undefined
+            ? messageEvent
+            : (context?.sourceEvent ?? messageEvent),
         sizeInBytes: messageEvent.sizeInBytes,
         topicConfig: messageEvent.topicConfig,
       });
@@ -131,12 +139,32 @@ export function collateTopicSchemaConversions(
 ): TopicSchemaConversions {
   const topicSchemaConverters: TopicSchemaConverterMap = new Map();
   const unconvertedSubscriptionTopics = new Set<string>();
+  const derivedTopics = resolveDerivedTopics(sortedTopics, messageConverters);
 
   // Bin the subscriptions into two sets: those which want a conversion and those that do not.
   //
   // For the subscriptions that want a conversion, if the topic schemaName matches the requested
   // convertTo, then we don't need to do a conversion.
   for (const subscription of subscriptions) {
+    const derived = derivedTopics.get(subscription.topic);
+    if (derived) {
+      if (
+        subscription.convertTo != undefined &&
+        subscription.convertTo !== derived.converter.toSchemaName
+      ) {
+        continue;
+      }
+      const key = converterKey(
+        derived.sourceTopic.name,
+        derived.sourceTopic.schemaName ?? "<no-schema>",
+      );
+      const selected = topicSchemaConverters.get(key) ?? [];
+      if (!selected.includes(derived.converter)) {
+        selected.push(derived.converter);
+        topicSchemaConverters.set(key, selected);
+      }
+      continue;
+    }
     if (!subscription.convertTo) {
       unconvertedSubscriptionTopics.add(subscription.topic);
       continue;
@@ -164,7 +192,7 @@ export function collateTopicSchemaConversions(
 
     // We've already stored a converter for this topic to convertTo
     const haveConverter = existingConverters?.find(
-      (conv) => conv.toSchemaName === subscription.convertTo,
+      (conv) => conv.outputTopicSuffix == undefined && conv.toSchemaName === subscription.convertTo,
     );
     if (haveConverter) {
       continue;
@@ -173,6 +201,7 @@ export function collateTopicSchemaConversions(
     // Find a converter that can go from the original topic schema to the target schema
     const converters = (messageConverters ?? []).filter(
       (conv) =>
+        conv.outputTopicSuffix == undefined &&
         conv.fromSchemaName === subscriberTopic.schemaName &&
         conv.toSchemaName === subscription.convertTo,
     );
