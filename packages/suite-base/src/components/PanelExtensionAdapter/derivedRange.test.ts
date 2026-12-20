@@ -37,6 +37,7 @@ it("routes a derived range through its source and converts only the requested br
         fromSchemaName: "demo.Objects",
         toSchemaName: "foxglove.SceneUpdate",
         outputTopicSuffix: "viz/labels",
+        sceneUpdateMode: "snapshot",
         converter: labels,
       },
     ],
@@ -46,6 +47,8 @@ it("routes a derived range through its source and converts only the requested br
     batches.push(batch);
   }
   expect(batches.flat().map((event) => event.topic)).toEqual(["/demo/objects/viz/labels"]);
+  expect(batches[0]?.[0]?.sceneUpdateMode).toBe("snapshot");
+  expect(batches[0]?.[0]?.snapshotSource).toEqual(expect.any(String));
   expect(batches[0]?.[0]?.originalMessageEvent).toBe(source);
   expect(geometry).not.toHaveBeenCalled();
   expect(labels).toHaveBeenCalledTimes(1);

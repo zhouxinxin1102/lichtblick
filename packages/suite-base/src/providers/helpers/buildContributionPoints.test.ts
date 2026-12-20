@@ -232,3 +232,22 @@ it("rejects duplicate independent outputs during built-in activation", () => {
   expect(console.error).toHaveBeenCalled();
   jest.mocked(console.error).mockClear();
 });
+
+it.each([
+  { toSchemaName: "foxglove.SceneUpdate" },
+  { toSchemaName: "demo.Other", outputTopicSuffix: "geometry" },
+])("rejects incompatible snapshot registration %o", (output) => {
+  const points = buildContributionPoints(ExtensionBuilder.extensionInfo(), {
+    activate(ctx) {
+      ctx.registerMessageConverter({
+        fromSchemaName: "demo.Objects",
+        ...output,
+        sceneUpdateMode: "snapshot",
+        converter: () => ({}),
+      });
+    },
+  });
+  expect(points.messageConverters).toHaveLength(0);
+  expect(console.error).toHaveBeenCalled();
+  jest.mocked(console.error).mockClear();
+});

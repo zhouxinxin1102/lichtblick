@@ -117,6 +117,7 @@ describe("derived SceneUpdate render state", () => {
         fromSchemaName: "schema",
         toSchemaName: "foxglove.SceneUpdate",
         outputTopicSuffix: "viz/geometry",
+        sceneUpdateMode: "snapshot" as const,
         converter: (message: unknown) => ({ branch: "geometry", source: message }),
       },
       {
@@ -132,6 +133,7 @@ describe("derived SceneUpdate render state", () => {
     const e1 = initial.currentFrame![0]!;
     const base = { ...initial, messageConverters: converters };
     const first = build({ ...base, subscriptions: [geometry] });
+    expect(first?.currentFrame?.[0]?.sceneUpdateMode).toBe("snapshot");
     expect(first?.currentFrame?.[0]?.originalMessageEvent).toBe(e1);
 
     // Both branches resolve to the same physical topic, so paused switching may replay E1.
@@ -170,6 +172,7 @@ describe("derived SceneUpdate render state", () => {
           fromSchemaName: "schema",
           toSchemaName: "foxglove.SceneUpdate",
           outputTopicSuffix: "viz/geometry",
+          sceneUpdateMode: "snapshot" as const,
           converter: geometry,
         },
         {
@@ -183,7 +186,11 @@ describe("derived SceneUpdate render state", () => {
     const build = initRenderStateBuilder();
     const result = build(input);
     expect(result?.topics?.slice(-2)).toEqual([
-      { name: "test/viz/geometry", schemaName: "foxglove.SceneUpdate" },
+      {
+        name: "test/viz/geometry",
+        snapshotSource: expect.any(String),
+        schemaName: "foxglove.SceneUpdate",
+      },
       { name: "test/viz/labels", schemaName: "foxglove.SceneUpdate" },
     ]);
     expect(result?.currentFrame?.map((message) => message.topic)).toEqual([
@@ -191,6 +198,11 @@ describe("derived SceneUpdate render state", () => {
       "test/viz/geometry",
     ]);
     expect(result?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/geometry"]);
+    expect(result?.currentFrame?.[1]?.sceneUpdateMode).toBe("snapshot");
+    expect(result?.currentFrame?.[0]?.sceneUpdateMode).toBeUndefined();
+    expect(result?.allFrames?.[0]?.sceneUpdateMode).toBe("snapshot");
+    expect(result?.currentFrame?.[1]?.snapshotSource).toBe(result?.topics?.at(-2)?.snapshotSource);
+    expect(result?.allFrames?.[0]?.snapshotSource).toBe(result?.topics?.at(-2)?.snapshotSource);
     expect(result?.currentFrame?.[1]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
 
     const paused = build({
@@ -200,7 +212,16 @@ describe("derived SceneUpdate render state", () => {
     });
     expect(paused?.currentFrame?.map((message) => message.topic)).toEqual(["test/viz/labels"]);
     expect(paused?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/labels"]);
+    expect(paused?.currentFrame?.[0]?.sceneUpdateMode).toBeUndefined();
     expect(paused?.currentFrame?.[0]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
+    const source = paused?.topics?.at(-2)?.snapshotSource;
+    const replaced = build({
+      ...input,
+      currentFrame: undefined,
+      playerState: { ...initial.playerState!, playerId: "replacement" },
+    });
+    expect(replaced?.topics?.at(-2)?.snapshotSource).not.toBe(source);
+    expect(replaced?.currentFrame).toEqual([]);
   });
 
   it("does not preload raw, legacy, or sibling history from a derived source read", () => {

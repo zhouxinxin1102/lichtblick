@@ -57,6 +57,8 @@ export interface Time {
  * A topic is a namespace for specific types of messages
  */
 export type Topic = {
+  /** Opaque identity of a derived snapshot source for renderer lifecycle invalidation. */
+  snapshotSource?: string;
   /**
    * topic name i.e. "/some/topic"
    */
@@ -169,6 +171,10 @@ export type MessageEvent<T = unknown> = {
    * un-converted message event.
    */
   originalMessageEvent?: MessageEvent;
+  /** Identity of the source for a derived snapshot event. */
+  snapshotSource?: string;
+  /** Complete entity set for a named foxglove.SceneUpdate output. Requires a snapshot-aware consumer. */
+  sceneUpdateMode?: "snapshot";
 
   topicConfig?: unknown;
 };
@@ -622,6 +628,8 @@ export type RegisterMessageConverterArgs<Src> = {
    * `toSchemaName` schema. Omit it for the existing convertTo behavior.
    */
   outputTopicSuffix?: string;
+  /** Complete entity set for a named foxglove.SceneUpdate output. Requires a snapshot-aware consumer. */
+  sceneUpdateMode?: "snapshot";
   /**
    * Indicates whether this converter is safe to run when messages are sampled to
    * only the latest-per-render-tick. If false or unset, the converter is treated

@@ -34,6 +34,7 @@ import { LabelPool } from "@lichtblick/three-text";
 import { Input } from "./Input";
 import { MeshUpAxis, ModelCache } from "./ModelCache";
 import { PickedRenderable } from "./Picker";
+import type { Renderable } from "./Renderable";
 import { SceneExtension } from "./SceneExtension";
 import { SettingsManager } from "./SettingsManager";
 import { SharedGeometry } from "./SharedGeometry";
@@ -58,6 +59,7 @@ export type RendererEvents = {
     cursorCoords: { x: number; y: number },
     renderer: IRenderer,
   ) => void;
+  renderableRemoved: (renderable: Renderable, renderer: IRenderer) => void;
   selectedRenderable: (selection: PickedRenderable | undefined, renderer: IRenderer) => void;
   renderableHovered: (
     selections: PickedRenderable[],
@@ -376,6 +378,8 @@ export interface IRenderer extends EventEmitter<RendererEvents> {
   /** Reset any manual view modifications (image mode only). */
   resetView(): void;
 
+  invalidateRenderable(renderable: Renderable): void;
+  getSelectedRenderable(): PickedRenderable | undefined;
   setSelectedRenderable(selection: PickedRenderable | undefined): void;
 
   addMessageEvent(

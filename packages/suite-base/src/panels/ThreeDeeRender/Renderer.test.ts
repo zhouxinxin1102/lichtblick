@@ -6,7 +6,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { FrameTransform, FrameTransforms } from "@foxglove/schemas";
+import { FrameTransform, FrameTransforms, SceneEntityDeletionType } from "@foxglove/schemas";
 import { setupJestCanvasMock } from "jest-canvas-mock";
 import * as THREE from "three";
 
@@ -14,6 +14,7 @@ import { CameraModelsMap } from "@lichtblick/den/image/types";
 import { fromNanoSec, toNanoSec } from "@lichtblick/rostime";
 import { MessageEvent } from "@lichtblick/suite";
 import { Asset, DraggedMessagePath } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
+import { initRenderStateBuilder } from "@lichtblick/suite-base/components/PanelExtensionAdapter/renderState";
 import { Renderer } from "@lichtblick/suite-base/panels/ThreeDeeRender/Renderer";
 import { DEFAULT_SCENE_EXTENSION_CONFIG } from "@lichtblick/suite-base/panels/ThreeDeeRender/SceneExtensionConfig";
 import { DEFAULT_CAMERA_STATE } from "@lichtblick/suite-base/panels/ThreeDeeRender/camera";
@@ -22,10 +23,13 @@ import { CameraStateSettings } from "@lichtblick/suite-base/panels/ThreeDeeRende
 import { DEFAULT_PUBLISH_SETTINGS } from "@lichtblick/suite-base/panels/ThreeDeeRender/renderables/PublishSettings";
 import { TFMessage, TransformStamped } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
 import { makePose } from "@lichtblick/suite-base/panels/ThreeDeeRender/transforms";
+import { PlayerPresence } from "@lichtblick/suite-base/players/types";
 import IAnalytics from "@lichtblick/suite-base/services/IAnalytics";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { RendererConfig } from "./IRenderer";
+import { Renderable } from "./Renderable";
+import { PrimitivePool } from "./renderables/primitives/PrimitivePool";
 
 jest.mock("./Picker", () => {
   const actual = jest.requireActual("./Picker");
@@ -233,6 +237,314 @@ describe("3D Renderer", () => {
     (console.warn as jest.Mock).mockClear();
   });
 
+  describe("derived SceneUpdate snapshots", () => {
+    const schemaName = "foxglove.SceneUpdate";
+    const topics = ["geometry", "sibling", "other"].map((name) => ({
+      name,
+      schemaName,
+      snapshotSource: name,
+    }));
+    function setup() {
+      const renderer = new Renderer({
+        ...defaultRendererProps,
+        canvas,
+        config: {
+          ...defaultRendererConfig,
+          topics: Object.fromEntries(
+            [...topics.map((t) => t.name), "native"].map((name) => [name, { visible: true }]),
+          ),
+        },
+      });
+      renderer.setTopics([...topics, { name: "native", schemaName }]);
+      const extension = renderer.sceneExtensions.get("foxglove.SceneEntities")!;
+      const children = (topic = "geometry") => extension.renderables.get(topic)?.children ?? [];
+      const ids = (topic?: string) =>
+        children(topic)
+          .map((child) => child.userData.entity.id)
+          .sort()
+          .join("");
+      const flush = (...messages: MessageEvent[]) => {
+        renderer.addMessageEventBatch(messages);
+        renderer.animationFrame();
+      };
+      return { renderer, children, ids, flush };
+    }
+    function frame(ids: string, x = 1, topic = "geometry"): MessageEvent {
+      return {
+        topic,
+        schemaName,
+        receiveTime: fromNanoSec(1n),
+        sizeInBytes: 0,
+        ...(topic !== "native" && { sceneUpdateMode: "snapshot" as const, snapshotSource: topic }),
+        message: {
+          entities: Array.from(ids, (id) => ({
+            id,
+            frame_id: "map",
+            timestamp: fromNanoSec(BigInt(x)),
+            cubes: [{ pose: { position: { x } } }],
+          })),
+        },
+      };
+    }
+
+    it("matches ALL geometry with fewer pool operations over repeated cycles", () => {
+      const { renderer, children, ids, flush } = setup();
+      const acquire = jest.spyOn(PrimitivePool.prototype, "acquire");
+      const release = jest.spyOn(PrimitivePool.prototype, "release");
+      const sequence = ["ABC", "AB", "BD", "", "AD"];
+      const geometry = () => children().map((child) => child.userData.entity);
+      const expected = [];
+      for (const [index, set] of sequence.entries()) {
+        const event = frame(set, index);
+        flush({
+          ...event,
+          sceneUpdateMode: undefined,
+          message: {
+            ...(event.message as object),
+            deletions: [{ type: SceneEntityDeletionType.ALL }],
+          },
+        });
+        expected.push(geometry());
+      }
+      renderer.handleSeek(0n);
+      expect(acquire).toHaveBeenCalledTimes(9);
+      expect(release).toHaveBeenCalledTimes(9);
+      for (let cycle = 0; cycle < 3; cycle++) {
+        acquire.mockClear();
+        release.mockClear();
+        const history: THREE.Object3D[][] = [];
+        for (const [index, set] of sequence.entries()) {
+          flush(frame(set, index));
+          expect(ids()).toBe(set);
+          expect(geometry()).toEqual(expected[index]);
+          history.push(children().slice());
+        }
+        expect(history[1]![0]).toBe(history[0]![0]);
+        expect(history[1]![1]).toBe(history[0]![1]);
+        renderer.handleSeek(0n);
+        expect(acquire).toHaveBeenCalledTimes(6);
+        expect(release).toHaveBeenCalledTimes(6);
+      }
+      acquire.mockRestore();
+      release.mockRestore();
+      renderer.dispose();
+    });
+
+    it("preserves order at equal times and isolates panels, siblings and incremental updates", () => {
+      const a = setup();
+      const b = setup();
+      b.flush(frame("A"));
+      a.flush(
+        frame("A", 1, "sibling"),
+        frame("A", 1, "other"),
+        frame("A", 1, "native"),
+        frame("B", 2, "native"),
+        frame("ABC"),
+        frame("AB"),
+        frame("BD"),
+        frame(""),
+      );
+      a.flush();
+      expect(a.ids()).toBe("");
+      expect(a.ids("sibling")).toBe("A");
+      expect(a.ids("other")).toBe("A");
+      expect(a.ids("native")).toBe("AB");
+      expect(b.ids()).toBe("A");
+      a.flush(frame("AD"));
+      expect(a.children()[0]).not.toBe(b.children()[0]);
+      a.renderer.dispose();
+      b.renderer.dispose();
+    });
+
+    it("keeps incremental lifetime and matching-ID deletion independent of snapshots", () => {
+      const { renderer, flush, ids } = setup();
+      flush(frame("A"), frame("AB", 1, "native"), {
+        ...frame("", 1, "native"),
+        message: {
+          deletions: [{ type: SceneEntityDeletionType.MATCHING_ID, id: "A" }],
+          entities: [{ id: "C", lifetime: { nsec: 1 }, frame_id: "map", cubes: [{}] }],
+        },
+      });
+      expect(ids("native")).toBe("BC");
+      renderer.setCurrentTime(3n);
+      flush();
+      expect(ids("native")).toBe("B");
+      expect(ids()).toBe("A");
+      renderer.dispose();
+    });
+
+    it("rejects invalid frames atomically and deselects replaced primitive types", () => {
+      const { renderer, children, flush, ids } = setup();
+      flush(frame("A"));
+      const selected = children()[0] as Renderable;
+      renderer.setSelectedRenderable({ renderable: selected });
+      const acquire = jest.spyOn(PrimitivePool.prototype, "acquire");
+      const release = jest.spyOn(PrimitivePool.prototype, "release");
+      const errors = jest.spyOn(renderer.settings.errors, "addToTopic");
+      for (const message of [
+        {},
+        { entities: [{ id: "B" }, {}] },
+        frame("BB").message,
+        { entities: [{ id: "A", cubes: {} }] },
+        { entities: [{ id: "A", cubes: [null] }] },
+        { entities: [{ id: "A", timestamp: "bad" }] },
+        {
+          entities: [
+            { id: "B", cubes: [{}] },
+            { id: "C", cubes: [{ size: { x: {} } }] },
+          ],
+        },
+        { entities: [{ id: "B", texts: [{ text: 42 }] }] },
+        { entities: [{ id: "C", lifetime: { sec: 1 } }] },
+        { entities: [], deletions: [{}] },
+      ]) {
+        flush({ ...frame(""), message });
+        expect(ids()).toBe("A");
+        expect(errors).toHaveBeenCalledWith("geometry", "INVALID_SNAPSHOT", expect.any(String));
+        errors.mockClear();
+      }
+      expect(acquire).not.toHaveBeenCalled();
+      expect(release).not.toHaveBeenCalled();
+      expect(children()[0]).toBe(selected);
+      acquire.mockRestore();
+      release.mockRestore();
+      flush({
+        ...frame(""),
+        message: { entities: [{ id: "A", frame_id: "map", spheres: [{}] }] },
+      });
+      expect(children()[0]).not.toBe(selected);
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      renderer.dispose();
+    });
+
+    it.each([
+      "seek",
+      "hide",
+      "dispose",
+    ])("invalidates selection without rendering during %s", (operation) => {
+      const { renderer, flush, children } = setup();
+      flush(frame("A"));
+      const a = children()[0] as Renderable;
+      renderer.setSelectedRenderable({ renderable: a });
+      const removed = jest.fn();
+      renderer.on("renderableRemoved", removed);
+      const draw = jest.spyOn(renderer.gl, "render");
+      draw.mockClear();
+      if (operation === "seek") {
+        renderer.handleSeek(renderer.currentTime);
+      } else if (operation === "hide") {
+        renderer.updateConfig((config) => {
+          config.topics.geometry = { visible: false };
+        });
+      } else {
+        renderer.dispose();
+      }
+      expect(removed).toHaveBeenCalledWith(a, renderer);
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      expect(draw).not.toHaveBeenCalled();
+      if (operation !== "dispose") {
+        renderer.dispose();
+      }
+    });
+
+    it("rejects delayed adapter events after a same-name player replacement", () => {
+      const { renderer, flush, ids } = setup();
+      const topic = "source/geometry";
+      renderer.updateConfig((config) => {
+        config.topics[topic] = { visible: true };
+      });
+      const build = initRenderStateBuilder();
+      const makeState = (playerId: string, idsForFrame: string) => {
+        const source = { ...frame(idsForFrame), topic: "source", schemaName: "demo.Source" };
+        const state = build({
+          appSettings: undefined,
+          colorScheme: undefined,
+          hoverValue: undefined,
+          sharedPanelState: undefined,
+          watchedFields: new Set(["topics", "currentFrame"]),
+          globalVariables: {},
+          forceConversion: new Set(),
+          currentFrame: [source],
+          sortedTopics: [{ name: source.topic, schemaName: source.schemaName }],
+          subscriptions: [{ topic }, { topic: source.topic }],
+          playerState: {
+            playerId,
+            presence: PlayerPresence.PRESENT,
+            progress: {},
+            capabilities: [],
+            profile: undefined,
+          },
+          messageConverters: [
+            {
+              fromSchemaName: source.schemaName,
+              toSchemaName: schemaName,
+              sceneUpdateMode: "snapshot",
+              outputTopicSuffix: "geometry",
+              converter: (message) => message,
+            },
+          ],
+        })!;
+        return { topics: state.topics!, event: state.currentFrame![1]! };
+      };
+      const previous = makeState("previous", "A");
+      renderer.setTopics(previous.topics);
+      flush(previous.event);
+      expect(ids(topic)).toBe("A");
+      const next = makeState("next", "D");
+      renderer.setTopics(next.topics);
+      flush(previous.event);
+      expect(ids(topic)).toBe("");
+      flush(next.event, previous.event);
+      expect(ids(topic)).toBe("D");
+      renderer.dispose();
+    });
+
+    it("discards active and queued snapshots across hide, remap and random seeks", () => {
+      const { renderer, flush, ids } = setup();
+      flush(frame("A"));
+      renderer.addMessageEvent(frame("B"));
+      renderer.updateConfig((config) => {
+        config.topics.geometry = { visible: false };
+      });
+      flush(frame("Z"));
+      renderer.updateConfig((config) => {
+        config.topics.geometry = { visible: true };
+      });
+      flush();
+      expect(ids()).toBe("");
+      flush(frame("C"));
+      renderer.addMessageEvent(frame("B"));
+      renderer.setTopics([{ name: "geometry", schemaName, snapshotSource: "replacement" }]);
+      flush(frame("B"));
+      expect(ids()).toBe("");
+      flush({ ...frame("C"), snapshotSource: "replacement" });
+      expect(ids()).toBe("C");
+      for (const [time, set] of [
+        [5, "AD"],
+        [4, ""],
+        [1, "ABC"],
+        [3, "BD"],
+        [3, "AB"],
+      ] as const) {
+        renderer.addMessageEvent(frame("Z"));
+        const old = renderer.currentTime;
+        renderer.setCurrentTime(BigInt(time));
+        renderer.handleSeek(old);
+        flush();
+        expect(ids()).toBe("");
+        flush({
+          ...frame(set),
+          snapshotSource: "replacement",
+          receiveTime: fromNanoSec(BigInt(time)),
+        });
+        expect(ids()).toBe(set);
+      }
+      renderer.setTopics([]);
+      flush({ ...frame("Z"), snapshotSource: "replacement" });
+      expect(ids()).toBe("");
+      renderer.dispose();
+    });
+  });
   it("constructs a renderer without error", () => {
     expect(() => new Renderer({ ...defaultRendererProps, canvas })).not.toThrow();
   });

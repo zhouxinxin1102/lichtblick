@@ -37,6 +37,7 @@ const DemoObjects: ExtensionModule = {
       fromSchemaName: "demo.Objects",
       toSchemaName: "foxglove.SceneUpdate",
       outputTopicSuffix: "viz/geometry",
+      sceneUpdateMode: "snapshot",
       converter: (message, event): SceneUpdate => ({
         deletions: [],
         entities: message.objects.map((object) => ({

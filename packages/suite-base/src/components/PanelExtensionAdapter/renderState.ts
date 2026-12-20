@@ -31,7 +31,7 @@ import {
 import { HoverValue } from "@lichtblick/suite-base/types/hoverValue";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 
-import { resolveDerivedTopics } from "./derivedTopics";
+import { resolveDerivedTopics, snapshotSource } from "./derivedTopics";
 import {
   collateTopicSchemaConversions,
   convertMessage,
@@ -87,6 +87,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
   let prevSharedPanelState: BuilderRenderStateInput["sharedPanelState"];
   let prevCurrentFrame: Immutable<RenderState["currentFrame"]>;
   let prevCollatedConversions: undefined | TopicSchemaConversions;
+  let previousPlayerId: string | undefined;
   const lastMessageByTopic = new Map<string, MessageEvent>();
 
   // Pull these memoized versions into the closure so they are scoped to the lifetime of
@@ -165,7 +166,9 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     const variablesChanged = globalVariables !== prevVariables;
 
-    if (prevSeekTime !== activeData?.lastSeekTime) {
+    const playerChanged = previousPlayerId !== playerState?.playerId;
+    previousPlayerId = playerState?.playerId;
+    if (playerChanged || prevSeekTime !== activeData?.lastSeekTime) {
       lastMessageByTopic.clear();
     }
     // A paused re-subscription must wait for the pipeline's fresh source event after this
@@ -213,7 +216,11 @@ function initRenderStateBuilder(): BuildRenderStateFn {
     }
 
     if (watchedFields.has("topics")) {
-      if (sortedTopics !== prevSortedTopics || prevMessageConverters !== messageConverters) {
+      if (
+        playerChanged ||
+        sortedTopics !== prevSortedTopics ||
+        prevMessageConverters !== messageConverters
+      ) {
         shouldRender.value = true;
 
         const topics = sortedTopics.map((topic): Topic => {
@@ -250,7 +257,15 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           ...topics,
           ...Array.from(
             derivedTopics.values(),
-            ({ name, converter }): Topic => ({
+            ({ name, converter, sourceTopic }): Topic => ({
+              ...(converter.sceneUpdateMode === "snapshot" && {
+                snapshotSource: snapshotSource(
+                  playerState?.playerId,
+                  sourceTopic.name,
+                  sourceTopic.schemaName,
+                  converter,
+                ),
+              }),
               name,
               schemaName: converter.toSchemaName,
             }),
@@ -281,7 +296,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               topicSchemaConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent },
+              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
             );
           }
           if (subscribedSourceTopics.has(messageEvent.topic)) {
@@ -302,7 +317,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               newConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent },
+              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
             );
           }
         }
@@ -320,7 +335,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               topicSchemaConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent },
+              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
             );
           }
         }
@@ -396,7 +411,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
                   preloadConversions.topicSchemaConverters,
                   frames,
                   undefined,
-                  { emitAlert, sourceEvent: messageEvent },
+                  { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
                 );
               }
             },
@@ -460,7 +475,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           topicSchemaConverters,
           postProcessedFrame,
           undefined,
-          { emitAlert, sourceEvent: messageEvent },
+          { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
         );
       }
 

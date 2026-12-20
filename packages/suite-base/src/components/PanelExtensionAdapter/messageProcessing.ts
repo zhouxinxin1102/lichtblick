@@ -14,7 +14,7 @@ import { Topic as PlayerTopic } from "@lichtblick/suite-base/players/types";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 import { formatTimeRaw } from "@lichtblick/suite-base/util/time";
 
-import { derivedTopicName, resolveDerivedTopics } from "./derivedTopics";
+import { derivedTopicName, resolveDerivedTopics, snapshotSource } from "./derivedTopics";
 import type { MessageConverterAlertHandler } from "./types";
 
 // Branded string to ensure that users go through the `converterKey` function to compute a lookup key
@@ -23,6 +23,7 @@ export type ConverterKey = Opaque<string, "ConverterKey">;
 type TopicSchemaConverterMap = Map<ConverterKey, InstalledMessageConverter[]>;
 
 type ConvertMessageContext = {
+  playerId?: string;
   emitAlert?: MessageConverterAlertHandler;
   sourceEvent?: Immutable<MessageEvent>;
 };
@@ -72,6 +73,15 @@ export function convertMessage(
             ? messageEvent.topic
             : derivedTopicName(messageEvent.topic, converter.outputTopicSuffix),
         schemaName: converter.toSchemaName,
+        ...(converter.sceneUpdateMode === "snapshot" && {
+          sceneUpdateMode: converter.sceneUpdateMode,
+          snapshotSource: snapshotSource(
+            context?.playerId,
+            messageEvent.topic,
+            messageEvent.schemaName,
+            converter,
+          ),
+        }),
         receiveTime: messageEvent.receiveTime,
         message: convertedMessage,
         originalMessageEvent:

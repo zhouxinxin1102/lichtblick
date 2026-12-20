@@ -109,6 +109,7 @@ export type MessageConverterAlertHandler = (
 ) => void;
 
 export type CreateMessageRangeIteratorParams = {
+  playerId?: string;
   topic: string;
   convertTo?: string;
   rawBatchIterator: AsyncIterableIterator<Readonly<IteratorResult>>;

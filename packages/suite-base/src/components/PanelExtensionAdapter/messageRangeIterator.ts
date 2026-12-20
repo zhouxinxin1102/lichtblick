@@ -63,6 +63,7 @@ export function createMessageRangeIterator(params: CreateMessageRangeIteratorPar
     sortedTopics,
     messageConverters,
     emitAlert,
+    playerId,
     onBatch,
     abortController = new AbortController(),
     onQuiescent,
@@ -149,6 +150,7 @@ export function createMessageRangeIterator(params: CreateMessageRangeIteratorPar
           if (topicSchemaConverters.size > 0) {
             convertMessage(msgEvent, topicSchemaConverters, batchMessages, undefined, {
               emitAlert,
+              playerId,
             });
           }
 

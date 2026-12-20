@@ -43,7 +43,7 @@ type EntityRenderables = {
   [PrimitiveType.TRIANGLES]?: RenderableTriangles;
 };
 
-const PRIMITIVE_KEYS = {
+export const PRIMITIVE_KEYS = {
   [PrimitiveType.CUBES]: "cubes",
   [PrimitiveType.MODELS]: "models",
   [PrimitiveType.LINES]: "lines",
@@ -68,7 +68,6 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
   }
 
   public override dispose(): void {
-    this.children.length = 0;
     this.#deleteAllEntities();
   }
 
@@ -133,6 +132,17 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
     }
   }
 
+  public reconcileSnapshot(entities: ReadonlyMap<string, SceneEntity>, receiveTime: bigint): void {
+    for (const id of this.#renderablesById.keys()) {
+      if (!entities.has(id)) {
+        this.#deleteEntity(id);
+      }
+    }
+    for (const entity of entities.values()) {
+      this.addOrUpdateEntity(entity, receiveTime);
+    }
+  }
+
   public addOrUpdateEntity(entity: SceneEntity, receiveTime: bigint): void {
     let renderables = this.#renderablesById.get(entity.id);
     if (!renderables) {
@@ -156,7 +166,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
         }
         renderable.update(this.userData.topic, entity, this.userData.settings, receiveTime);
       } else if (renderable) {
-        this.remove(renderable);
+        this.#detach(renderable);
         delete renderables[primitiveType];
         this.primitivePool.release(primitiveType, renderable);
       }
@@ -181,13 +191,18 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
     }
   }
 
+  #detach(primitive: NonNullable<EntityRenderables[PrimitiveType]>): void {
+    this.renderer.invalidateRenderable(primitive);
+    this.remove(primitive);
+  }
+
   #removeRenderables(renderables: EntityRenderables): void {
     for (const [primitiveType, primitive] of Object.entries(renderables) as [
       PrimitiveType,
       EntityRenderables[PrimitiveType],
     ][]) {
       if (primitive) {
-        this.remove(primitive);
+        this.#detach(primitive);
         this.primitivePool.release(primitiveType, primitive);
       }
     }

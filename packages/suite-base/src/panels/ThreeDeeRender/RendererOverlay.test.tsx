@@ -25,10 +25,15 @@ jest.mock("./Interactions/HoverTooltip", () => {
   };
 });
 
+let mockMenu: { selectObject: (selection: unknown) => void; clickedObjects: unknown[] } | undefined;
+
 jest.mock("./Interactions", () => {
   return {
     __esModule: true,
-    InteractionContextMenu: () => undefined,
+    InteractionContextMenu: (props: NonNullable<typeof mockMenu>) => {
+      mockMenu = props;
+      return <div data-testid="candidate-menu" />;
+    },
     Interactions: () => undefined,
   };
 });
@@ -115,6 +120,29 @@ describe("<RendererOverlay /> hover wiring", () => {
       </ThemeProvider>,
     );
   }
+
+  it("closes a pending candidate menu and rejects a click on a recycled object", () => {
+    const { queryByTestId } = renderOverlay(document.createElement("canvas"));
+    const a = { name: "A" };
+    const b = { name: "B" };
+    act(() => {
+      mockRendererEventCallbacks.get("renderablesClicked")?.(
+        [{ renderable: a }, { renderable: b }],
+        { x: 0, y: 0 },
+        mockRenderer,
+      );
+    });
+    expect(queryByTestId("candidate-menu")).toBeInTheDocument();
+    const menu = mockMenu!;
+    jest.mocked(mockRenderer.setSelectedRenderable as jest.Mock).mockClear();
+    act(() => {
+      mockRendererEventCallbacks.get("renderableRemoved")?.(a);
+      a.name = "D";
+      menu.selectObject(menu.clickedObjects[0]);
+    });
+    expect(queryByTestId("candidate-menu")).not.toBeInTheDocument();
+    expect(mockRenderer.setSelectedRenderable).not.toHaveBeenCalled();
+  });
 
   it("maps hovered selections into HoverTooltip entities and absolute client position", async () => {
     const canvas = document.createElement("canvas");

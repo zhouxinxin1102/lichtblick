@@ -17,6 +17,15 @@ export type DerivedTopic = {
   converter: InstalledMessageConverter;
 };
 
+export function snapshotSource(
+  playerId: string | undefined,
+  sourceTopic: string,
+  schemaName: string | undefined,
+  converter: InstalledMessageConverter,
+): string {
+  return JSON.stringify([playerId, sourceTopic, schemaName, converter.extensionId])!;
+}
+
 export function derivedTopicName(sourceTopic: string, suffix: string): string {
   return `${sourceTopic}/${suffix}`;
 }

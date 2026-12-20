@@ -155,6 +155,7 @@ export function useSubscribeMessageRange(
         sortedTopics,
         messageConverters: messageConvertersRef.current ?? [],
         emitAlert: emitAlertRef.current,
+        playerId,
         onBatch,
         abortController,
         onQuiescent,
