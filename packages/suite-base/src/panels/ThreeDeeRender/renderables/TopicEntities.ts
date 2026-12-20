@@ -132,10 +132,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
     }
   }
 
-  public reconcileSnapshot(
-    entities: ReadonlyMap<string, SceneEntity>,
-    receiveTime: bigint,
-  ): void {
+  public reconcileSnapshot(entities: ReadonlyMap<string, SceneEntity>, receiveTime: bigint): void {
     for (const id of this.#renderablesById.keys()) {
       if (!entities.has(id)) {
         this.#deleteEntity(id);
@@ -195,9 +192,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
   }
 
   #detach(primitive: NonNullable<EntityRenderables[PrimitiveType]>): void {
-    if (this.renderer.getSelectedRenderable()?.renderable === primitive) {
-      this.renderer.setSelectedRenderable(undefined);
-    }
+    this.renderer.invalidateRenderable(primitive);
     this.remove(primitive);
   }
 

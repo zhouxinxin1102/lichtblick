@@ -31,7 +31,7 @@ import {
 import { HoverValue } from "@lichtblick/suite-base/types/hoverValue";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 
-import { resolveDerivedTopics } from "./derivedTopics";
+import { resolveDerivedTopics, snapshotSource } from "./derivedTopics";
 import {
   collateTopicSchemaConversions,
   convertMessage,
@@ -259,12 +259,12 @@ function initRenderStateBuilder(): BuildRenderStateFn {
             derivedTopics.values(),
             ({ name, converter, sourceTopic }): Topic => ({
               ...(converter.sceneUpdateMode === "snapshot" && {
-                snapshotSource: JSON.stringify([
+                snapshotSource: snapshotSource(
                   playerState?.playerId,
                   sourceTopic.name,
                   sourceTopic.schemaName,
-                  converter.extensionId,
-                ]),
+                  converter,
+                ),
               }),
               name,
               schemaName: converter.toSchemaName,
@@ -296,7 +296,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               topicSchemaConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent },
+              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
             );
           }
           if (subscribedSourceTopics.has(messageEvent.topic)) {
@@ -317,7 +317,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               newConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent },
+              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
             );
           }
         }
@@ -335,7 +335,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               topicSchemaConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent },
+              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
             );
           }
         }
@@ -411,7 +411,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
                   preloadConversions.topicSchemaConverters,
                   frames,
                   undefined,
-                  { emitAlert, sourceEvent: messageEvent },
+                  { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
                 );
               }
             },
@@ -475,7 +475,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           topicSchemaConverters,
           postProcessedFrame,
           undefined,
-          { emitAlert, sourceEvent: messageEvent },
+          { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
         );
       }
 

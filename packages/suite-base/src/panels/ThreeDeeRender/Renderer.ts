@@ -481,7 +481,6 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   public dispose(): void {
     log.warn(`Disposing renderer`);
     this.#devicePixelRatioMediaQuery?.removeEventListener("change", this.#onDevicePixelRatioChange);
-    this.removeAllListeners();
 
     this.settings.removeAllListeners();
     this.input.removeAllListeners();
@@ -489,6 +488,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     for (const extension of this.sceneExtensions.values()) {
       extension.dispose();
     }
+    this.removeAllListeners();
     this.sceneExtensions.clear();
     this.sharedGeometry.dispose();
     this.modelCache.dispose();
@@ -1084,6 +1084,17 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   }
 
   public setSelectedRenderable(selection: PickedRenderable | undefined): void {
+    this.#updateSelection(selection, { redraw: true });
+  }
+
+  public invalidateRenderable(renderable: Renderable): void {
+    if (this.#selectedRenderable?.renderable === renderable) {
+      this.#updateSelection(undefined, { redraw: false });
+    }
+    this.emit("renderableRemoved", renderable, this);
+  }
+
+  #updateSelection(selection: PickedRenderable | undefined, { redraw }: { redraw: boolean }): void {
     if (this.#selectedRenderable === selection) {
       return;
     }
@@ -1108,7 +1119,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
 
     this.emit("selectedRenderable", selection, this);
 
-    if (!this.debugPicking) {
+    if (redraw && !this.debugPicking) {
       this.animationFrame();
     }
   }
@@ -1170,6 +1181,15 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     messageEvent: Readonly<MessageEvent>,
     options?: Partial<AddMessageEventOptions>,
   ): void {
+    if (messageEvent.sceneUpdateMode === "snapshot") {
+      // The SceneUpdate consumer validates snapshot identity and content before adding frames.
+      if (options?.inBatch !== true) {
+        queueMessage(messageEvent, this.topicSubscriptions.get(messageEvent.topic));
+        queueMessage(messageEvent, this.schemaSubscriptions.get(messageEvent.schemaName));
+      }
+      return;
+    }
+
     const { message } = messageEvent;
 
     const maybeHasHeader = message as DeepPartial<{ header: Header }>;

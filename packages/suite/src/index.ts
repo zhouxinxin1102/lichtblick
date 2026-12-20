@@ -171,6 +171,8 @@ export type MessageEvent<T = unknown> = {
    * un-converted message event.
    */
   originalMessageEvent?: MessageEvent;
+  /** Identity of the source for a derived snapshot event. */
+  snapshotSource?: string;
   /** Complete entity set for a named foxglove.SceneUpdate output. Requires a snapshot-aware consumer. */
   sceneUpdateMode?: "snapshot";
 

@@ -22,7 +22,7 @@ The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Obje
 
 ### Complete SceneUpdate frames
 
-Set `sceneUpdateMode: "snapshot"` on a named `foxglove.SceneUpdate` converter output to describe the entire current set on each successful conversion. Use stable, unique, nonblank string IDs, zero lifetime, and no explicit deletions. Return `{ entities: [], deletions: [] }` to empty just this output. Skips, errors and ticks without messages leave the previous snapshot alone. The 3D consumer rejects invalid frames before reconciliation and reports a topic error. Keep the converter stateless. Entity timestamps and frame locking still govern transforms.
+Set `sceneUpdateMode: "snapshot"` on a named `foxglove.SceneUpdate` converter output to describe the entire current set on each successful conversion. Use stable, unique, nonblank string IDs, zero lifetime, and no explicit deletions. Return `{ entities: [], deletions: [] }` to empty just this output. Skips, errors and ticks without messages leave the previous snapshot alone. The 3D consumer checks IDs, lifetime, deletions, and the field types of normalized primitives before reconciliation. Failed validation leaves the last valid frame in place and reports a topic error. Asset loading and transform availability are handled by the renderer as usual. Keep the converter stateless. Entity timestamps and frame locking still govern transforms.
 
 The mode travels on the message event. It requires a snapshot-aware consumer. There is no synthetic ALL deletion in the wire payload. An incremental consumer can retain omitted IDs.
 

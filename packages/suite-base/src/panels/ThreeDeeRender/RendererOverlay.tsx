@@ -171,7 +171,8 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
     clientX: 0,
     clientY: 0,
   });
-  const [selectedRenderables, setSelectedRenderables] = useState<PickedRenderable[]>([]);
+  const candidateRef = useRef<PickedRenderable[]>([]);
+  const [selectedRenderables, updateCandidates] = useState<PickedRenderable[]>([]);
   const [selectedRenderable, setSelectedRenderable] = useState<PickedRenderable | undefined>(
     undefined,
   );
@@ -182,6 +183,24 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
     clientY: 0,
   });
   const renderer = useRenderer();
+
+  const setSelectedRenderables = useCallback((candidates: PickedRenderable[]) => {
+    candidateRef.current = candidates;
+    updateCandidates(candidates);
+  }, []);
+
+  useRendererEvent("selectedRenderable", setSelectedRenderable);
+  useRendererEvent(
+    "renderableRemoved",
+    useCallback(
+      (renderable) => {
+        if (candidateRef.current.some((candidate) => candidate.renderable === renderable)) {
+          setSelectedRenderables([]);
+        }
+      },
+      [setSelectedRenderables],
+    ),
+  );
 
   const getHoverEntityId = useCallback((pickedRenderable: PickedRenderable): string => {
     const entityId = (pickedRenderable.renderable.userData as { entityId?: string }).entityId;
@@ -205,7 +224,7 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
   useRendererEvent(
     "renderablesClicked",
     useCallback(
-      (selections, cursorCoords) => {
+      (selections, cursorCoords, currentRenderer) => {
         const rect = props.canvas?.getBoundingClientRect();
         if (rect) {
           setClickedPosition({
@@ -213,10 +232,10 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
             clientY: rect.top + cursorCoords.y,
           });
         }
-        setSelectedRenderables(selections);
-        setSelectedRenderable(selections.length === 1 ? selections[0] : undefined);
+        setSelectedRenderables(selections.length > 1 ? selections : []);
+        currentRenderer.setSelectedRenderable(selections.length === 1 ? selections[0] : undefined);
       },
-      [props.canvas],
+      [props.canvas, setSelectedRenderables],
     ),
   );
 
@@ -332,11 +351,6 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
         : undefined,
     [selectedRenderable],
   );
-
-  // Inform the Renderer when a renderable is selected
-  useEffect(() => {
-    renderer?.setSelectedRenderable(selectedRenderable);
-  }, [renderer, selectedRenderable]);
 
   const publishClickButtonRef = useRef<HTMLButtonElement>(ReactNull);
   const [publishMenuExpanded, setPublishMenuExpanded] = useState(false);
@@ -524,13 +538,13 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
           clickedPosition={clickedPosition}
           clickedObjects={clickedObjects}
           selectObject={(selection) => {
-            if (selection) {
+            if (selection && candidateRef.current === selectedRenderables) {
               const renderable = (
                 selection.object as unknown as { interactionData: { renderable: Renderable } }
               ).interactionData.renderable;
               const instanceIndex = selection.instanceIndex;
               setSelectedRenderables([]);
-              setSelectedRenderable({ renderable, instanceIndex });
+              renderer?.setSelectedRenderable({ renderable, instanceIndex });
             }
           }}
         />

@@ -20,6 +20,7 @@ import {
   TextPrimitive,
   TriangleListPrimitive,
 } from "@foxglove/schemas";
+import { SceneUpdate as sceneUpdateSchema } from "@foxglove/schemas/jsonschema";
 
 import { toNanoSec } from "@lichtblick/rostime";
 import { SettingsTreeAction } from "@lichtblick/suite";
@@ -189,7 +190,11 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
     const topic = messageEvent.topic;
     const sceneUpdates = messageEvent.message;
     if (messageEvent.sceneUpdateMode === "snapshot") {
-      if (this.renderer.config.topics[topic]?.visible !== true) {
+      if (
+        messageEvent.snapshotSource == undefined ||
+        messageEvent.snapshotSource !== this.renderer.topicsByName?.get(topic)?.snapshotSource ||
+        this.renderer.config.topics[topic]?.visible !== true
+      ) {
         return;
       }
       let snapshot;
@@ -198,6 +203,9 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
       } catch (error) {
         this.renderer.settings.errors.addToTopic(topic, "INVALID_SNAPSHOT", String(error));
         return;
+      }
+      for (const entity of snapshot.values()) {
+        this.renderer.addCoordinateFrame(entity.frame_id);
       }
       this.renderer.settings.errors.removeFromTopic(topic, "INVALID_SNAPSHOT");
       this.#getTopicEntities(topic).reconcileSnapshot(
@@ -248,6 +256,54 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
 
 const primitiveKeys = Object.values(PRIMITIVE_KEYS);
 
+// These are the field shapes used by the existing SceneUpdate schema. Check the
+// normalized values so omitted fields can still use the renderer's defaults.
+type FieldShape = {
+  type?: string;
+  oneOf?: readonly { const: number }[];
+  properties?: Record<string, FieldShape>;
+  items?: FieldShape;
+  contentEncoding?: string;
+};
+
+function validateField(value: unknown, shape: FieldShape, path: string): void {
+  if (shape.oneOf?.some((option) => option.const === value) === true) {
+    return;
+  }
+  if (shape.contentEncoding === "base64" && value instanceof Uint8Array) {
+    return;
+  }
+  if (shape.items && Array.isArray(value)) {
+    const itemShape = shape.items;
+    value.forEach((item, index) => {
+      validateField(item, itemShape, `${path}[${index}]`);
+    });
+    return;
+  }
+  if (
+    shape.properties &&
+    value != undefined &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  ) {
+    for (const [key, field] of Object.entries(shape.properties)) {
+      validateField((value as Record<string, unknown>)[key], field, `${path}.${key}`);
+    }
+    return;
+  }
+  if (
+    ((shape.type === "number" || shape.type === "integer") &&
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      (shape.type !== "integer" || Number.isSafeInteger(value))) ||
+    (shape.type === "boolean" && typeof value === "boolean") ||
+    (shape.type === "string" && typeof value === "string")
+  ) {
+    return;
+  }
+  throw new Error(`Invalid snapshot value at ${path}`);
+}
+
 // Validate and normalize the entire frame before touching live renderables.
 function normalizeSnapshot(update: PartialMessage<SceneUpdate>): Map<string, SceneEntity> {
   if (!Array.isArray(update.entities)) {
@@ -297,6 +353,7 @@ function normalizeSnapshot(update: PartialMessage<SceneUpdate>): Map<string, Sce
     ) {
       throw new Error("Invalid snapshot timestamp or frame_id");
     }
+    validateField(entity, sceneUpdateSchema.properties.entities.items, `entities[${entity.id}]`);
     entities.set(entity.id, entity);
   }
   return entities;

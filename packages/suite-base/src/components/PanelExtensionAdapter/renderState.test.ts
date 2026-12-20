@@ -201,6 +201,8 @@ describe("derived SceneUpdate render state", () => {
     expect(result?.currentFrame?.[1]?.sceneUpdateMode).toBe("snapshot");
     expect(result?.currentFrame?.[0]?.sceneUpdateMode).toBeUndefined();
     expect(result?.allFrames?.[0]?.sceneUpdateMode).toBe("snapshot");
+    expect(result?.currentFrame?.[1]?.snapshotSource).toBe(result?.topics?.at(-2)?.snapshotSource);
+    expect(result?.allFrames?.[0]?.snapshotSource).toBe(result?.topics?.at(-2)?.snapshotSource);
     expect(result?.currentFrame?.[1]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
 
     const paused = build({
