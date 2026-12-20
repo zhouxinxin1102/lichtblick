@@ -258,6 +258,13 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           ...Array.from(
             derivedTopics.values(),
             ({ name, converter, sourceTopic }): Topic => ({
+              derivedOrigin: {
+                sourceTopic: sourceTopic.name,
+                sourceSchema: converter.fromSchemaName,
+                extensionId: converter.extensionId,
+                extensionNamespace: converter.extensionNamespace,
+              },
+              semanticLayer: converter.semanticLayer,
               ...(converter.sceneUpdateMode === "snapshot" && {
                 snapshotSource: snapshotSource(
                   playerState?.playerId,

@@ -243,7 +243,26 @@ function NodeEditorComponent(props: Readonly<NodeEditorProps>): React.JSX.Elemen
     if (!filterFn) {
       return preparedNodes;
     }
-    return preparedNodes.filter(([, child]) => filterFn(child));
+    function matches(child: Immutable<SettingsTreeNode>): boolean {
+      return child.groupVisibility === "mixed" || filterFn!(child);
+    }
+    function prune(node: Immutable<SettingsTreeNode>): Immutable<SettingsTreeNode> {
+      if (node.groupVisibility == undefined) {
+        return node;
+      }
+      const descendants = prepareSettingsNodes(node.children ?? {});
+      return {
+        ...node,
+        children: Object.fromEntries(
+          descendants
+            .filter(([, child]) => matches(child))
+            .map(([key, child]) => [key, prune(child)]),
+        ),
+      };
+    }
+    return preparedNodes
+      .filter(([, child]) => matches(child))
+      .map(([key, child]) => [key, prune(child)] as const);
   }, [preparedNodes, filterFn]);
 
   const filteredNodes = useMemo(() => {
@@ -380,7 +399,7 @@ function NodeEditorComponent(props: Readonly<NodeEditorProps>): React.JSX.Elemen
       <div
         className={cx(classes.nodeHeader, {
           [classes.focusedNode]: isFocused,
-          [classes.nodeHeaderVisible]: visible,
+          [classes.nodeHeaderVisible]: visible && settings.groupVisibility == undefined,
           [classes.nodeHeaderDragging]: isDragging,
           [classes.nodeHeaderDropTarget]: isOver && canDrop,
         })}
@@ -474,6 +493,12 @@ function NodeEditorComponent(props: Readonly<NodeEditorProps>): React.JSX.Elemen
               <VisibilityToggle
                 size="small"
                 checked={visible}
+                indeterminate={settings.groupVisibility === "mixed"}
+                title={
+                  settings.groupVisibility
+                    ? "Toggle all descendants, including filtered layers"
+                    : "Toggle visibility"
+                }
                 onChange={toggleVisibility}
                 style={{ opacity: allowVisibilityToggle ? 1 : 0 }}
                 disabled={!allowVisibilityToggle}

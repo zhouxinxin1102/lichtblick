@@ -176,15 +176,29 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
 
     this.saveSetting(path, action.payload.value);
 
-    // Update the TopicEntities settings
-    const topicName = path[1]!;
+    this.#syncSettings(path[1]!);
+  };
+
+  public setLayerVisibility(names: readonly string[], { visible }: { visible: boolean }): void {
+    this.renderer.updateConfig((draft) => {
+      for (const name of names) {
+        draft.topics[name] = { ...draft.topics[name], visible };
+      }
+    });
+    for (const name of names) {
+      this.#syncSettings(name);
+    }
+    this.updateSettingsTree();
+  }
+
+  #syncSettings(topicName: string): void {
     const renderable = this.renderables.get(topicName);
     if (renderable) {
       const settings = this.renderer.config.topics[topicName];
       renderable.userData.settings = { ...SCENE_ENTITIES_DEFAULT_SETTINGS, ...settings };
       renderable.updateSettings();
     }
-  };
+  }
 
   #handleSceneUpdate = (messageEvent: PartialMessageEvent<SceneUpdate>): void => {
     const topic = messageEvent.topic;

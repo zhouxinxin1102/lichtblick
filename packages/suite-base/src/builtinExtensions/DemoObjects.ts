@@ -31,12 +31,22 @@ function makeEntity(object: DemoObject, timestamp: { sec: number; nsec: number }
   };
 }
 
+const groupPath = [
+  { id: "demo", displayName: { zh: "示例", en: "Demo" } },
+  { id: "objects", displayName: { zh: "对象", en: "Objects" } },
+];
+
 const DemoObjects: ExtensionModule = {
   activate(context) {
     context.registerMessageConverter<DemoObjectsMessage>({
       fromSchemaName: "demo.Objects",
       toSchemaName: "foxglove.SceneUpdate",
       outputTopicSuffix: "viz/geometry",
+      semanticLayer: {
+        id: "demo.objects.geometry",
+        displayName: { zh: "几何", en: "Geometry" },
+        groupPath,
+      },
       sceneUpdateMode: "snapshot",
       converter: (message, event): SceneUpdate => ({
         deletions: [],
@@ -59,6 +69,11 @@ const DemoObjects: ExtensionModule = {
       fromSchemaName: "demo.Objects",
       toSchemaName: "foxglove.SceneUpdate",
       outputTopicSuffix: "viz/labels",
+      semanticLayer: {
+        id: "demo.objects.labels",
+        displayName: { zh: "标签", en: "Labels" },
+        groupPath,
+      },
       converter: (message, event): SceneUpdate => ({
         deletions: [],
         entities: message.objects.map((object) => ({

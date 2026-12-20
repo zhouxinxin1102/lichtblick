@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { CameraModelsMap } from "@lichtblick/den/image/types";
 import { fromNanoSec, toNanoSec } from "@lichtblick/rostime";
 import { MessageEvent } from "@lichtblick/suite";
+import DemoObjects from "@lichtblick/suite-base/builtinExtensions/DemoObjects";
 import { Asset, DraggedMessagePath } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { initRenderStateBuilder } from "@lichtblick/suite-base/components/PanelExtensionAdapter/renderState";
 import { Renderer } from "@lichtblick/suite-base/panels/ThreeDeeRender/Renderer";
@@ -24,12 +25,18 @@ import { DEFAULT_PUBLISH_SETTINGS } from "@lichtblick/suite-base/panels/ThreeDee
 import { TFMessage, TransformStamped } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
 import { makePose } from "@lichtblick/suite-base/panels/ThreeDeeRender/transforms";
 import { PlayerPresence } from "@lichtblick/suite-base/players/types";
+import { buildContributionPoints } from "@lichtblick/suite-base/providers/helpers/buildContributionPoints";
 import IAnalytics from "@lichtblick/suite-base/services/IAnalytics";
+import ExtensionBuilder from "@lichtblick/suite-base/testing/builders/ExtensionBuilder";
+import PlayerBuilder from "@lichtblick/suite-base/testing/builders/PlayerBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
 import { RendererConfig } from "./IRenderer";
 import { Renderable } from "./Renderable";
+import { buildTopicSubscriptions } from "./buildTopicSubscriptions";
+import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
 import { PrimitivePool } from "./renderables/primitives/PrimitivePool";
+import { projectLayers } from "./semanticLayers";
 
 jest.mock("./Picker", () => {
   const actual = jest.requireActual("./Picker");
@@ -286,6 +293,233 @@ describe("3D Renderer", () => {
         },
       };
     }
+
+    it("isolates semantic group updates from native topics and other panels", () => {
+      const { renderer, flush, ids } = setup();
+      const second = setup().renderer;
+      const group = { id: "demo", displayName: { en: "Demo", zh: "示例" } };
+      const grouped = topics.map((t) => ({
+        ...t,
+        derivedOrigin: { sourceTopic: "/" + t.name, sourceSchema: "demo.Objects" },
+        semanticLayer: {
+          id: "shape",
+          displayName: { en: "Shape" },
+          groupPath: [group, { id: "objects", displayName: { en: "Objects" } }],
+        },
+      }));
+      renderer.setTopics([...grouped, { name: "native", schemaName }]);
+      const extension = renderer.sceneExtensions.get(
+        FoxgloveSceneEntities.extensionId,
+      ) as FoxgloveSceneEntities;
+      const project = () =>
+        projectLayers(
+          renderer.settings.tree(),
+          grouped,
+          ["topics", "geometry"],
+          renderer.settings.handleAction,
+          (names, value) => {
+            extension.setLayerVisibility(names, value);
+          },
+        );
+      renderer.settings.errors.addToTopic("geometry", "sample", "Geometry error");
+      const tree = project();
+      expect(Object.keys(tree.nodes.topics!.children!)).toEqual(["native"]);
+      const path = tree.focusedPath!;
+      expect(path).toHaveLength(4);
+      const siblings = path.slice(0, -1).reduce((nodes, key) => nodes[key]!.children!, tree.nodes);
+      expect(siblings[path.at(-1)!]).toMatchObject({
+        error: "Geometry error",
+        fields: {
+          color: { input: "rgba" },
+          sourceTopic: { value: "/geometry", disabled: true },
+          derivedTopic: { value: "geometry", disabled: true },
+        },
+      });
+      tree.actionHandler({
+        action: "update",
+        payload: { input: "rgba", value: "#112233", path: [...path, "color"] },
+      });
+      expect(renderer.config.topics.geometry).toMatchObject({ color: "#112233" });
+      const toggle = (target: readonly string[], { value }: { value: boolean }) => {
+        project().actionHandler({
+          action: "update",
+          payload: { path: [...target, "visible"], input: "boolean", value },
+        });
+      };
+      toggle(path, { value: false });
+      expect(renderer.config.topics.geometry?.visible).toBe(false);
+      expect(project().nodes.semanticLayers?.groupVisibility).toBe("mixed");
+      const change = jest.fn();
+      renderer.on("configChange", change);
+      toggle(path.slice(0, -1), { value: true });
+      expect(change).toHaveBeenCalledTimes(1);
+      expect(project().nodes.semanticLayers?.groupVisibility).toBe("all");
+      flush(frame("A"));
+      expect(ids()).toBe("A");
+      toggle(["semanticLayers"], { value: false });
+      expect(ids()).toBe("");
+      expect(project().nodes.semanticLayers?.groupVisibility).toBe("none");
+      expect(renderer.config.topics.native?.visible).toBe(true);
+      renderer.settings.handleAction({
+        action: "perform-node-action",
+        payload: { path: ["topics"], id: "show-all" },
+      });
+      expect(renderer.config.topics.geometry?.visible).toBe(false);
+      expect(second.config.topics.geometry?.visible).toBe(true);
+      const restored = new Renderer({
+        ...defaultRendererProps,
+        canvas,
+        config: JSON.parse(JSON.stringify(renderer.config)!) as RendererConfig,
+      });
+      const moved = grouped.map((t) => ({
+        ...t,
+        semanticLayer: { ...t.semanticLayer, displayName: { en: "Renamed" }, groupPath: [group] },
+      }));
+      restored.setTopics(moved);
+      const next = projectLayers(
+        restored.settings.tree(),
+        moved,
+        ["topics", "geometry"],
+        jest.fn(),
+        jest.fn(),
+      );
+      expect(next.focusedPath).toHaveLength(3);
+      expect(restored.config.topics.geometry).toMatchObject({ visible: false, color: "#112233" });
+      restored.dispose();
+      renderer.dispose();
+      second.dispose();
+    });
+
+    it("reopens grouped demo subscriptions with fresh paused backfill after seeking", () => {
+      const { renderer, flush, ids } = setup();
+      const source = "/demo/objects";
+      const geometry = source + "/viz/geometry";
+      const labels = source + "/viz/labels";
+      const native = "native";
+      const sortedTopics = [
+        { name: source, schemaName: "demo.Objects" },
+        { name: native, schemaName },
+      ];
+      const { messageConverters } = buildContributionPoints(
+        ExtensionBuilder.extensionInfo(),
+        DemoObjects,
+      );
+      const build = initRenderStateBuilder();
+      const extension = renderer.sceneExtensions.get(
+        FoxgloveSceneEntities.extensionId,
+      ) as FoxgloveSceneEntities;
+      function adapt(
+        subscriptions: ReturnType<typeof buildTopicSubscriptions>,
+        lastSeekTime: number,
+        currentFrame: MessageEvent[],
+      ) {
+        return build({
+          appSettings: undefined,
+          colorScheme: undefined,
+          hoverValue: undefined,
+          sharedPanelState: undefined,
+          watchedFields: new Set(["topics", "currentFrame", "didSeek"]),
+          globalVariables: {},
+          forceConversion: new Set(),
+          currentFrame,
+          sortedTopics,
+          messageConverters,
+          subscriptions,
+          playerState: PlayerBuilder.playerState({
+            playerId: "demo",
+            presence: PlayerPresence.PRESENT,
+            progress: {},
+            activeData: PlayerBuilder.activeData({ isPlaying: false, lastSeekTime }),
+          }),
+        });
+      }
+      const descriptors = adapt([], 0, [])!.topics!;
+      renderer.setTopics(descriptors);
+      const subscriptions = () =>
+        buildTopicSubscriptions(
+          descriptors,
+          renderer.config.topics,
+          renderer.config.imageMode.annotations,
+          renderer.schemaSubscriptions,
+          renderer.topicSubscriptions,
+        );
+      const expectSubscriptions = (...names: string[]) => {
+        expect(subscriptions().map((sub) => sub.topic)).toEqual(names);
+      };
+      const settings = () =>
+        projectLayers(
+          renderer.settings.tree(),
+          descriptors,
+          ["topics", geometry],
+          renderer.settings.handleAction,
+          (names, options) => {
+            extension.setLayerVisibility(names, options);
+          },
+        );
+      const setGroup = (value: "show" | "hide") => {
+        settings().actionHandler({
+          action: "update",
+          payload: {
+            path: ["semanticLayers", "visible"],
+            input: "boolean",
+            value: value === "show",
+          },
+        });
+      };
+      const sourceFrame = (id: string, second: number): MessageEvent => ({
+        topic: source,
+        schemaName: "demo.Objects",
+        receiveTime: { sec: second, nsec: 0 },
+        sizeInBytes: 0,
+        message: { objects: id ? [{ id, x: 1, y: 2, z: 0, label: id }] : [] },
+      });
+      const deliver = (seek: number, events: MessageEvent[]) => {
+        const state = adapt(subscriptions(), seek, events);
+        if (state?.didSeek === true) {
+          renderer.handleSeek(renderer.currentTime);
+        }
+        const converted = state?.currentFrame ?? [];
+        flush(...converted);
+        return converted;
+      };
+
+      expectSubscriptions(native);
+      setGroup("show");
+      expectSubscriptions(geometry, labels, native);
+      deliver(0, [sourceFrame("A", 1), frame("N", 1, native)]);
+      expect([ids(geometry), ids(labels), ids(native)]).toEqual(["A", "A", "N"]);
+
+      setGroup("hide");
+      expectSubscriptions(native);
+      expect(ids(geometry)).toBe("");
+      expect(ids(native)).toBe("N");
+      deliver(1, []);
+      setGroup("show");
+      expectSubscriptions(geometry, labels, native);
+      expect(deliver(1, [])).toEqual([]);
+      expect(ids(geometry)).toBe("");
+      const backfill = deliver(1, [sourceFrame("", 4), frame("N", 4, native)]);
+      expect(backfill.map((event) => event.topic)).toEqual([geometry, labels, native]);
+      expect(backfill[0]).toMatchObject({ sceneUpdateMode: "snapshot", message: { entities: [] } });
+      expect([ids(geometry), ids(labels), ids(native)]).toEqual(["", "", "N"]);
+
+      const tree = settings();
+      tree.actionHandler({
+        action: "update",
+        payload: { path: [...tree.focusedPath!, "visible"], input: "boolean", value: false },
+      });
+      expectSubscriptions(labels, native);
+      setGroup("show");
+      expectSubscriptions(geometry, labels, native);
+      tree.actionHandler({
+        action: "perform-node-action",
+        payload: { path: ["topics"], id: "hide-all" },
+      });
+      expectSubscriptions(geometry, labels);
+      deliver(2, [sourceFrame("D", 5)]);
+      expect([ids(geometry), ids(labels)]).toEqual(["D", "D"]);
+      renderer.dispose();
+    });
 
     it("matches ALL geometry with fewer pool operations over repeated cycles", () => {
       const { renderer, children, ids, flush } = setup();

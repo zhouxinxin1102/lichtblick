@@ -16,9 +16,15 @@ After installing the repository dependencies, generate a small public recording 
 node packages/suite-base/src/builtinExtensions/generateDemoObjects.mjs ./demo-objects.mcap
 ```
 
-The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, select the geometry and labels topics separately, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
+The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, expand **Semantic layers → 示例 / Demo → 对象 / Objects**, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
 
 `outputTopicSuffix` is optional on `registerMessageConverter`. It is a nonempty relative path with no empty, `.` or `..` segments. The output name is the source topic followed by `/` and that suffix. Registrations declare outputs at activation time; message content cannot change their names. Duplicate suffixes for the same input schema are rejected during one extension's activation. A derived name colliding with a real topic or another derived name is omitted and logged as an error. Without this option, existing `convertTo` priority, conversion, and sampling behavior remain in place. Derived topics resolve back to their source for normal and range subscriptions. A preloaded derived branch does not include raw or sibling history unless that branch is also preloaded.
+
+### Semantic layers in 3D
+
+A named `foxglove.SceneUpdate` output can declare `semanticLayer` as shown in `DemoObjects.ts`. Supply a classification `id`, a `displayName` with required `en` and optional `zh`, and a nonempty `groupPath` of groups with the same ID and label format. IDs use ASCII letters, digits, underscores or hyphens, with optional dots between nonempty segments. Keep IDs stable when translating labels. Group identity includes the extension namespace, extension ID and ancestor IDs. If labels disagree, the first derived topic in lexical order supplies the group label. Siblings with identical labels show their derived topic names.
+
+Each panel saves settings by derived topic. Expand a leaf to check the source and derived names or change its color. A mixed group click shows all descendants, including filtered and collapsed leaves. Click again to hide them. **Topics** actions affect only ungrouped topics. To verify, search for Geometry, click the Objects group, clear the filter and check both leaves. Reload the layout and compare visibility and color with a second 3D panel.
 
 ### Complete SceneUpdate frames
 
@@ -26,7 +32,14 @@ Set `sceneUpdateMode: "snapshot"` on a named `foxglove.SceneUpdate` converter ou
 
 The mode travels on the message event. It requires a snapshot-aware consumer. There is no synthetic ALL deletion in the wire payload. An incremental consumer can retain omitted IDs.
 
-For a local smoke test, play the generated MCAP from the start in 3D with fixed frame `map`. Geometry should show ABC, AB, BD, empty, AD in order. A moves between the first two frames. Labels are an incremental control and retain omitted IDs during continuous playback. Hide geometry while playing, pause on frame four and re-enable it. Check for no stale spheres. Seek backward to frame two, then forward to five, and toggle labels independently. After a seek or reactivation geometry can be unavailable until backfill arrives.
+For a local smoke test in Web or Desktop, open the generated MCAP, add a 3D panel, and set its fixed frame to `map`.
+
+1. Turn on **对象 / Objects** and play from the beginning. On continuous playback, the geometry IDs are ABC, AB, BD, empty, AD. Labels retain omitted IDs because they are incremental.
+2. Pause on the first frame and turn the group off. While it is off, seek to 3 seconds after the recording starts, which is the fourth message. Turn the group back on and wait for backfill. The empty snapshot must leave no stale spheres. Seek to 4 seconds after the start and verify that the spheres show A and D.
+3. Toggle Labels off while Geometry stays visible. If the recording also has an unannotated scene topic, check that the group toggle leaves it alone and that **Topics → Hide all** leaves the grouped outputs alone.
+4. Open a geometry object's topic settings from the selection controls. Collapse **对象 / Objects**, then change another setting. The group should stay closed until you expand it or explicitly request topic focus again.
+
+The renderer regression uses the panel's subscription calculation and the adapter's render-state builder with paused backfill frames supplied by the test. The smoke test exercises the player and GUI around those boundaries.
 
 ## Validation
 

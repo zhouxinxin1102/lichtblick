@@ -41,7 +41,7 @@ export function VisibilityToggle(
       data-testid="VisibilityToggle"
       onChange={handleChange}
       {...rest}
-      title="Toggle visibility"
+      title={props.title ?? "Toggle visibility"}
       icon={
         <SvgIcon fontSize="small" viewBox="0 0 16 16" color="disabled">
           {/* Eye open */}

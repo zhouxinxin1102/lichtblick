@@ -9,9 +9,12 @@ import { produce } from "immer";
 import * as _ from "lodash-es";
 
 import { PanelSettings, VariableValue } from "@lichtblick/suite";
+import DemoObjects from "@lichtblick/suite-base/builtinExtensions/DemoObjects";
 import { EMPTY_GLOBAL_VARIABLES } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import { RosTime } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
 import { PlayerPresence } from "@lichtblick/suite-base/players/types";
+import { buildContributionPoints } from "@lichtblick/suite-base/providers/helpers/buildContributionPoints";
+import ExtensionBuilder from "@lichtblick/suite-base/testing/builders/ExtensionBuilder";
 import PlayerBuilder from "@lichtblick/suite-base/testing/builders/PlayerBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
@@ -161,6 +164,11 @@ describe("derived SceneUpdate render state", () => {
     });
   });
   it("discovers both outputs and keeps preloaded history scoped to the subscribed branch", () => {
+    const semanticLayer = {
+      id: "geometry",
+      displayName: { en: "Geometry" },
+      groupPath: [{ id: "demo", displayName: { en: "Demo" } }],
+    };
     const geometry = jest.fn(() => ({ entities: ["geometry"] }));
     const labels = jest.fn(() => ({ entities: ["labels"] }));
     const initial = makeInitialState();
@@ -173,6 +181,8 @@ describe("derived SceneUpdate render state", () => {
           toSchemaName: "foxglove.SceneUpdate",
           outputTopicSuffix: "viz/geometry",
           sceneUpdateMode: "snapshot" as const,
+          semanticLayer,
+          extensionId: "demo",
           converter: geometry,
         },
         {
@@ -188,10 +198,16 @@ describe("derived SceneUpdate render state", () => {
     expect(result?.topics?.slice(-2)).toEqual([
       {
         name: "test/viz/geometry",
+        derivedOrigin: { sourceTopic: "test", sourceSchema: "schema", extensionId: "demo" },
+        semanticLayer,
         snapshotSource: expect.any(String),
         schemaName: "foxglove.SceneUpdate",
       },
-      { name: "test/viz/labels", schemaName: "foxglove.SceneUpdate" },
+      {
+        name: "test/viz/labels",
+        derivedOrigin: { sourceTopic: "test", sourceSchema: "schema" },
+        schemaName: "foxglove.SceneUpdate",
+      },
     ]);
     expect(result?.currentFrame?.map((message) => message.topic)).toEqual([
       "test",
@@ -1529,4 +1545,30 @@ describe("renderState", () => {
       appSettings: new Map(),
     });
   });
+});
+
+it("carries registered demo layers and exact origins through discovery", () => {
+  const info = ExtensionBuilder.extensionInfo();
+  const { messageConverters } = buildContributionPoints(info, DemoObjects);
+  const source = "/demo/viz/geometry/objects";
+  const result = initRenderStateBuilder()({
+    ...makeInitialState(),
+    sortedTopics: [{ name: source, schemaName: "demo.Objects" }],
+    subscriptions: [],
+    messageConverters,
+  });
+  const derivedOrigin = {
+    sourceTopic: source,
+    sourceSchema: "demo.Objects",
+    extensionId: info.id,
+    extensionNamespace: info.namespace,
+  };
+  expect(result?.topics?.slice(1)).toMatchObject([
+    {
+      derivedOrigin,
+      semanticLayer: { id: "demo.objects.geometry" },
+      snapshotSource: expect.any(String),
+    },
+    { derivedOrigin, semanticLayer: { id: "demo.objects.labels" } },
+  ]);
 });

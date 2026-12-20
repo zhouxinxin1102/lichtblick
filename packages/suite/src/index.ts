@@ -53,10 +53,20 @@ export interface Time {
   nsec: number;
 }
 
+export type SemanticLabel = { id: string; displayName: { en: string; zh?: string } };
+export type SemanticLayer = SemanticLabel & { groupPath: readonly SemanticLabel[] };
+
 /**
  * A topic is a namespace for specific types of messages
  */
 export type Topic = {
+  derivedOrigin?: {
+    sourceTopic: string;
+    sourceSchema: string;
+    extensionId?: string;
+    extensionNamespace?: string;
+  };
+  semanticLayer?: SemanticLayer;
   /** Opaque identity of a derived snapshot source for renderer lifecycle invalidation. */
   snapshotSource?: string;
   /**
@@ -628,6 +638,8 @@ export type RegisterMessageConverterArgs<Src> = {
    * `toSchemaName` schema. Omit it for the existing convertTo behavior.
    */
   outputTopicSuffix?: string;
+  /** Only for named foxglove.SceneUpdate outputs. Groups are scoped to this extension. */
+  semanticLayer?: SemanticLayer;
   /** Complete entity set for a named foxglove.SceneUpdate output. Requires a snapshot-aware consumer. */
   sceneUpdateMode?: "snapshot";
   /**
@@ -978,6 +990,8 @@ export type SettingsTreeNodeActionDivider = { type: "divider" };
 export type SettingsTreeNodeAction = SettingsTreeNodeActionItem | SettingsTreeNodeActionDivider;
 
 export type SettingsTreeNode = {
+  /** Aggregate toggle for descendant leaves, including filtered ones. */
+  groupVisibility?: "all" | "none" | "mixed";
   /**
    * An array of actions that can be performed on this node.
    */
