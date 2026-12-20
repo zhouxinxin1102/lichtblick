@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+import memoizeWeak from "memoize-weak";
+
 import {
   SemanticLabel,
   SettingsTree,
@@ -9,6 +11,9 @@ import {
   SettingsTreeNodes,
   Topic,
 } from "@lichtblick/suite";
+
+// Keep the mapped path stable for one explicit focus request across settings refreshes.
+const mapFocus = memoizeWeak((_request: readonly string[], ...path: string[]) => path);
 
 function label({ displayName: { en, zh } }: SemanticLabel): string {
   return zh == undefined ? en : `${zh} / ${en}`;
@@ -147,7 +152,7 @@ export function projectLayers(
   }
   return {
     nodes: { ...nodes, topics: { ...nodes.topics, children: flat }, semanticLayers: root },
-    focusedPath: focus ?? focusedPath,
+    focusedPath: focus && focusedPath ? mapFocus(focusedPath, ...focus) : focusedPath,
     actionHandler,
   };
 }

@@ -43,7 +43,7 @@ import {
 } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
 import ThemeProvider from "@lichtblick/suite-base/theme/ThemeProvider";
 
-import type { IRenderer, ImageModeConfig, RendererConfig, RendererSubscription } from "./IRenderer";
+import type { IRenderer, ImageModeConfig, RendererConfig } from "./IRenderer";
 import type { Path } from "./LayerErrors";
 import type { PickedRenderable } from "./Picker";
 import { SELECTED_ID_VARIABLE } from "./Renderable";
@@ -51,6 +51,7 @@ import { Renderer } from "./Renderer";
 import { RendererContext, useRendererEvent, useRendererProperty } from "./RendererContext";
 import { RendererOverlay } from "./RendererOverlay";
 import { useStyles } from "./ThreeDeeRender.style";
+import { buildTopicSubscriptions } from "./buildTopicSubscriptions";
 import { CameraState, DEFAULT_CAMERA_STATE } from "./camera";
 import {
   PublishRos1Datatypes,
@@ -621,66 +622,23 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
       return;
     }
 
-    const newSubscriptions: Subscription[] = [];
-
-    const addSubscription = (
-      topic: Topic,
-      rendererSubscription: RendererSubscription,
-      convertTo?: string,
-    ) => {
-      let shouldSubscribe = rendererSubscription.shouldSubscribe?.(topic.name);
-      if (shouldSubscribe == undefined) {
-        if (config.topics[topic.name]?.visible === true) {
-          shouldSubscribe = true;
-        } else if (config.imageMode.annotations?.[topic.name]?.visible === true) {
-          shouldSubscribe = true;
-        } else {
-          shouldSubscribe = false;
-        }
-      }
-      if (shouldSubscribe) {
-        const sampling =
-          rendererSubscription.preload === true
-            ? undefined
-            : { mode: "latest-per-render-tick" as const };
-        newSubscriptions.push({
-          topic: topic.name,
-          preload: rendererSubscription.preload,
-          convertTo,
-          sampling,
-        });
-      }
-    };
-
-    for (const topic of topics) {
-      for (const rendererSubscription of topicSubscriptions.get(topic.name) ?? []) {
-        addSubscription(topic, rendererSubscription);
-      }
-      for (const rendererSubscription of schemaSubscriptions.get(topic.schemaName) ?? []) {
-        addSubscription(topic, rendererSubscription);
-      }
-      for (const schemaName of topic.convertibleTo ?? []) {
-        for (const rendererSubscription of schemaSubscriptions.get(schemaName) ?? []) {
-          addSubscription(topic, rendererSubscription, schemaName);
-        }
-      }
-    }
-
-    // Sort the list to make comparisons stable
-    newSubscriptions.sort((a, b) => a.topic.localeCompare(b.topic));
+    const newSubscriptions = buildTopicSubscriptions(
+      topics,
+      config.topics,
+      config.imageMode.annotations,
+      schemaSubscriptions,
+      topicSubscriptions,
+    );
     setTopicsToSubscribe((prev) => (_.isEqual(prev, newSubscriptions) ? prev : newSubscriptions));
   }, [
     topics,
     config.topics,
-    // Need to update subscriptions when imagemode topics change
-    // shouldSubscribe values will be re-evaluated
+    // These config changes can affect a renderer subscription's shouldSubscribe callback.
     config.imageMode.calibrationTopic,
     config.imageMode.imageTopic,
     schemaSubscriptions,
     topicSubscriptions,
     config.imageMode.annotations,
-    // Need to update subscriptions when layers change as URDF layers might subscribe to topics
-    // shouldSubscribe values will be re-evaluated
     config.layers,
   ]);
 

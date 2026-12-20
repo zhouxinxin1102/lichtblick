@@ -750,3 +750,77 @@ it("keeps group scope when collapsed, searched and filtered", () => {
   expect(setVisibility).toHaveBeenCalledTimes(1);
   expect(setVisibility).toHaveBeenCalledWith(["/first/scene", "/second/scene"], { visible: true });
 });
+
+it("preserves a manually collapsed group across refreshes of the same focus request", () => {
+  const scroll = jest.fn();
+  const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  HTMLElement.prototype.scrollIntoView = scroll;
+  try {
+    const topic = {
+      name: "/scene",
+      schemaName: "foxglove.SceneUpdate",
+      derivedOrigin: { sourceTopic: "/input", sourceSchema: "example" },
+      semanticLayer: {
+        id: "shape",
+        displayName: { en: "Shape" },
+        groupPath: [{ id: "objects", displayName: { en: "Objects" } }],
+      },
+    };
+    const request = ["topics", topic.name];
+    const rootPath = ["semanticLayers"];
+    const renderTree = (focus: readonly string[], error?: string, groupId = "objects") => {
+      const tree = projectLayers(
+        { topics: { children: { [topic.name]: { visible: true, error } } } },
+        [
+          {
+            ...topic,
+            semanticLayer: {
+              ...topic.semanticLayer,
+              groupPath: [{ id: groupId, displayName: { en: "Objects" } }],
+            },
+          },
+        ],
+        focus,
+        jest.fn(),
+        jest.fn(),
+      );
+      return (
+        <DndProvider backend={HTML5Backend}>
+          <NodeEditor
+            path={rootPath}
+            settings={tree.nodes.semanticLayers}
+            focusedPath={tree.focusedPath}
+            actionHandler={tree.actionHandler}
+          />
+        </DndProvider>
+      );
+    };
+    const { rerender } = render(renderTree(request));
+    expect(scroll).toHaveBeenCalled();
+    const collapse = () => {
+      fireEvent.click(screen.getByText("Objects"));
+      expect(screen.queryByText("Shape")).not.toBeInTheDocument();
+      scroll.mockClear();
+    };
+    collapse();
+    rerender(renderTree(request, "Updated error"));
+    expect(screen.queryByText("Shape")).not.toBeInTheDocument();
+    expect(scroll).not.toHaveBeenCalled();
+
+    const nextRequest = [...request];
+    rerender(renderTree(nextRequest));
+    expect(screen.getByText("Shape")).toBeInTheDocument();
+    expect(scroll).toHaveBeenCalled();
+
+    collapse();
+    rerender(renderTree(nextRequest, undefined, "moved"));
+    expect(screen.getByText("Shape")).toBeInTheDocument();
+    expect(scroll).toHaveBeenCalled();
+  } finally {
+    if (previous) {
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", previous);
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  }
+});

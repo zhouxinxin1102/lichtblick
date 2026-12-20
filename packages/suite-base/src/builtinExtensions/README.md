@@ -32,7 +32,14 @@ Set `sceneUpdateMode: "snapshot"` on a named `foxglove.SceneUpdate` converter ou
 
 The mode travels on the message event. It requires a snapshot-aware consumer. There is no synthetic ALL deletion in the wire payload. An incremental consumer can retain omitted IDs.
 
-For a local smoke test, play the generated MCAP from the start in 3D with fixed frame `map`. Geometry should show ABC, AB, BD, empty, AD in order. A moves between the first two frames. Labels are an incremental control and retain omitted IDs during continuous playback. Hide geometry while playing, pause on frame four and re-enable it. Check for no stale spheres. Seek backward to frame two, then forward to five, and toggle labels independently. After a seek or reactivation geometry can be unavailable until backfill arrives.
+For a local smoke test in Web or Desktop, open the generated MCAP, add a 3D panel, and set its fixed frame to `map`.
+
+1. Turn on **对象 / Objects** and play from the beginning. On continuous playback, the geometry IDs are ABC, AB, BD, empty, AD. Labels retain omitted IDs because they are incremental.
+2. Pause on the first frame and turn the group off. While it is off, seek to 3 seconds after the recording starts, which is the fourth message. Turn the group back on and wait for backfill. The empty snapshot must leave no stale spheres. Seek to 4 seconds after the start and verify that the spheres show A and D.
+3. Toggle Labels off while Geometry stays visible. If the recording also has an unannotated scene topic, check that the group toggle leaves it alone and that **Topics → Hide all** leaves the grouped outputs alone.
+4. Open a geometry object's topic settings from the selection controls. Collapse **对象 / Objects**, then change another setting. The group should stay closed until you expand it or explicitly request topic focus again.
+
+The renderer regression uses the panel's subscription calculation and the adapter's render-state builder with paused backfill frames supplied by the test. The smoke test exercises the player and GUI around those boundaries.
 
 ## Validation
 
