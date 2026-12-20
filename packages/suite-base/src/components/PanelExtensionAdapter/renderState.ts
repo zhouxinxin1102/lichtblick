@@ -151,6 +151,12 @@ function initRenderStateBuilder(): BuildRenderStateFn {
     );
     const { unconvertedSubscriptionTopics, topicSchemaConverters } = collatedConversions;
     const derivedTopics = memoResolveDerivedTopics(sortedTopics, messageConverters);
+    const subscribedSourceTopics = new Set(
+      subscriptions.map(
+        (subscription) =>
+          derivedTopics.get(subscription.topic)?.sourceTopic.name ?? subscription.topic,
+      ),
+    );
     const conversionsChanged = prevCollatedConversions !== collatedConversions;
     const newConverters = memoMapDifference(
       topicSchemaConverters,
@@ -161,6 +167,14 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     if (prevSeekTime !== activeData?.lastSeekTime) {
       lastMessageByTopic.clear();
+    }
+    // A paused re-subscription must wait for the pipeline's fresh source event after this
+    // panel has dropped its last branch of that source. Keep the event while another branch
+    // (including raw) still subscribes to the same physical topic.
+    for (const topic of lastMessageByTopic.keys()) {
+      if (!subscribedSourceTopics.has(topic)) {
+        lastMessageByTopic.delete(topic);
+      }
     }
 
     if (watchedFields.has("didSeek")) {
@@ -270,7 +284,9 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               { emitAlert, sourceEvent: messageEvent },
             );
           }
-          lastMessageByTopic.set(messageEvent.topic, messageEvent);
+          if (subscribedSourceTopics.has(messageEvent.topic)) {
+            lastMessageByTopic.set(messageEvent.topic, messageEvent);
+          }
         }
         renderState.currentFrame = postProcessedFrame;
         shouldRender.value = true;
