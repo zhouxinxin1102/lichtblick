@@ -192,7 +192,7 @@ export function collateTopicSchemaConversions(
 
     // We've already stored a converter for this topic to convertTo
     const haveConverter = existingConverters?.find(
-      (conv) => conv.toSchemaName === subscription.convertTo,
+      (conv) => conv.outputTopicSuffix == undefined && conv.toSchemaName === subscription.convertTo,
     );
     if (haveConverter) {
       continue;

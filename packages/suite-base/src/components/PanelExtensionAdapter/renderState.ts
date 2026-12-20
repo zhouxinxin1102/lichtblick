@@ -328,8 +328,18 @@ function initRenderStateBuilder(): BuildRenderStateFn {
         const blocksToProcess = newBlocks ?? prevBlocks ?? [];
         const frames: MessageEvent[] = (renderState.allFrames = []);
         const preloadSubscriptions = subscriptions.filter((sub) => sub.preload === true);
+        const sourcesWithDerivedPreload = new Set(
+          preloadSubscriptions.flatMap((sub) => {
+            const source = derivedTopics.get(sub.topic)?.sourceTopic.name;
+            return source == undefined ? [] : [source];
+          }),
+        );
         const preloadConversions = memoCollateTopicSchemaConversions(
-          subscriptions.filter((sub) => sub.preload === true || !derivedTopics.has(sub.topic)),
+          subscriptions.filter(
+            (sub) =>
+              sub.preload === true ||
+              (!derivedTopics.has(sub.topic) && !sourcesWithDerivedPreload.has(sub.topic)),
+          ),
           sortedTopics,
           messageConverters,
         );
@@ -359,7 +369,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
               // allFrames to be a complete set of messages for all subscribed topics so
               // we include all unconverted and converted messages, unlike in
               // currentFrame.
-              if (unconvertedSubscriptionTopics.has(messageEvent.topic)) {
+              if (preloadConversions.unconvertedSubscriptionTopics.has(messageEvent.topic)) {
                 frames.push(messageEvent);
               }
 

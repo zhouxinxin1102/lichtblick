@@ -142,10 +142,7 @@ describe("derived SceneUpdate render state", () => {
       "test",
       "test/viz/geometry",
     ]);
-    expect(result?.allFrames?.map((message) => message.topic)).toEqual([
-      "test",
-      "test/viz/geometry",
-    ]);
+    expect(result?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/geometry"]);
     expect(result?.currentFrame?.[1]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
 
     const paused = build({
@@ -156,6 +153,45 @@ describe("derived SceneUpdate render state", () => {
     expect(paused?.currentFrame?.map((message) => message.topic)).toEqual(["test/viz/labels"]);
     expect(paused?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/labels"]);
     expect(paused?.currentFrame?.[0]?.originalMessageEvent).toBe(initial.currentFrame?.[0]);
+  });
+
+  it("does not preload raw, legacy, or sibling history from a derived source read", () => {
+    const initial = makeInitialState();
+    const state = initRenderStateBuilder()({
+      ...initial,
+      subscriptions: [
+        { topic: "test" },
+        { topic: "test", convertTo: "foxglove.SceneUpdate" },
+        { topic: "test/viz/geometry", preload: true },
+        { topic: "test/viz/labels" },
+      ],
+      messageConverters: [
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          converter: () => ({ legacy: true }),
+        },
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "viz/geometry",
+          converter: () => ({ geometry: true }),
+        },
+        {
+          fromSchemaName: "schema",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "viz/labels",
+          converter: () => ({ labels: true }),
+        },
+      ],
+    });
+    expect(state?.currentFrame?.map((message) => message.topic)).toEqual([
+      "test",
+      "test",
+      "test/viz/geometry",
+      "test/viz/labels",
+    ]);
+    expect(state?.allFrames?.map((message) => message.topic)).toEqual(["test/viz/geometry"]);
   });
 });
 

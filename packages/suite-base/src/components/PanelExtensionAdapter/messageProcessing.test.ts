@@ -109,6 +109,36 @@ describe("independent converter outputs", () => {
     expect(console.error).toHaveBeenCalled();
     jest.mocked(console.error).mockClear();
   });
+
+  it.each([
+    "derived-first",
+    "legacy-first",
+  ])("keeps a legacy convertTo result alongside a derived result (%s)", (order) => {
+    const legacy = jest.fn(() => ({ entities: ["legacy"] }));
+    const legacyConverter = {
+      fromSchemaName: source.schemaName,
+      toSchemaName: "foxglove.SceneUpdate",
+      converter: legacy,
+    };
+    const derivedSubscription = { topic: "/demo/objects/viz/geometry" };
+    const legacySubscription = { topic: source.name, convertTo: "foxglove.SceneUpdate" };
+    const subscriptions =
+      order === "derived-first"
+        ? [derivedSubscription, legacySubscription]
+        : [legacySubscription, derivedSubscription];
+    const resolved = collateTopicSchemaConversions(
+      subscriptions,
+      [source],
+      [converters[0]!, legacyConverter],
+    );
+    const output: MessageEvent[] = [];
+    convertMessage(event, resolved.topicSchemaConverters, output);
+    expect(output.map((message) => message.topic).sort()).toEqual(
+      [source.name, "/demo/objects/viz/geometry"].sort(),
+    );
+    expect(geometry).toHaveBeenCalledTimes(1);
+    expect(legacy).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("forEachSortedArrays", () => {
