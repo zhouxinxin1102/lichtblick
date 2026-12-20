@@ -376,6 +376,7 @@ export interface IRenderer extends EventEmitter<RendererEvents> {
   /** Reset any manual view modifications (image mode only). */
   resetView(): void;
 
+  getSelectedRenderable(): PickedRenderable | undefined;
   setSelectedRenderable(selection: PickedRenderable | undefined): void;
 
   addMessageEvent(

@@ -24,7 +24,7 @@ import {
 import { toNanoSec } from "@lichtblick/rostime";
 import { SettingsTreeAction } from "@lichtblick/suite";
 
-import { TopicEntities } from "./TopicEntities";
+import { PRIMITIVE_KEYS, TopicEntities } from "./TopicEntities";
 import type { AnyRendererSubscription, IRenderer } from "../IRenderer";
 import { SELECTED_ID_VARIABLE } from "../Renderable";
 import { PartialMessage, PartialMessageEvent, SceneExtension } from "../SceneExtension";
@@ -56,7 +56,49 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
 
   public constructor(renderer: IRenderer, name: string = FoxgloveSceneEntities.extensionId) {
     super(name, renderer);
+    renderer.on("topicsChanged", this.#invalidateSnapshots);
+    renderer.on("configChange", this.#invalidateSnapshots);
+    this.#previousTopics = renderer.topicsByName;
   }
+
+  #previousTopics: IRenderer["topicsByName"];
+
+  #invalidateSnapshots = (): void => {
+    const current = this.renderer.topicsByName;
+    const previous = this.#previousTopics;
+    this.#previousTopics = current;
+    const invalid = (topic: string) => {
+      const source = previous?.get(topic)?.snapshotSource;
+      return (
+        source !== current?.get(topic)?.snapshotSource ||
+        (source != undefined && this.renderer.config.topics[topic]?.visible !== true)
+      );
+    };
+
+    // A hidden output can still have messages waiting for the next animation frame.
+    const subscriptions = this.renderer.schemaSubscriptions.get("foxglove.SceneUpdate");
+    for (const subscription of subscriptions ?? []) {
+      if (subscription.handler === this.#handleSceneUpdate && subscription.queue) {
+        subscription.queue = subscription.queue.filter((event) => !invalid(event.topic));
+      }
+    }
+    for (const [topic, renderable] of this.renderables) {
+      if (invalid(topic)) {
+        this.remove(renderable);
+        renderable.dispose();
+        this.renderables.delete(topic);
+        this.renderer.settings.errors.clearTopic(topic);
+      }
+    }
+  };
+
+  public override dispose(): void {
+    this.renderer.off("topicsChanged", this.#invalidateSnapshots);
+    this.renderer.off("configChange", this.#invalidateSnapshots);
+    super.dispose();
+    this.#primitivePool.dispose();
+  }
+
   public override getSubscriptions(): readonly AnyRendererSubscription[] {
     return [
       {
@@ -146,6 +188,24 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
   #handleSceneUpdate = (messageEvent: PartialMessageEvent<SceneUpdate>): void => {
     const topic = messageEvent.topic;
     const sceneUpdates = messageEvent.message;
+    if (messageEvent.sceneUpdateMode === "snapshot") {
+      if (this.renderer.config.topics[topic]?.visible !== true) {
+        return;
+      }
+      let snapshot;
+      try {
+        snapshot = normalizeSnapshot(sceneUpdates);
+      } catch (error) {
+        this.renderer.settings.errors.addToTopic(topic, "INVALID_SNAPSHOT", String(error));
+        return;
+      }
+      this.renderer.settings.errors.removeFromTopic(topic, "INVALID_SNAPSHOT");
+      this.#getTopicEntities(topic).reconcileSnapshot(
+        snapshot,
+        toNanoSec(messageEvent.receiveTime),
+      );
+      return;
+    }
 
     for (const deletionMsg of sceneUpdates.deletions ?? []) {
       if (deletionMsg) {
@@ -184,11 +244,62 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
     }
     return topicEntities;
   }
+}
 
-  public override dispose(): void {
-    super.dispose();
-    this.#primitivePool.dispose();
+const primitiveKeys = Object.values(PRIMITIVE_KEYS);
+
+// Validate and normalize the entire frame before touching live renderables.
+function normalizeSnapshot(update: PartialMessage<SceneUpdate>): Map<string, SceneEntity> {
+  if (!Array.isArray(update.entities)) {
+    throw new Error("Snapshot requires an entities array");
   }
+  if (
+    update.deletions != undefined &&
+    (!Array.isArray(update.deletions) || update.deletions.length !== 0)
+  ) {
+    throw new Error("Snapshot does not support explicit deletions");
+  }
+  const entities = new Map<string, SceneEntity>();
+  for (const item of update.entities) {
+    if (typeof item?.id !== "string" || !item.id.trim() || entities.has(item.id)) {
+      throw new Error(`Snapshot requires unique non-empty IDs, got ${item?.id}`);
+    }
+    for (const time of [item.timestamp, item.lifetime]) {
+      if (time != undefined && (typeof time !== "object" || Array.isArray(time))) {
+        throw new Error("Invalid snapshot time");
+      }
+    }
+    for (const key of primitiveKeys) {
+      const primitives = item[key];
+      if (primitives == undefined) {
+        continue;
+      }
+      if (!Array.isArray(primitives)) {
+        throw new Error(`Expected an array of ${key}`);
+      }
+      for (const primitive of primitives) {
+        if (primitive == undefined || typeof primitive !== "object" || Array.isArray(primitive)) {
+          throw new Error(`Invalid snapshot primitive in ${key}`);
+        }
+      }
+    }
+    const entity = normalizeSceneEntity(item);
+    if (entity.lifetime.sec !== 0 || entity.lifetime.nsec !== 0) {
+      throw new Error("Snapshot requires zero lifetime");
+    }
+    if (
+      !Number.isSafeInteger(entity.timestamp.sec) ||
+      !Number.isSafeInteger(entity.timestamp.nsec) ||
+      entity.timestamp.nsec < 0 ||
+      entity.timestamp.nsec >= 1_000_000_000 ||
+      typeof entity.frame_locked !== "boolean" ||
+      typeof entity.frame_id !== "string"
+    ) {
+      throw new Error("Invalid snapshot timestamp or frame_id");
+    }
+    entities.set(entity.id, entity);
+  }
+  return entities;
 }
 
 function normalizeSceneEntity(entity: PartialMessage<SceneEntity>): SceneEntity {

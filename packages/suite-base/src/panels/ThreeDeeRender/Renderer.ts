@@ -1079,6 +1079,10 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.queueAnimationFrame();
   }
 
+  public getSelectedRenderable(): PickedRenderable | undefined {
+    return this.#selectedRenderable;
+  }
+
   public setSelectedRenderable(selection: PickedRenderable | undefined): void {
     if (this.#selectedRenderable === selection) {
       return;

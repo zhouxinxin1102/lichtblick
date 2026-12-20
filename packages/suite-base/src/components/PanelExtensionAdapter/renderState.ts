@@ -87,6 +87,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
   let prevSharedPanelState: BuilderRenderStateInput["sharedPanelState"];
   let prevCurrentFrame: Immutable<RenderState["currentFrame"]>;
   let prevCollatedConversions: undefined | TopicSchemaConversions;
+  let previousPlayerId: string | undefined;
   const lastMessageByTopic = new Map<string, MessageEvent>();
 
   // Pull these memoized versions into the closure so they are scoped to the lifetime of
@@ -165,7 +166,9 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     const variablesChanged = globalVariables !== prevVariables;
 
-    if (prevSeekTime !== activeData?.lastSeekTime) {
+    const playerChanged = previousPlayerId !== playerState?.playerId;
+    previousPlayerId = playerState?.playerId;
+    if (playerChanged || prevSeekTime !== activeData?.lastSeekTime) {
       lastMessageByTopic.clear();
     }
     // A paused re-subscription must wait for the pipeline's fresh source event after this
@@ -213,7 +216,11 @@ function initRenderStateBuilder(): BuildRenderStateFn {
     }
 
     if (watchedFields.has("topics")) {
-      if (sortedTopics !== prevSortedTopics || prevMessageConverters !== messageConverters) {
+      if (
+        playerChanged ||
+        sortedTopics !== prevSortedTopics ||
+        prevMessageConverters !== messageConverters
+      ) {
         shouldRender.value = true;
 
         const topics = sortedTopics.map((topic): Topic => {
@@ -250,7 +257,15 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           ...topics,
           ...Array.from(
             derivedTopics.values(),
-            ({ name, converter }): Topic => ({
+            ({ name, converter, sourceTopic }): Topic => ({
+              ...(converter.sceneUpdateMode === "snapshot" && {
+                snapshotSource: JSON.stringify([
+                  playerState?.playerId,
+                  sourceTopic.name,
+                  sourceTopic.schemaName,
+                  converter.extensionId,
+                ]),
+              }),
               name,
               schemaName: converter.toSchemaName,
             }),

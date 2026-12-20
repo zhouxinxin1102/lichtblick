@@ -72,6 +72,9 @@ export function convertMessage(
             ? messageEvent.topic
             : derivedTopicName(messageEvent.topic, converter.outputTopicSuffix),
         schemaName: converter.toSchemaName,
+        ...(converter.sceneUpdateMode === "snapshot" && {
+          sceneUpdateMode: converter.sceneUpdateMode,
+        }),
         receiveTime: messageEvent.receiveTime,
         message: convertedMessage,
         originalMessageEvent:

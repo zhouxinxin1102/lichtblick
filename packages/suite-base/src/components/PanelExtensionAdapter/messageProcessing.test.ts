@@ -48,6 +48,30 @@ describe("independent converter outputs", () => {
     labels.mockClear();
   });
 
+  it("emits only successful snapshots, including a real empty frame", () => {
+    const converter = jest
+      .fn()
+      .mockReturnValueOnce(undefined)
+      .mockImplementationOnce(() => {
+        throw new Error("failed");
+      })
+      .mockReturnValueOnce({ entities: [] });
+    const { topicSchemaConverters } = collateTopicSchemaConversions(
+      [{ topic: "/demo/objects/viz/geometry" }],
+      [source],
+      [{ ...converters[0]!, sceneUpdateMode: "snapshot", converter }],
+    );
+    const output: MessageEvent[] = [];
+    const emitAlert = jest.fn();
+    for (let i = 0; i < 3; i++) {
+      convertMessage(event, topicSchemaConverters, output, {}, { emitAlert });
+    }
+    expect(emitAlert).toHaveBeenCalledTimes(1);
+    expect(output).toHaveLength(1);
+    expect(output[0]).toMatchObject({ sceneUpdateMode: "snapshot", message: { entities: [] } });
+    expect(output[0]?.originalMessageEvent).toBe(event);
+  });
+
   it("discovers two stable names without replacing the source", () => {
     expect([...resolveDerivedTopics([source, otherSource], converters).keys()]).toEqual([
       "/demo/objects/viz/geometry",

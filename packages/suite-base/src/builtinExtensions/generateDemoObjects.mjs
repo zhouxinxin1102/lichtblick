@@ -42,7 +42,9 @@ const channelId = await writer.registerChannel({
   messageEncoding: "json",
   metadata: new Map(),
 });
-for (let second = 1; second <= 5; second++) {
+const frames = ["ABC", "AB", "BD", "", "AD"];
+for (const [index, ids] of frames.entries()) {
+  const second = index + 1;
   await writer.addMessage({
     channelId,
     sequence: second - 1,
@@ -50,7 +52,13 @@ for (let second = 1; second <= 5; second++) {
     publishTime: BigInt(second) * 1_000_000_000n,
     data: encoder.encode(
       JSON.stringify({
-        objects: [{ id: "one", x: second * 0.4, y: 1, z: 0, label: `Point ${second}` }],
+        objects: Array.from(ids, (id) => ({
+          id,
+          x: second * 0.4,
+          y: "ABCD".indexOf(id),
+          z: 0,
+          label: `${id} @ ${second}`,
+        })),
       }),
     ),
   });

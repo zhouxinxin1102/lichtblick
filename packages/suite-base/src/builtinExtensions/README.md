@@ -16,9 +16,17 @@ After installing the repository dependencies, generate a small public recording 
 node packages/suite-base/src/builtinExtensions/generateDemoObjects.mjs ./demo-objects.mcap
 ```
 
-The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves one synthetic point over five seconds. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, select the geometry and labels topics separately, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
+The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, select the geometry and labels topics separately, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
 
 `outputTopicSuffix` is optional on `registerMessageConverter`. It is a nonempty relative path with no empty, `.` or `..` segments. The output name is the source topic followed by `/` and that suffix. Registrations declare outputs at activation time; message content cannot change their names. Duplicate suffixes for the same input schema are rejected during one extension's activation. A derived name colliding with a real topic or another derived name is omitted and logged as an error. Without this option, existing `convertTo` priority, conversion, and sampling behavior remain in place. Derived topics resolve back to their source for normal and range subscriptions. A preloaded derived branch does not include raw or sibling history unless that branch is also preloaded.
+
+### Complete SceneUpdate frames
+
+Set `sceneUpdateMode: "snapshot"` on a named `foxglove.SceneUpdate` converter output to describe the entire current set on each successful conversion. Use stable, unique, nonblank string IDs, zero lifetime, and no explicit deletions. Return `{ entities: [], deletions: [] }` to empty just this output. Skips, errors and ticks without messages leave the previous snapshot alone. The 3D consumer rejects invalid frames before reconciliation and reports a topic error. Keep the converter stateless. Entity timestamps and frame locking still govern transforms.
+
+The mode travels on the message event. It requires a snapshot-aware consumer. There is no synthetic ALL deletion in the wire payload. An incremental consumer can retain omitted IDs.
+
+For a local smoke test, play the generated MCAP from the start in 3D with fixed frame `map`. Geometry should show ABC, AB, BD, empty, AD in order. A moves between the first two frames. Labels are an incremental control and retain omitted IDs during continuous playback. Hide geometry while playing, pause on frame four and re-enable it. Check for no stale spheres. Seek backward to frame two, then forward to five, and toggle labels independently. After a seek or reactivation geometry can be unavailable until backfill arrives.
 
 ## Validation
 

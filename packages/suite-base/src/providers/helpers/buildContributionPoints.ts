@@ -72,6 +72,16 @@ export function buildContributionPoints(
 
     registerMessageConverter: <Src>(messageConverter: RegisterMessageConverterArgs<Src>) => {
       const suffix = messageConverter.outputTopicSuffix;
+      // Extension modules may be plain JavaScript.
+      const mode: unknown = messageConverter.sceneUpdateMode;
+      if (
+        mode != undefined &&
+        (mode !== "snapshot" ||
+          suffix == undefined ||
+          messageConverter.toSchemaName !== "foxglove.SceneUpdate")
+      ) {
+        throw new Error("Snapshot mode requires a named foxglove.SceneUpdate output");
+      }
       if (suffix != undefined) {
         if (
           !suffix ||
