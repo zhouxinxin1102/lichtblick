@@ -409,3 +409,124 @@ describe("convertMessage", () => {
     expect(convertedMessages[0]?.topicConfig).toEqual({ someConfig: "value" });
   });
 });
+
+describe("entity source declarations", () => {
+  it("isolates invocations and outputs, retaining exact originals with duplicate timestamps", () => {
+    const source = { name: "/objects", schemaName: "Objects" };
+    const delayed: (() => void)[] = [];
+    const converter: import("@lichtblick/suite").RegisterMessageConverterArgs<unknown> = {
+      fromSchemaName: "Objects",
+      toSchemaName: "foxglove.SceneUpdate",
+      outputTopicSuffix: "geometry",
+      sceneUpdateMode: "snapshot",
+      converter: (input, _event, _variables, context) => {
+        const message = input as { objects: { id: string }[] };
+        message.objects.forEach((object, index) => {
+          context?.addEntitySource?.(object.id, ["objects", index], "object");
+          context?.addEntitySource?.(object.id, [], "whole");
+        });
+        delayed.push(() => context?.addEntitySource?.("A", ["objects", 999]));
+        return { entities: message.objects.map(({ id }) => ({ id })) };
+      },
+    };
+    const { topicSchemaConverters } = collateTopicSchemaConversions(
+      [{ topic: "/objects/geometry" }, { topic: "/objects/sibling" }],
+      [source],
+      [converter, { ...converter, outputTopicSuffix: "sibling" }],
+    );
+    const first = MessageEventBuilder.messageEvent({
+      topic: source.name,
+      schemaName: source.schemaName,
+      message: { objects: [{ id: "A" }, { id: "B" }] },
+    });
+    const second = { ...first, message: { objects: [{ id: "B" }, { id: "A" }] } };
+    const output: MessageEvent[] = [];
+    convertMessage(first, topicSchemaConverters, output, {}, { sourceEvent: first });
+    convertMessage(second, topicSchemaConverters, output, {}, { sourceEvent: second });
+    convertMessage(first, topicSchemaConverters, output);
+    delayed.forEach((call) => {
+      call();
+    });
+    expect(output).toHaveLength(6);
+    expect(output[0]?.originalMessageEvent).toBe(first);
+    expect(output[2]?.originalMessageEvent).toBe(second);
+    expect(output[0]?.entitySources?.A).toEqual([
+      { path: ["objects", 0], label: "object" },
+      { path: [], label: "whole" },
+    ]);
+    expect(output[2]?.entitySources?.A?.[0]?.path).toEqual(["objects", 1]);
+    expect(output[0]?.entitySources).not.toBe(output[1]?.entitySources);
+    expect(output[0]?.entitySources).not.toBe(output[4]?.entitySources);
+  });
+
+  it("reports malformed/unknown references without emptying a valid converted frame", () => {
+    const emitAlert = jest.fn();
+    const { topicSchemaConverters } = collateTopicSchemaConversions(
+      [{ topic: "/objects/geometry" }],
+      [{ name: "/objects", schemaName: "Objects" }],
+      [
+        {
+          fromSchemaName: "Objects",
+          toSchemaName: "foxglove.SceneUpdate",
+          outputTopicSuffix: "geometry",
+          sceneUpdateMode: "snapshot",
+          converter: (_message, _event, _variables, context) => {
+            context?.addEntitySource?.("A", ["objects", -1]);
+            context?.addEntitySource?.("A", []);
+            context?.addEntitySource?.("unknown", []);
+            return { entities: [{ id: "A" }] };
+          },
+        },
+      ],
+    );
+    const output: MessageEvent[] = [];
+    convertMessage(
+      MessageEventBuilder.messageEvent({
+        topic: "/objects",
+        schemaName: "Objects",
+        message: { objects: [] },
+      }),
+      topicSchemaConverters,
+      output,
+      {},
+      { emitAlert },
+    );
+    expect(output[0]?.message).toEqual({ entities: [{ id: "A" }] });
+    expect(output[0]?.entitySources?.A?.[0]?.error).toBeDefined();
+    expect(output[0]?.entitySources?.A?.[1]).toEqual({ path: [] });
+    expect(output[0]?.entitySources?.unknown).toBeUndefined();
+    expect(emitAlert).toHaveBeenCalledTimes(2);
+  });
+});
+
+it.each([
+  "skip",
+  "throw",
+])("does not publish collected source references on converter %s", (mode) => {
+  const { topicSchemaConverters } = collateTopicSchemaConversions(
+    [{ topic: "/objects/geometry" }],
+    [{ name: "/objects", schemaName: "Objects" }],
+    [
+      {
+        fromSchemaName: "Objects",
+        toSchemaName: "foxglove.SceneUpdate",
+        outputTopicSuffix: "geometry",
+        sceneUpdateMode: "snapshot",
+        converter: (_message, _event, _variables, context) => {
+          context?.addEntitySource?.("A", []);
+          if (mode === "throw") {
+            throw new Error("synthetic failure");
+          }
+          return undefined;
+        },
+      },
+    ],
+  );
+  const output: MessageEvent[] = [];
+  convertMessage(
+    MessageEventBuilder.messageEvent({ topic: "/objects", schemaName: "Objects", message: {} }),
+    topicSchemaConverters,
+    output,
+  );
+  expect(output).toEqual([]);
+});

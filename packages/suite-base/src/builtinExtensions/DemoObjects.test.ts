@@ -53,4 +53,6 @@ it("registers two real SceneUpdate outputs for a synthetic objects event", () =>
     entities: [{ id: "one", spheres: [], texts: [{ text: "One" }] }],
   });
   expect(output.map((converted) => converted.originalMessageEvent)).toEqual([event, event]);
+  expect(output[0]?.entitySources).toEqual({ one: [{ path: ["objects", 0] }] });
+  expect(output[1]?.entitySources).toBeUndefined();
 });

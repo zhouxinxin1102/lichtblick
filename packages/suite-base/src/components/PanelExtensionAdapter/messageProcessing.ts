@@ -8,10 +8,17 @@
 import * as _ from "lodash-es";
 import { Opaque } from "ts-essentials";
 
-import { Immutable, MessageEvent, MessageConverterContext, Subscription } from "@lichtblick/suite";
+import {
+  EntitySourceReference,
+  Immutable,
+  MessageEvent,
+  MessageConverterContext,
+  Subscription,
+} from "@lichtblick/suite";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import { Topic as PlayerTopic } from "@lichtblick/suite-base/players/types";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
+import { sourceReference } from "@lichtblick/suite-base/util/entitySources";
 import { formatTimeRaw } from "@lichtblick/suite-base/util/time";
 
 import { derivedTopicName, resolveDerivedTopics, snapshotSource } from "./derivedTopics";
@@ -53,7 +60,33 @@ export function convertMessage(
     const emitAlert: MessageConverterContext["emitAlert"] = (alert, alertId) => {
       context?.emitAlert?.(converter, alert, alertId);
     };
+    const originalMessageEvent =
+      converter.outputTopicSuffix == undefined
+        ? messageEvent
+        : (context?.sourceEvent ?? messageEvent);
+    const eligible =
+      converter.outputTopicSuffix != undefined &&
+      converter.sceneUpdateMode === "snapshot" &&
+      converter.toSchemaName === "foxglove.SceneUpdate";
+    const entitySources: Record<string, EntitySourceReference[]> = Object.create(null);
+    let collecting = true;
     const converterContext: MessageConverterContext = {
+      ...(eligible && {
+        addEntitySource: (entityId: string, path: readonly (string | number)[], label?: string) => {
+          if (!collecting) {
+            return;
+          }
+          if (typeof entityId !== "string") {
+            emitAlert({ severity: "warn", message: "Invalid source entity ID" }, "entitySource");
+            return;
+          }
+          const reference = sourceReference(originalMessageEvent.message, path, label);
+          (entitySources[entityId] ??= []).push(reference);
+          if (reference.error) {
+            emitAlert({ severity: "warn", message: reference.error }, "entitySource");
+          }
+        },
+      }),
       emitAlert,
     };
     try {
@@ -63,11 +96,27 @@ export function convertMessage(
         globalVariables,
         converterContext,
       );
+      collecting = false;
       // If the converter returns _undefined_ or _null_ the message is skipped
       if (convertedMessage == undefined) {
         continue;
       }
+      if (eligible) {
+        const entities = (convertedMessage as { entities?: ({ id?: unknown } | undefined)[] })
+          .entities;
+        const ids = new Set(Array.isArray(entities) ? entities.map((entity) => entity?.id) : []);
+        for (const id of Object.keys(entitySources)) {
+          if (!ids.has(id)) {
+            delete entitySources[id];
+            emitAlert(
+              { severity: "warn", message: `Source reference for unknown entity: ${id}` },
+              "entitySource",
+            );
+          }
+        }
+      }
       convertedMessages.push({
+        ...(eligible && { entitySources }),
         topic:
           converter.outputTopicSuffix == undefined
             ? messageEvent.topic
@@ -84,14 +133,12 @@ export function convertMessage(
         }),
         receiveTime: messageEvent.receiveTime,
         message: convertedMessage,
-        originalMessageEvent:
-          converter.outputTopicSuffix == undefined
-            ? messageEvent
-            : (context?.sourceEvent ?? messageEvent),
+        originalMessageEvent,
         sizeInBytes: messageEvent.sizeInBytes,
         topicConfig: messageEvent.topicConfig,
       });
     } catch (e) {
+      collecting = false;
       const error =
         e instanceof Error ? e : new Error(typeof e === "string" ? e : JSON.stringify(e));
       emitAlert(

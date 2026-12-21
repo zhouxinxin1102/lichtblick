@@ -1,0 +1,79 @@
+{
+  "type": "object",
+  "required": ["objects"],
+  "properties": {
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "x", "y", "z", "label"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "oneOf": [
+                  {
+                    "title": "IDLE",
+                    "const": 1
+                  },
+                  {
+                    "title": "ACTIVE",
+                    "const": 2
+                  }
+                ]
+              },
+              "motion": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "oneOf": [
+                      {
+                        "title": "STOPPED",
+                        "const": 1
+                      },
+                      {
+                        "title": "MOVING",
+                        "const": 2
+                      }
+                    ]
+                  }
+                }
+              },
+              "score": {
+                "type": "number"
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "related": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

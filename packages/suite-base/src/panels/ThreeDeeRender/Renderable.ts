@@ -8,6 +8,7 @@
 import * as THREE from "three";
 
 import type { RosValue } from "@lichtblick/suite-base/players/types";
+import type { EntitySourceInspection } from "@lichtblick/suite-base/util/entitySources";
 
 import type { IRenderer } from "./IRenderer";
 import type { BaseSettings } from "./settings";
@@ -89,6 +90,10 @@ export class Renderable<
   /**
    * Return a Plain Old JavaScript Object (POJO) representation of this Renderable.
    */
+  public sourceInspection(): EntitySourceInspection | undefined {
+    return undefined;
+  }
+
   public details(): Record<string, RosValue> {
     return {};
   }

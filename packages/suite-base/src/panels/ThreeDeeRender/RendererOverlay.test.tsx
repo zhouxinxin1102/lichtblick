@@ -25,6 +25,8 @@ jest.mock("./Interactions/HoverTooltip", () => {
   };
 });
 
+let mockSelectedObject: import("./Interactions/Interactions").SelectionObject | undefined;
+
 let mockMenu: { selectObject: (selection: unknown) => void; clickedObjects: unknown[] } | undefined;
 
 jest.mock("./Interactions", () => {
@@ -34,7 +36,12 @@ jest.mock("./Interactions", () => {
       mockMenu = props;
       return <div data-testid="candidate-menu" />;
     },
-    Interactions: () => undefined,
+    Interactions: (props: {
+      selectedObject?: import("./Interactions/Interactions").SelectionObject;
+    }) => {
+      mockSelectedObject = props.selectedObject;
+      return undefined;
+    },
   };
 });
 
@@ -120,6 +127,63 @@ describe("<RendererOverlay /> hover wiring", () => {
       </ThemeProvider>,
     );
   }
+
+  it("refreshes the selected inspector at endFrame only when committed source changes", () => {
+    renderOverlay(document.createElement("canvas"));
+    let sourceFrame = {
+      originalMessageEvent: {
+        topic: "/objects",
+        schemaName: "Objects",
+        receiveTime: { sec: 1, nsec: 0 },
+        sizeInBytes: 0,
+        message: { note: "first" },
+      },
+    };
+    let details = { id: "A", note: "first" };
+    const renderable = {
+      topic: "/objects/geometry",
+      pose: {},
+      details: () => details,
+      sourceInspection: jest.fn(() => ({ entityId: "A", frame: sourceFrame })),
+    };
+    act(() => {
+      mockRendererEventCallbacks.get("selectedRenderable")?.({ renderable });
+    });
+    expect(
+      mockSelectedObject?.object.interactionData?.sourceInspection?.frame.originalMessageEvent
+        ?.message,
+    ).toEqual({ note: "first" });
+    act(() => {
+      mockRendererEventCallbacks.get("endFrame")?.();
+    });
+    const unchanged = mockSelectedObject;
+    act(() => {
+      mockRendererEventCallbacks.get("endFrame")?.();
+    });
+    expect(mockSelectedObject).toBe(unchanged);
+    sourceFrame = {
+      originalMessageEvent: { ...sourceFrame.originalMessageEvent, message: { note: "second" } },
+    };
+    details = { id: "A", note: "second" };
+    act(() => {
+      mockRendererEventCallbacks.get("endFrame")?.();
+    });
+    expect(mockSelectedObject?.object.interactionData?.originalMessage).toEqual(details);
+    expect(
+      mockSelectedObject?.object.interactionData?.sourceInspection?.frame.originalMessageEvent
+        ?.message,
+    ).toEqual({ note: "second" });
+    const pendingEndFrame = mockRendererEventCallbacks.get("endFrame");
+    act(() => {
+      mockRendererEventCallbacks.get("selectedRenderable")?.(undefined);
+    });
+    renderable.sourceInspection.mockClear();
+    act(() => {
+      pendingEndFrame?.();
+    });
+    expect(renderable.sourceInspection).not.toHaveBeenCalled();
+    expect(mockSelectedObject).toBeUndefined();
+  });
 
   it("closes a pending candidate menu and rejects a click on a recycled object", () => {
     const { queryByTestId } = renderOverlay(document.createElement("canvas"));

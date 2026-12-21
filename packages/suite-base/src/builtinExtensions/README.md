@@ -34,13 +34,57 @@ The mode travels on the message event. It requires a snapshot-aware consumer. Th
 
 For a local smoke test in Web or Desktop, open the generated MCAP, add a 3D panel, and set its fixed frame to `map`.
 
-1. Turn on **对象 / Objects** and play from the beginning. On continuous playback, the geometry IDs are ABC, AB, BD, empty, AD. Labels retain omitted IDs because they are incremental.
+1. Turn on **对象 / Objects** and play from the beginning. On continuous playback, the geometry IDs are ABC, BA, BD, empty, AD. Labels retain omitted IDs because they are incremental.
 2. Pause on the first frame and turn the group off. While it is off, seek to 3 seconds after the recording starts, which is the fourth message. Turn the group back on and wait for backfill. The empty snapshot must leave no stale spheres. Seek to 4 seconds after the start and verify that the spheres show A and D.
 3. Toggle Labels off while Geometry stays visible. If the recording also has an unannotated scene topic, check that the group toggle leaves it alone and that **Topics → Hide all** leaves the grouped outputs alone.
 4. Open a geometry object's topic settings from the selection controls. Collapse **对象 / Objects**, then change another setting. The group should stay closed until you expand it or explicitly request topic focus again.
 
 The renderer regression uses the panel's subscription calculation and the adapter's render-state builder with paused backfill frames supplied by the test. The smoke test exercises the player and GUI around those boundaries.
 
-## Validation
+## Earlier validation
 
 Yarn 4.17.0 and project dependencies were installed through the environment proxy. Targeted catalog, contribution, details, and list unit tests passed (86 tests after the latest lifecycle coverage). `yarn run tsc --noEmit` and targeted ESLint passed. `yarn web:serve` compiled and served the page; touching `HelloWorld.tsx` triggered a successful incremental rebuild. `yarn desktop:serve` compiled successfully. The owner will perform interactive Web and Desktop acceptance locally.
+
+## Exact source inspection (P4)
+
+Only named snapshot `foxglove.SceneUpdate` converters can opt in by calling
+`context?.addEntitySource?.(entityId, ["objects", index], optionalLabel)` synchronously.
+Paths are relative to that invocation's exact `originalMessageEvent`; `[]` selects the
+whole message. Multiple calls declare independent references. No serialized payload or
+wire metadata is added. Invalid declarations show unavailable and warn without rejecting
+otherwise valid geometry; references to unknown entity IDs warn and are omitted. Skips,
+errors and rejected snapshots never publish new source state. Native, legacy and
+incremental outputs retain their existing details.
+
+The selected-object pane shows original topic, schema, receive/log time at nanosecond
+precision, optional publish time, and source path. Expand the source tree, switch to the
+exact full message, or copy it. Right-click a tree key to copy that subtree or a value to
+copy that value. Copy uses Raw Messages' bigint/typed-array conventions (bigints become
+exact decimal strings in JSON). Labels are presentation only. Schema constant labels use
+Raw Messages' field associations and ambiguity marker. A plain number or an enum lacking
+field-associated metadata (including some Protobuf schemas) stays raw; P4 adds no parser.
+
+Reproduce in Web (`./ci/yarn-cloud.sh web:serve`) and Desktop
+(`./ci/yarn-cloud.sh desktop:serve`, then `./ci/yarn-cloud.sh desktop:start`):
+
+1. Generate/open the public MCAP above, choose fixed frame `map`, enable Geometry and
+   select A on the first frame. Expand `attributes.notes` and `related`. They were never
+   used by the converter. Compare **Show exact full message** and **Copy source data**.
+2. Advance to frame 2 while A remains selected: A moves from `objects[0]` to `objects[1]`,
+   geometry and nested notes update. Pause and verify the source time stays fixed.
+3. Advance to frame 3 (A deleted), then frame 4 (empty); selection must clear. Toggle the
+   Objects group off/on at the empty frame and verify no stale source reappears.
+4. Seek backward to frame 1, select A again, and advance. Switch recordings with identical
+   topic names: selection/source must clear until new geometry is selected. Verify Labels
+   remains the incremental control and topic-settings actions still target Geometry.
+
+The demo schema uses the existing JSON Schema parser's numeric `oneOf` constants:
+`attributes.state: 2 (ACTIVE)` and `attributes.motion.state: 2 (MOVING)` must have
+different labels in both subtree and full-message modes. `attributes.score` is an
+ordinary number and must have no label. Frame 5 has unknown state `99`, which must stay
+raw. Compare these fields with Raw Messages on `/demo/objects`. Parser-backed regression
+and synthetic datatype fixtures also cover missing metadata, ambiguity, same-named
+replacement definitions, repeated object reorder and precision-preserving copy.
+
+P4 commands, recorded results and unverified GUI boundaries are documented in
+[P4_VALIDATION.md](P4_VALIDATION.md).

@@ -16,11 +16,13 @@
 
 import { RosObject } from "@lichtblick/suite-base/players/types";
 import { Marker } from "@lichtblick/suite-base/types/Messages";
+import { EntitySourceInspection } from "@lichtblick/suite-base/util/entitySources";
 
 export type InteractionData = {
   readonly topic: string | undefined;
   readonly highlighted?: boolean;
   readonly originalMessage: RosObject;
+  readonly sourceInspection?: EntitySourceInspection;
   readonly instanceDetails: RosObject | undefined;
 };
 export type Interactive<T> = T & { interactionData: InteractionData };

@@ -48,21 +48,24 @@ const DemoObjects: ExtensionModule = {
         groupPath,
       },
       sceneUpdateMode: "snapshot",
-      converter: (message, event): SceneUpdate => ({
+      converter: (message, event, _variables, converterContext): SceneUpdate => ({
         deletions: [],
-        entities: message.objects.map((object) => ({
-          ...makeEntity(object, event.receiveTime),
-          spheres: [
-            {
-              pose: {
-                position: { x: object.x, y: object.y, z: object.z },
-                orientation: { x: 0, y: 0, z: 0, w: 1 },
+        entities: message.objects.map((object, index) => {
+          converterContext?.addEntitySource?.(object.id, ["objects", index]);
+          return {
+            ...makeEntity(object, event.receiveTime),
+            spheres: [
+              {
+                pose: {
+                  position: { x: object.x, y: object.y, z: object.z },
+                  orientation: { x: 0, y: 0, z: 0, w: 1 },
+                },
+                size: { x: 0.3, y: 0.3, z: 0.3 },
+                color: { r: 0.2, g: 0.6, b: 1, a: 1 },
               },
-              size: { x: 0.3, y: 0.3, z: 0.3 },
-              color: { r: 0.2, g: 0.6, b: 1, a: 1 },
-            },
-          ],
-        })),
+            ],
+          };
+        }),
       }),
     });
     context.registerMessageConverter<DemoObjectsMessage>({

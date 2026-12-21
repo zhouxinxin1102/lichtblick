@@ -11,11 +11,16 @@ import { IRenderer } from "@lichtblick/suite-base/panels/ThreeDeeRender/IRendere
 import { BaseUserData, Renderable } from "@lichtblick/suite-base/panels/ThreeDeeRender/Renderable";
 import { RosValue } from "@lichtblick/suite-base/players/types";
 import { emptyPose } from "@lichtblick/suite-base/util/Pose";
+import {
+  EntitySourceFrame,
+  EntitySourceInspection,
+} from "@lichtblick/suite-base/util/entitySources";
 
 import { LayerSettingsEntity } from "../../settings";
 
 export type EntityRenderableUserData = BaseUserData & {
   topic?: string;
+  sourceFrame?: EntitySourceFrame;
   entity?: SceneEntity;
   entityId?: string;
   expiresAt?: bigint;
@@ -72,6 +77,11 @@ export class RenderablePrimitive extends Renderable<EntityRenderableUserData> {
     return this.userData.settings;
   }
 
+  public override sourceInspection(): EntitySourceInspection | undefined {
+    const { sourceFrame, entity } = this.userData;
+    return sourceFrame && entity ? { frame: sourceFrame, entityId: entity.id } : undefined;
+  }
+
   public override details(): Record<string, RosValue> {
     return this.userData.entity ?? {};
   }
@@ -81,6 +91,7 @@ export class RenderablePrimitive extends Renderable<EntityRenderableUserData> {
   }
 
   public prepareForReuse(): void {
+    this.userData.sourceFrame = undefined;
     this.userData.entity = undefined;
     this.userData.pose = emptyPose();
   }

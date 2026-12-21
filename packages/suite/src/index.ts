@@ -181,6 +181,8 @@ export type MessageEvent<T = unknown> = {
    * un-converted message event.
    */
   originalMessageEvent?: MessageEvent;
+  /** Per-entity references relative to originalMessageEvent; only named snapshot outputs. */
+  entitySources?: Readonly<Record<string, readonly EntitySourceReference[]>>;
   /** Identity of the source for a derived snapshot event. */
   snapshotSource?: string;
   /** Complete entity set for a named foxglove.SceneUpdate output. Requires a snapshot-aware consumer. */
@@ -625,7 +627,21 @@ export type MessageConverterAlert = {
 
 export type MessageConverterEmitAlert = (alert: MessageConverterAlert, alertId?: string) => void;
 
+/** A path relative to the exact input event, never a topic/time lookup. */
+export type EntitySourceReference = {
+  path: readonly (string | number)[];
+  label?: string;
+  /** Invalid declarations remain unavailable independently of other references. */
+  error?: string;
+};
+
 export type MessageConverterContext = {
+  /**
+   * Available only for named snapshot foxglove.SceneUpdate outputs. Call synchronously
+   * during conversion. Multiple calls for an entity declare independent references.
+   * An empty path denotes the whole original message. Does not affect geometry validation.
+   */
+  addEntitySource?: (entityId: string, path: readonly (string | number)[], label?: string) => void;
   emitAlert: MessageConverterEmitAlert;
 };
 

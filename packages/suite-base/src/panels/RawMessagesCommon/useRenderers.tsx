@@ -12,7 +12,8 @@ import { enumValuesByDatatypeAndField } from "@lichtblick/suite-base/util/enums"
 
 import ObjectSummary from "./ObjectSummary";
 import Value from "./Value";
-import { getStructureItemForPath, getValueActionForValue } from "./getValueActionForValue";
+import { enumLabel } from "./enumLabel";
+import { getValueActionForValue } from "./getValueActionForValue";
 import {
   RenderDiffLabelFunction,
   UseValueRendererProps,
@@ -56,18 +57,13 @@ export function useValueRenderer({
 
           let constantName: string | undefined = getConstantNameByKeyPath(keyPath, queriedData);
           if (structureItem) {
-            const childStructureItem = getStructureItemForPath(
+            constantName = enumLabel(
               structureItem,
+              enumMapping,
               keyPath.slice(0, -1).reverse(),
+              itemValue,
+              constantName,
             );
-            if (childStructureItem) {
-              const keyPathIndex = keyPath.findIndex((key) => typeof key === "string");
-              const field = keyPath[keyPathIndex];
-              if (typeof field === "string") {
-                const datatype = childStructureItem.datatype;
-                constantName = enumMapping[datatype]?.[field]?.[String(itemValue)];
-              }
-            }
           }
           const basePath = queriedData[lastKeyPath]?.path ?? "";
           const { arrLabel, itemLabel } = getValueLabels({

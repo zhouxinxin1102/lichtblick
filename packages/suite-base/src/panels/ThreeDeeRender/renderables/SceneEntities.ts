@@ -225,6 +225,10 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
       this.#getTopicEntities(topic).reconcileSnapshot(
         snapshot,
         toNanoSec(messageEvent.receiveTime),
+        {
+          originalMessageEvent: messageEvent.originalMessageEvent,
+          entitySources: messageEvent.entitySources,
+        },
       );
       return;
     }

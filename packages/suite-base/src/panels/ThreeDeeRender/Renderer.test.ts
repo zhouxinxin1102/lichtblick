@@ -488,8 +488,45 @@ describe("3D Renderer", () => {
       expectSubscriptions(geometry, labels, native);
       deliver(0, [sourceFrame("A", 1), frame("N", 1, native)]);
       expect([ids(geometry), ids(labels), ids(native)]).toEqual(["A", "A", "N"]);
+      const selected = extension.renderables.get(geometry)!
+        .children[0] as import("./renderables/primitives/RenderablePrimitive").RenderablePrimitive;
+      renderer.setSelectedRenderable({ renderable: selected, instanceIndex: 0 });
+      const reordered = {
+        ...sourceFrame("A", 1),
+        message: {
+          objects: [
+            { id: "B", x: 2, y: 1, z: 0, label: "B" },
+            {
+              id: "A",
+              x: 3,
+              y: 2,
+              z: 0,
+              label: "A",
+              nested: { note: "new frame, identical receive time" },
+            },
+          ],
+        },
+      };
+      const committed = deliver(0, [reordered]);
+      expect(extension.renderables.get(geometry)!.children).toContain(selected);
+      expect(selected.sourceInspection()?.frame.originalMessageEvent).toBe(reordered);
+      expect(selected.sourceInspection()?.frame.originalMessageEvent).toBe(
+        committed[0]?.originalMessageEvent,
+      );
+      expect(selected.sourceInspection()?.frame.entitySources?.A?.[0]?.path).toEqual([
+        "objects",
+        1,
+      ]);
+      expect(selected.details()).toMatchObject({ id: "A" });
+      expect(
+        (
+          extension.renderables.get(labels)!
+            .children[0] as import("./renderables/primitives/RenderablePrimitive").RenderablePrimitive
+        ).sourceInspection(),
+      ).toBeUndefined();
 
       setGroup("hide");
+      expect(selected.sourceInspection()).toBeUndefined();
       expectSubscriptions(native);
       expect(ids(geometry)).toBe("");
       expect(ids(native)).toBe("N");
@@ -519,6 +556,82 @@ describe("3D Renderer", () => {
       deliver(2, [sourceFrame("D", 5)]);
       expect([ids(geometry), ids(labels)]).toEqual(["D", "D"]);
       renderer.dispose();
+    });
+
+    it("commits exact sources with geometry, refreshes retained primitives and releases pooled references", () => {
+      const { renderer, flush, children } = setup();
+      const firstSource = {
+        topic: "/objects",
+        schemaName: "Objects",
+        receiveTime: fromNanoSec(1n),
+        sizeInBytes: 0,
+        message: { objects: [{ id: "A", nested: { note: "first" } }] },
+      };
+      const first = {
+        ...frame("A"),
+        originalMessageEvent: firstSource,
+        entitySources: { A: [{ path: ["objects", 0] }] },
+      };
+      const withSpheres = (event: MessageEvent): MessageEvent => ({
+        ...event,
+        message: {
+          entities: (event.message as { entities: Record<string, unknown>[] }).entities.map(
+            (entity) => ({ ...entity, spheres: [{ size: { x: 1, y: 1, z: 1 } }] }),
+          ),
+        },
+      });
+      flush(withSpheres(first));
+      const primitive =
+        children()[0] as import("./renderables/primitives/RenderablePrimitive").RenderablePrimitive;
+      expect(primitive.sourceInspection()?.frame.originalMessageEvent).toBe(firstSource);
+      const secondPrimitive =
+        children()[1] as import("./renderables/primitives/RenderablePrimitive").RenderablePrimitive;
+      expect(secondPrimitive.sourceInspection()?.frame).toBe(primitive.sourceInspection()?.frame);
+      flush({
+        ...first,
+        topic: "sibling",
+        snapshotSource: "sibling",
+        originalMessageEvent: { ...firstSource, message: { marker: "independent same ID" } },
+      });
+      const sibling = children(
+        "sibling",
+      )[0] as import("./renderables/primitives/RenderablePrimitive").RenderablePrimitive;
+      expect(sibling.sourceInspection()?.frame.originalMessageEvent).not.toBe(firstSource);
+      expect(primitive.sourceInspection()?.frame.originalMessageEvent).toBe(firstSource);
+      const secondSource = {
+        ...firstSource,
+        message: {
+          objects: [
+            { id: "B", nested: { note: "other" } },
+            { id: "A", nested: { note: "second" } },
+          ],
+        },
+      };
+      const second = {
+        ...frame("A", 2),
+        originalMessageEvent: secondSource,
+        entitySources: { A: [{ path: ["objects", 1] }] },
+      };
+      flush(withSpheres(second));
+      expect(children()[0]).toBe(primitive);
+      expect(primitive.sourceInspection()?.frame.originalMessageEvent).toBe(secondSource);
+      expect(primitive.sourceInspection()?.frame.entitySources?.A?.[0]?.path).toEqual([
+        "objects",
+        1,
+      ]);
+      const accepted = primitive.sourceInspection()?.frame;
+      flush({ ...first, message: { entities: [{ id: "A", lifetime: { sec: 1 } }] } });
+      expect(primitive.sourceInspection()?.frame).toBe(accepted);
+      flush(frame(""));
+      expect(primitive.sourceInspection()).toBeUndefined();
+      expect(primitive.userData.sourceFrame).toBeUndefined();
+      expect(secondPrimitive.userData.sourceFrame).toBeUndefined();
+      flush(frame("B"));
+      expect(children()[0]).toBe(primitive);
+      expect(primitive.sourceInspection()?.frame.originalMessageEvent).toBeUndefined();
+      renderer.dispose();
+      expect(primitive.userData.sourceFrame).toBeUndefined();
+      expect(secondPrimitive.userData.sourceFrame).toBeUndefined();
     });
 
     it("matches ALL geometry with fewer pool operations over repeated cycles", () => {
