@@ -19,13 +19,13 @@ import {
   LayoutActions,
   MessageEvent,
   ParameterValue,
-  RenderState,
   SettingsTreeAction,
   SettingsTreeNodes,
   Subscription,
   Topic,
 } from "@lichtblick/suite";
 import { AppSetting } from "@lichtblick/suite-base/AppSetting";
+import type { BuiltinRenderState } from "@lichtblick/suite-base/components/PanelExtensionAdapter/types";
 import { useAnalytics } from "@lichtblick/suite-base/context/AnalyticsContext";
 import { DEFAULT_SCENE_EXTENSION_CONFIG } from "@lichtblick/suite-base/panels/ThreeDeeRender/SceneExtensionConfig";
 import {
@@ -217,6 +217,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     ReadonlyArray<MessageEvent> | undefined
   >();
   const [currentTime, setCurrentTime] = useState<Time | undefined>();
+  const [seekPending, setSeekPending] = useState(false);
   const [didSeek, setDidSeek] = useState<boolean>(false);
   const [sharedPanelState, setSharedPanelState] = useState<undefined | Shared3DPanelState>();
   const [allFrames, setAllFrames] = useState<readonly MessageEvent[] | undefined>(undefined);
@@ -570,10 +571,12 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
 
   // Establish a connection to the message pipeline with context.watch and context.onRender
   useLayoutEffect(() => {
-    context.onRender = (renderState: Immutable<RenderState>, done) => {
+    context.onRender = (renderState: Immutable<BuiltinRenderState>, done) => {
       if (renderState.currentTime) {
         setCurrentTime(renderState.currentTime);
       }
+
+      setSeekPending(renderState.seekPending === true);
 
       // Check if didSeek is set to true to reset the preloadedMessageTime and
       // trigger a state flush in Renderer
@@ -609,12 +612,15 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     context.watch("currentFrame");
     context.watch("currentTime");
     context.watch("didSeek");
+    if (interfaceMode === "3d") {
+      context.watch("seekPending");
+    }
     context.watch("parameters");
     context.watch("sharedPanelState");
     context.watch("topics");
     context.watch("appSettings");
     context.subscribeAppSettings([AppSetting.TIMEZONE]);
-  }, [context, renderer]);
+  }, [context, interfaceMode, renderer]);
 
   useEffect(() => {
     if (!topics) {
@@ -660,6 +666,12 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     }
   }, [parameters, renderer]);
 
+  useLayoutEffect(() => {
+    if (seekPending) {
+      renderer?.beginSeek();
+    }
+  }, [renderer, seekPending]);
+
   // Keep the renderer currentTime up to date and handle seeking
   useEffect(() => {
     const newTimeNs = currentTime ? toNanoSec(currentTime) : undefined;
@@ -672,7 +684,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
      * We cannot early return here when there is no change in current time due to that, otherwise it would
      * handle seek next time the current time changes and clear the backfilled messages and transforms.
      */
-    if (!renderer || newTimeNs == undefined) {
+    if (!renderer || seekPending || newTimeNs == undefined) {
       return;
     }
     const oldTimeNs = renderer.currentTime;
@@ -682,7 +694,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
       renderer.handleSeek(oldTimeNs);
       setDidSeek(false);
     }
-  }, [currentTime, renderer, didSeek]);
+  }, [currentTime, renderer, didSeek, seekPending]);
 
   // Keep the renderer colorScheme and backgroundColor up to date
   useEffect(() => {

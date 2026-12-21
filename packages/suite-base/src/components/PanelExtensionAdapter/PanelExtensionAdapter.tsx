@@ -20,7 +20,6 @@ import {
   Immutable,
   PanelExtensionContext,
   ParameterValue,
-  RenderState,
   SettingsTree,
   SettingsTreeAction,
   Subscription,
@@ -83,7 +82,11 @@ import {
   resetPanelFrameTelemetryState,
 } from "./panelTelemetry";
 import { RenderStateConfig, initRenderStateBuilder } from "./renderState";
-import { BuiltinPanelExtensionContext, MessageConverterAlertHandler } from "./types";
+import {
+  BuiltinPanelExtensionContext,
+  BuiltinRenderState,
+  MessageConverterAlertHandler,
+} from "./types";
 import { useSharedPanelState } from "./useSharedPanelState";
 import { useSubscribeMessageRange } from "./useSubscribeMessageRange";
 
@@ -252,7 +255,7 @@ function PanelExtensionAdapter(
   const isMounted = useSynchronousMountedState();
   const [error, setError] = useState<Error | undefined>();
   const [forceConversion, setForceConversion] = useState(new Set<string>());
-  const [watchedFields, setWatchedFields] = useState(new Set<keyof RenderState>());
+  const [watchedFields, setWatchedFields] = useState(new Set<keyof BuiltinRenderState>());
   const messageConverters = useExtensionCatalog(selectInstalledMessageConverters);
   const messageConvertersRef = useLatest(messageConverters);
 
@@ -630,7 +633,7 @@ function PanelExtensionAdapter(
 
       setSharedPanelState,
 
-      watch: (field: keyof RenderState) => {
+      watch: (field: keyof BuiltinRenderState) => {
         if (!isMounted()) {
           return;
         }

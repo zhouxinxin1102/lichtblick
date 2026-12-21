@@ -240,6 +240,57 @@ describe("derived SceneUpdate render state", () => {
     expect(replaced?.currentFrame).toEqual([]);
   });
 
+  it("preserves snapshot identity for presentation edits and changes it for a new converter", () => {
+    const build = initRenderStateBuilder();
+    const converter = {
+      fromSchemaName: "schema",
+      toSchemaName: "foxglove.SceneUpdate",
+      outputTopicSuffix: "geometry",
+      sceneUpdateMode: "snapshot" as const,
+      converter: () => ({ entities: [] }),
+    };
+    const initial = makeInitialState();
+    const input = {
+      ...initial,
+      sortedTopics: [{ name: "test", schemaName: "schema", aliasedFromName: "/first" }],
+      subscriptions: [{ topic: "test/geometry" }],
+      messageConverters: [converter],
+    };
+    const original = build(input)?.topics?.at(-1)?.snapshotSource;
+    const renamed = build({
+      ...input,
+      messageConverters: [
+        {
+          ...converter,
+          semanticLayer: {
+            id: "shape",
+            displayName: { en: "Renamed" },
+            groupPath: [{ id: "new-group", displayName: { en: "New group" } }],
+          },
+        },
+      ],
+    });
+    expect(renamed?.topics?.at(-1)?.snapshotSource).toBe(original);
+    const remapped = build({
+      ...input,
+      currentFrame: [...(input.currentFrame ?? [])],
+      messageConverters: [{ ...converter, converter: () => ({ entities: [] }) }],
+    });
+    const remappedSource = remapped?.topics?.at(-1)?.snapshotSource;
+    expect(remappedSource).not.toBe(original);
+    expect(remapped?.currentFrame?.[0]?.snapshotSource).toBe(
+      remapped?.topics?.at(-1)?.snapshotSource,
+    );
+    const realignedAlias = build({
+      ...input,
+      currentFrame: undefined,
+      messageConverters: [{ ...converter }],
+      sortedTopics: [{ name: "test", schemaName: "schema", aliasedFromName: "/second" }],
+    });
+    expect(realignedAlias?.topics?.at(-1)?.snapshotSource).not.toBe(original);
+    expect(realignedAlias?.currentFrame).toEqual([]);
+  });
+
   it("does not preload raw, legacy, or sibling history from a derived source read", () => {
     const initial = makeInitialState();
     const state = initRenderStateBuilder()({

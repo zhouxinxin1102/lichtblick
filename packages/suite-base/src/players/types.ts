@@ -190,6 +190,9 @@ export type PlayerStateActiveData = {
   // `PanelAPI` so we're not looking at stale data.
   lastSeekTime: number;
 
+  /** An explicit seek is waiting for its target backfill. */
+  seekPending?: boolean;
+
   // A list of topics that panels can subscribe to. This list may change across states,
   // but when a topic is removed from the list we should treat it as a seek (i.e. lastSeekTime
   // should be bumped). Also, no messages are allowed to be emitted which have a `topic` field that

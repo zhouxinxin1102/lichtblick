@@ -277,92 +277,83 @@ describe("IterablePlayer", () => {
     await player.isClosed;
   });
 
-  it("when seeking during a seek backfill, start another seek after the current one exits", async () => {
+  it("commits only the third rapid seek when earlier backfills ignore abort", async () => {
     const source = new TestSource();
-    const topic = BasicBuilder.string();
-    const schemaName = BasicBuilder.string();
-    const player = new IterablePlayer({
-      source,
-      enablePreload: false,
-      sourceId: "test",
-    });
-    const store = new PlayerStateStore(4);
-    player.setSubscriptions([{ topic }]);
+    const events = [0, 1, 2].map((nsec) =>
+      messageEvent({ topic: defaultTopic, receiveTime: { sec: 0, nsec } }),
+    );
+    const gates = [0, 1].map(() => ({ started: signal(), release: signal() }));
+    const reads: number[] = [];
+    const player = new IterablePlayer({ source, enablePreload: false, sourceId: "test" });
+    const initial = new PlayerStateStore(4);
+    const pending = signal();
+    const committed = signal();
+    const resumedDuringSeek = signal();
+    const pausedDuringSeek = signal();
+    let resumed = false;
+    const states: PlayerState[] = [];
+    let initialized = false;
+    player.setSubscriptions([{ topic: defaultTopic }]);
     player.setListener(async (state) => {
-      await store.add(state);
+      if (!initialized) {
+        await initial.add(state);
+        return;
+      }
+      states.push(state);
+      if (state.activeData?.seekPending === true) {
+        pending.resolve();
+        if (state.activeData.isPlaying) {
+          resumed = true;
+          resumedDuringSeek.resolve();
+        } else if (resumed) {
+          pausedDuringSeek.resolve();
+        }
+      }
+      if ((state.activeData?.messages.length ?? 0) > 0) {
+        committed.resolve();
+      }
     });
+    await initial.done;
+    initialized = true;
 
-    // Wait for initial setup
-    await store.done;
-
-    // Reset store to get state from the seeks
-    store.reset(2);
-
-    // replace the message iterator with our own implementation
-    // This implementation performs a seekPlayback during backfill.
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const originalMethod = source.getBackfillMessages;
-    source.getBackfillMessages = async function () {
-      // Set a new backfill method and initiate another seek
-      source.getBackfillMessages = async function () {
-        source.getBackfillMessages = originalMethod;
-        return [messageEvent({ topic, receiveTime: { sec: 0, nsec: 1 }, schemaName })];
-      };
-
-      player.seekPlayback({ sec: 0, nsec: 1 });
-      return [];
+    source.getBackfillMessages = async ({ time }) => {
+      reads.push(time.nsec);
+      const gate = gates[time.nsec];
+      if (gate) {
+        gate.started.resolve();
+        // Return obsolete data even after the player signals abort.
+        await gate.release;
+      }
+      return [events[time.nsec]!];
     };
-
-    // starts a seek backfill
     player.seekPlayback({ sec: 0, nsec: 0 });
+    await gates[0]!.started;
+    await pending;
+    expect(states[0]?.activeData).toMatchObject({ seekPending: true, messages: [] });
+    player.seekPlayback({ sec: 0, nsec: 1 });
+    expect(reads).toEqual([0]);
+    gates[0]!.release.resolve();
+    await gates[1]!.started;
+    player.startPlayback();
+    await resumedDuringSeek;
+    player.pausePlayback();
+    await pausedDuringSeek;
+    player.seekPlayback({ sec: 0, nsec: 2 });
+    expect(reads).toEqual([0, 1]);
+    gates[1]!.release.resolve();
+    await committed;
 
-    const playerStates = await store.done;
-
-    const baseState: PlayerStateWithoutPlayerId = {
-      activeData: {
-        currentTime: { sec: 0, nsec: 1 },
-        startTime: { sec: 0, nsec: 0 },
-        endTime: { sec: 1, nsec: 0 },
-        datatypes: new Map(),
-        isPlaying: false,
-        lastSeekTime: 0,
-        messages: [],
-        totalBytesReceived: 0,
-        speed: 1.0,
-        topics: [],
-        topicStats: new Map(),
-        publishedTopics: new Map<string, Set<string>>(),
-      },
-      alerts: [],
-      capabilities: [PLAYER_CAPABILITIES.setSpeed, PLAYER_CAPABILITIES.playbackControl],
-      profile: undefined,
-      presence: PlayerPresence.PRESENT,
-      progress: {
-        fullyLoadedFractionRanges: [{ start: 0, end: 1 }],
-        messageCache: undefined,
-      },
-      urlState: {
-        sourceId: "test",
-        parameters: undefined,
-      },
-      name: undefined,
-    };
-
-    const withMessages: PlayerStateWithoutPlayerId = {
-      ...baseState,
-      activeData: {
-        ...baseState.activeData!,
-        currentTime: { sec: 0, nsec: 1 },
-        messages: [messageEvent({ topic, receiveTime: { sec: 0, nsec: 1 }, schemaName })],
-      },
-    };
-
-    // The first seek is interrupted by the second seek.
-    // The state order:
-    // 1. a state update completing the second seek
-    // 1. a state update for moving to idle
-    expect(playerStates).toEqual([withMessages, baseState]);
-
+    expect(states.flatMap((state) => state.activeData?.messages ?? [])).toEqual([events[2]]);
+    expect(
+      states.find((state) => (state.activeData?.messages.length ?? 0) > 0)?.activeData,
+    ).toMatchObject({
+      lastSeekTime: 1,
+      currentTime: { sec: 0, nsec: 2 },
+      isPlaying: false,
+    });
+    expect(
+      states.find((state) => (state.activeData?.messages.length ?? 0) > 0)?.activeData?.seekPending,
+    ).toBeUndefined();
     player.close();
     await player.isClosed;
   });
@@ -529,7 +520,7 @@ describe("IterablePlayer", () => {
     await store.done;
 
     // Reset store to get state from the seeks
-    store.reset(3);
+    store.reset(4);
 
     // replace the message iterator with our own implementation
     source.getBackfillMessages = async function () {
@@ -580,14 +571,16 @@ describe("IterablePlayer", () => {
       activeData: {
         ...baseState.activeData!,
         lastSeekTime: 0,
+        seekPending: true,
       },
     };
 
-    // The first seek is interrupted by the second seek.
-    // The state order:
-    // 1. a state update completing the second seek
-    // 1. a state update for moving to idle
-    expect(playerStates).toEqual([bufferingState, baseState, baseState]);
+    const pendingState = {
+      ...bufferingState,
+      presence: PlayerPresence.PRESENT,
+      activeData: { ...bufferingState.activeData!, currentTime: { sec: 0, nsec: 99000000 } },
+    };
+    expect(playerStates).toEqual([pendingState, bufferingState, baseState, baseState]);
 
     player.close();
     await player.isClosed;
@@ -647,7 +640,7 @@ describe("IterablePlayer", () => {
     // Reset store to get state from the seeks
     store.reset(1);
     const getIsPlaying = (state: PlayerStateWithoutPlayerId) => state.activeData?.isPlaying;
-    // starts a seek backfill does not emit unless it takes too long or it finishes
+    // The seek acknowledgement is emitted while the backfill is still pending.
     player.seekPlayback({ sec: 1, nsec: 0 });
     await backfillStarted;
     // emits state
@@ -772,7 +765,7 @@ describe("IterablePlayer", () => {
     expect(playerStates.map(getIsPlaying)).toEqual([true]);
 
     store.reset(1);
-    // starts a seek backfill does not emit unless it takes too long or it finishes
+    // The seek acknowledgement is emitted while the backfill is still pending.
     player.seekPlayback({ sec: 1, nsec: 0 });
     await backfillStarted;
 
@@ -871,7 +864,7 @@ describe("IterablePlayer", () => {
         endTime: { sec: 1, nsec: 0 },
         datatypes: new Map(),
         isPlaying: false,
-        lastSeekTime: 0,
+        lastSeekTime: 1,
         messages: [],
         totalBytesReceived: 0,
         speed: 1.0,
@@ -902,7 +895,7 @@ describe("IterablePlayer", () => {
         presence: PlayerPresence.INITIALIZING,
         progress: {},
       },
-      { ...baseState, progress: {} },
+      { ...baseState, activeData: { ...baseState.activeData!, lastSeekTime: 0 }, progress: {} },
       { ...baseState, progress: {} },
       baseState,
     ]);

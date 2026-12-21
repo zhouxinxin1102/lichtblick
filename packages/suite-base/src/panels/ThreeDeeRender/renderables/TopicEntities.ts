@@ -57,6 +57,7 @@ export const PRIMITIVE_KEYS = {
 
 export class TopicEntities extends Renderable<EntityTopicUserData> {
   public override pickable = false;
+  #hasSnapshot = false;
   #renderablesById = new Map<string, EntityRenderables>();
 
   public constructor(
@@ -133,11 +134,30 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
     }
   }
 
+  public snapshotSelection(entityId: string): Renderable | "absent" | "waiting" | "unavailable" {
+    if (!this.#hasSnapshot) {
+      return "waiting";
+    }
+    const primitives = this.#renderablesById.get(entityId);
+    if (!primitives) {
+      return "absent";
+    }
+    // Use the same primitive order on every frame and only bind a drawable primitive.
+    for (const type of ALL_PRIMITIVE_TYPES) {
+      const renderable = primitives[type];
+      if (renderable?.visible === true) {
+        return renderable;
+      }
+    }
+    return "unavailable";
+  }
+
   public reconcileSnapshot(
     entities: ReadonlyMap<string, SceneEntity>,
     receiveTime: bigint,
     sourceFrame?: EntitySourceFrame,
   ): void {
+    this.#hasSnapshot = true;
     for (const id of this.#renderablesById.keys()) {
       if (!entities.has(id)) {
         this.#deleteEntity(id);

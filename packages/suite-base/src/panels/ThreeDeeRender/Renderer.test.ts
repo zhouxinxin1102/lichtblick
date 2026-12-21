@@ -412,13 +412,14 @@ describe("3D Renderer", () => {
         subscriptions: ReturnType<typeof buildTopicSubscriptions>,
         lastSeekTime: number,
         currentFrame: MessageEvent[],
+        options?: { seekPending: boolean },
       ) {
         return build({
           appSettings: undefined,
           colorScheme: undefined,
           hoverValue: undefined,
           sharedPanelState: undefined,
-          watchedFields: new Set(["topics", "currentFrame", "didSeek"]),
+          watchedFields: new Set(["topics", "currentFrame", "didSeek", "seekPending"]),
           globalVariables: {},
           forceConversion: new Set(),
           currentFrame,
@@ -429,7 +430,11 @@ describe("3D Renderer", () => {
             playerId: "demo",
             presence: PlayerPresence.PRESENT,
             progress: {},
-            activeData: PlayerBuilder.activeData({ isPlaying: false, lastSeekTime }),
+            activeData: PlayerBuilder.activeData({
+              isPlaying: false,
+              lastSeekTime,
+              seekPending: options?.seekPending,
+            }),
           }),
         });
       }
@@ -473,8 +478,15 @@ describe("3D Renderer", () => {
         sizeInBytes: 0,
         message: { objects: id ? [{ id, x: 1, y: 2, z: 0, label: id }] : [] },
       });
-      const deliver = (seek: number, events: MessageEvent[]) => {
-        const state = adapt(subscriptions(), seek, events);
+      const deliver = (
+        seek: number,
+        events: MessageEvent[],
+        options?: { seekPending: boolean },
+      ) => {
+        const state = adapt(subscriptions(), seek, events, options);
+        if (state?.seekPending === true) {
+          renderer.beginSeek();
+        }
         if (state?.didSeek === true) {
           renderer.handleSeek(renderer.currentTime);
         }
@@ -525,17 +537,38 @@ describe("3D Renderer", () => {
         ).sourceInspection(),
       ).toBeUndefined();
 
+      deliver(0, [], { seekPending: true });
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      // The target contains a different event at the same timestamp and a reordered source path.
+      const target = {
+        ...reordered,
+        message: {
+          objects: reordered.message.objects.map((object) => ({
+            ...object,
+            label: `${object.id} after seek`,
+          })),
+        },
+      };
+      deliver(1, [target, frame("N", 1, native)]);
+      const restored = renderer.getSelectedRenderable();
+      expect(restored?.instanceIndex).toBeUndefined();
+      expect(restored?.renderable.sourceInspection()?.frame.originalMessageEvent).toBe(target);
+      expect(restored?.renderable.sourceInspection()?.frame.entitySources?.A?.[0]?.path).toEqual([
+        "objects",
+        1,
+      ]);
+
       setGroup("hide");
       expect(selected.sourceInspection()).toBeUndefined();
       expectSubscriptions(native);
       expect(ids(geometry)).toBe("");
       expect(ids(native)).toBe("N");
-      deliver(1, []);
+      deliver(2, []);
       setGroup("show");
       expectSubscriptions(geometry, labels, native);
-      expect(deliver(1, [])).toEqual([]);
+      expect(deliver(2, [])).toEqual([]);
       expect(ids(geometry)).toBe("");
-      const backfill = deliver(1, [sourceFrame("", 4), frame("N", 4, native)]);
+      const backfill = deliver(2, [sourceFrame("", 4), frame("N", 4, native)]);
       expect(backfill.map((event) => event.topic)).toEqual([geometry, labels, native]);
       expect(backfill[0]).toMatchObject({ sceneUpdateMode: "snapshot", message: { entities: [] } });
       expect([ids(geometry), ids(labels), ids(native)]).toEqual(["", "", "N"]);
@@ -703,6 +736,161 @@ describe("3D Renderer", () => {
       b.renderer.dispose();
     });
 
+    it("restores the committed source when a present entity's transform becomes available", () => {
+      const { renderer, flush, children } = setup();
+      const status = jest.fn();
+      renderer.on("snapshotTrackingChanged", status);
+      renderer.setFollowFrameId("map");
+      flush(frame("A"));
+      renderer.setSelectedRenderable({ renderable: children()[0] as Renderable });
+      renderer.handleSeek(renderer.currentTime);
+      const target = frame("A", 2);
+      flush({
+        ...target,
+        originalMessageEvent: target,
+        message: {
+          entities: [{ id: "A", frame_id: "disconnected", frame_locked: true, cubes: [{}] }],
+        },
+      });
+      expect(status).toHaveBeenLastCalledWith("unavailable");
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+
+      renderer.addTransform(
+        "map",
+        "disconnected",
+        0n,
+        { x: 0, y: 0, z: 0 },
+        { x: 0, y: 0, z: 0, w: 1 },
+      );
+      flush();
+      expect(status).toHaveBeenLastCalledWith("selected");
+      expect(
+        renderer.getSelectedRenderable()?.renderable.sourceInspection()?.frame.originalMessageEvent,
+      ).toBe(target);
+      renderer.dispose();
+    });
+
+    it("waits for accepted snapshots and keeps tracking through absent and empty frames", () => {
+      const first = setup();
+      const second = setup();
+      const { renderer, flush, children } = first;
+      const status = jest.fn();
+      renderer.on("snapshotTrackingChanged", status);
+      flush(frame("A"));
+      second.flush(frame("A", 1, "sibling"));
+      second.renderer.setSelectedRenderable({
+        renderable: second.children("sibling")[0] as Renderable,
+      });
+      renderer.setSelectedRenderable({ renderable: children()[0] as Renderable, instanceIndex: 0 });
+
+      renderer.addMessageEvent(frame("A", 10));
+      renderer.beginSeek();
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      expect(status).toHaveBeenLastCalledWith("waiting");
+      flush(frame("A", 11));
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      renderer.beginSeek();
+      renderer.handleSeek(renderer.currentTime);
+      flush({ ...frame("A"), message: {} }, frame("A", 12, "sibling"));
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      expect(status).toHaveBeenLastCalledWith("waiting");
+      flush(frame("B"));
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      expect(status).toHaveBeenLastCalledWith("absent");
+      renderer.handleSeek(renderer.currentTime);
+      flush();
+      expect(status).toHaveBeenLastCalledWith("waiting");
+      flush(frame(""));
+      expect(status).toHaveBeenLastCalledWith("absent");
+      flush(frame("BA", 20));
+      expect(renderer.getSelectedRenderable()).toEqual({ renderable: children()[1] });
+      expect(status).toHaveBeenLastCalledWith("selected");
+      expect(second.renderer.getSelectedRenderable()?.renderable).toBe(
+        second.children("sibling")[0],
+      );
+      second.renderer.dispose();
+      renderer.dispose();
+    });
+
+    it.each([
+      "cancel",
+      "select native",
+      "hide",
+      "remap",
+      "remove",
+    ])("ends pending tracking on %s and does not restore when A returns", (operation) => {
+      const { renderer, flush, children } = setup();
+      const status = jest.fn();
+      renderer.on("snapshotTrackingChanged", status);
+      flush(frame("A"), frame("N", 1, "native"));
+      renderer.setSelectedRenderable({ renderable: children()[0] as Renderable });
+      renderer.beginSeek();
+      switch (operation) {
+        case "cancel":
+          renderer.setSelectedRenderable(undefined);
+          break;
+        case "select native":
+          renderer.setSelectedRenderable({ renderable: children("native")[0] as Renderable });
+          break;
+        case "hide":
+          renderer.updateConfig((config) => {
+            config.topics.geometry = { visible: false };
+          });
+          renderer.updateConfig((config) => {
+            config.topics.geometry = { visible: true };
+          });
+          break;
+        case "remap":
+          renderer.setTopics(
+            topics.map((topic) =>
+              topic.name === "geometry" ? { ...topic, snapshotSource: "other player" } : topic,
+            ),
+          );
+          break;
+        case "remove":
+          renderer.setTopics(topics.filter((topic) => topic.name !== "geometry"));
+          renderer.setTopics(topics);
+          break;
+      }
+      expect(status).toHaveBeenLastCalledWith(undefined);
+      renderer.handleSeek(renderer.currentTime);
+      flush({
+        ...frame("A"),
+        snapshotSource: renderer.topicsByName?.get("geometry")?.snapshotSource,
+      });
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      renderer.dispose();
+    });
+
+    it("keeps derived topic identity across presentation changes and replaces a pending target", () => {
+      const { renderer, flush, children } = setup();
+      flush(frame("A"));
+      renderer.setSelectedRenderable({ renderable: children()[0] as Renderable });
+      renderer.setTopics(
+        topics.map((topic) => ({
+          ...topic,
+          semanticLayer: {
+            id: "shape",
+            displayName: { en: "Renamed" },
+            groupPath: [{ id: "regrouped", displayName: { en: "Regrouped" } }],
+          },
+        })),
+      );
+      renderer.handleSeek(renderer.currentTime);
+      flush(frame("A"), frame("B", 1, "sibling"));
+      expect(renderer.getSelectedRenderable()?.renderable.topic).toBe("geometry");
+
+      renderer.beginSeek();
+      renderer.setSelectedRenderable({ renderable: children("sibling")[0] as Renderable });
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      renderer.handleSeek(renderer.currentTime);
+      flush(frame("AB"), frame("A", 1, "sibling"));
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      flush(frame("AB", 1, "sibling"));
+      expect(renderer.getSelectedRenderable()).toEqual({ renderable: children("sibling")[1] });
+      renderer.dispose();
+    });
+
     it("keeps incremental lifetime and matching-ID deletion independent of snapshots", () => {
       const { renderer, flush, ids } = setup();
       flush(frame("A"), frame("AB", 1, "native"), {
@@ -720,11 +908,11 @@ describe("3D Renderer", () => {
       renderer.dispose();
     });
 
-    it("rejects invalid frames atomically and deselects replaced primitive types", () => {
+    it("rejects invalid frames atomically and restores selection on a replacement primitive", () => {
       const { renderer, children, flush, ids } = setup();
       flush(frame("A"));
       const selected = children()[0] as Renderable;
-      renderer.setSelectedRenderable({ renderable: selected });
+      renderer.setSelectedRenderable({ renderable: selected, instanceIndex: 0 });
       const acquire = jest.spyOn(PrimitivePool.prototype, "acquire");
       const release = jest.spyOn(PrimitivePool.prototype, "release");
       const errors = jest.spyOn(renderer.settings.errors, "addToTopic");
@@ -760,7 +948,7 @@ describe("3D Renderer", () => {
         message: { entities: [{ id: "A", frame_id: "map", spheres: [{}] }] },
       });
       expect(children()[0]).not.toBe(selected);
-      expect(renderer.getSelectedRenderable()).toBeUndefined();
+      expect(renderer.getSelectedRenderable()).toEqual({ renderable: children()[0] });
       renderer.dispose();
     });
 

@@ -11,6 +11,11 @@ import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageC
 
 const log = Logger.getLogger(__filename);
 
+// Matching topic descriptors and converted events need the same registration identity.
+// Weak keys allow removed converter implementations to be collected.
+const converterIds = new WeakMap<InstalledMessageConverter["converter"], number>();
+let nextConverterId = 0;
+
 export type DerivedTopic = {
   name: string;
   sourceTopic: Topic;
@@ -22,8 +27,23 @@ export function snapshotSource(
   sourceTopic: string,
   schemaName: string | undefined,
   converter: InstalledMessageConverter,
+  aliasedFromName?: string,
 ): string {
-  return JSON.stringify([playerId, sourceTopic, schemaName, converter.extensionId])!;
+  let converterId = converterIds.get(converter.converter);
+  if (converterId == undefined) {
+    converterId = nextConverterId++;
+    converterIds.set(converter.converter, converterId);
+  }
+  return JSON.stringify([
+    playerId,
+    sourceTopic,
+    aliasedFromName,
+    schemaName,
+    converter.extensionNamespace,
+    converter.extensionId,
+    converter.toSchemaName,
+    converterId,
+  ])!;
 }
 
 export function derivedTopicName(sourceTopic: string, suffix: string): string {

@@ -178,6 +178,7 @@ export class IterablePlayer implements Player {
   #lastTickMillis?: number;
   // This is the "lastSeekTime" emitted in the playerState. This indicates the emit is due to a seek.
   #lastSeekEmitTime: number = Date.now();
+  #seekPending = false;
 
   #providerTopics: Topic[] = [];
   #providerTopicStats = new Map<string, TopicStats>();
@@ -347,7 +348,7 @@ export class IterablePlayer implements Player {
     this.#onPlaybackEnded("pause");
     this.#untilTime = undefined;
     this.#lastRangeMillis = undefined;
-    if (this.#state === "play") {
+    if (this.#state === "play" && this.#nextState !== "seek-backfill") {
       this.#setState("idle");
     } else {
       this.#queueEmitState(); // update isPlaying state to UI
@@ -387,7 +388,7 @@ export class IterablePlayer implements Player {
     }
 
     // We are already at this time, no need to reset seeking
-    if (this.#currentTime && compare(this.#currentTime, targetTime) === 0) {
+    if (!this.#seekTarget && this.#currentTime && compare(this.#currentTime, targetTime) === 0) {
       log.debug(`Ignoring seek, already at this time`);
       return;
     }
@@ -397,7 +398,11 @@ export class IterablePlayer implements Player {
     this.#lastTickMillis = undefined;
     this.#lastRangeMillis = undefined;
 
+    // Discard any undelivered batch from the position this request supersedes.
+    this.#seekPending = true;
+    this.#messages = EMPTY_ARRAY;
     this.#setState("seek-backfill");
+    this.#queueEmitState();
   }
 
   public setSubscriptions(newSubscriptions: SubscribePayload[]): void {
@@ -962,7 +967,8 @@ export class IterablePlayer implements Player {
 
       this.#messages = messages;
       this.#currentTime = targetTime;
-      this.#lastSeekEmitTime = Date.now();
+      this.#lastSeekEmitTime = Math.max(Date.now(), this.#lastSeekEmitTime + 1);
+      this.#seekPending = false;
       this.#presence = PlayerPresence.PRESENT;
       this.#queueEmitState();
       await this.#resetPlaybackIterator();
@@ -1048,6 +1054,7 @@ export class IterablePlayer implements Player {
         isPlaying: this.#isPlaying,
         speed: this.#speed,
         lastSeekTime: this.#lastSeekEmitTime,
+        ...(this.#seekPending && { seekPending: true }),
         topics: this.#providerTopics,
         topicStats: this.#providerTopicStats,
         datatypes: this.#providerDatatypes,

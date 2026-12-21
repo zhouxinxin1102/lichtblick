@@ -48,6 +48,7 @@ import { LabelMaterial, LabelPool } from "@lichtblick/three-text";
 
 import {
   IRenderer,
+  SnapshotTrackingStatus,
   InstancedLineMaterial,
   RendererConfig,
   RendererEvents,
@@ -79,6 +80,7 @@ import { CameraStateSettings } from "./renderables/CameraStateSettings";
 import { ImageMode } from "./renderables/ImageMode/ImageMode";
 import { MeasurementTool } from "./renderables/MeasurementTool";
 import { PublishClickTool } from "./renderables/PublishClickTool";
+import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
 import { MarkerPool } from "./renderables/markers/MarkerPool";
 import {
   Header,
@@ -233,6 +235,9 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   #selectionBackdropScene: THREE.Scene;
   #selectionBackdrop: ScreenOverlay;
   #selectedRenderable: PickedRenderable | undefined;
+  #snapshotTracking: { topic: string; entityId: string; source: string } | undefined;
+  #snapshotTrackingStatus: SnapshotTrackingStatus | undefined;
+  #seekPending = false;
   public colorScheme: "dark" | "light" = "light";
   public modelCache: ModelCache;
 
@@ -482,6 +487,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     log.warn(`Disposing renderer`);
     this.#devicePixelRatioMediaQuery?.removeEventListener("change", this.#onDevicePixelRatioChange);
 
+    this.#cancelSnapshotTracking();
     this.settings.removeAllListeners();
     this.input.removeAllListeners();
 
@@ -531,10 +537,23 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
    * Should be called after `setCurrentTime` as been called
    * @param oldTime used to determine if seeked backwards
    */
+  /** Detach immediately on seek acknowledgement, before the backfill arrives. */
+  public beginSeek(): void {
+    this.#seekPending = true;
+    if (this.#snapshotTracking) {
+      this.#updateSelection(undefined, { redraw: false });
+      this.#setSnapshotTrackingStatus("waiting");
+      this.queueAnimationFrame();
+    }
+  }
+
   public handleSeek(oldTimeNs: bigint): void {
+    this.beginSeek();
+    this.#seekPending = false;
     const movedBack = this.currentTime < oldTimeNs;
 
     this.clear({
+      preserveSnapshotTracking: true,
       clearTransforms: movedBack,
       resetAllFramesCursor: movedBack,
       preserveStaticTransforms: movedBack,
@@ -576,17 +595,22 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
       resetAllFramesCursor,
       clearImageModeExtension = true,
       preserveStaticTransforms = false,
+      preserveSnapshotTracking = false,
     }: {
       clearTransforms?: boolean;
       resetAllFramesCursor?: boolean;
       clearImageModeExtension?: boolean;
       preserveStaticTransforms?: boolean;
+      preserveSnapshotTracking?: boolean;
     } = {
       clearTransforms: false,
       resetAllFramesCursor: false,
       preserveStaticTransforms: false,
     },
   ): void {
+    if (!preserveSnapshotTracking) {
+      this.#cancelSnapshotTracking();
+    }
     this.#clearSubscriptionQueues();
     if (clearTransforms === true) {
       this.#clearTransformTree(preserveStaticTransforms);
@@ -725,6 +749,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
 
   public updateConfig(updateHandler: (draft: RendererConfig) => void): void {
     this.config = produce(this.config, updateHandler);
+    this.#validateSnapshotTracking();
     this.emit("configChange", this);
   }
 
@@ -1040,6 +1065,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     // Rebuild topicsByName
     this.topicsByName = topics ? new Map(topics.map((topic) => [topic.name, topic])) : undefined;
 
+    this.#validateSnapshotTracking();
     this.emit("topicsChanged", this);
 
     // Rebuild the settings nodes for all scene extensions
@@ -1084,7 +1110,79 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   }
 
   public setSelectedRenderable(selection: PickedRenderable | undefined): void {
+    const topic = selection?.renderable.topic;
+    const source = topic == undefined ? undefined : this.topicsByName?.get(topic)?.snapshotSource;
+    const inspection = source == undefined ? undefined : selection?.renderable.sourceInspection();
+    if (
+      this.interfaceMode === "3d" &&
+      topic != undefined &&
+      source != undefined &&
+      inspection != undefined &&
+      this.config.topics[topic]?.visible === true
+    ) {
+      this.#snapshotTracking = { topic, entityId: inspection.entityId, source };
+      if (this.#seekPending) {
+        this.#updateSelection(undefined, { redraw: true });
+        this.#setSnapshotTrackingStatus("waiting");
+        return;
+      }
+      this.#setSnapshotTrackingStatus("selected");
+    } else {
+      this.#snapshotTracking = undefined;
+      this.#setSnapshotTrackingStatus(undefined);
+    }
     this.#updateSelection(selection, { redraw: true });
+  }
+
+  #setSnapshotTrackingStatus(status: SnapshotTrackingStatus | undefined): void {
+    if (this.#snapshotTrackingStatus !== status) {
+      this.#snapshotTrackingStatus = status;
+      this.emit("snapshotTrackingChanged", status);
+    }
+  }
+
+  #cancelSnapshotTracking(): void {
+    if (this.#snapshotTracking) {
+      this.#snapshotTracking = undefined;
+      this.#updateSelection(undefined, { redraw: false });
+      this.#setSnapshotTrackingStatus(undefined);
+    }
+  }
+
+  #validateSnapshotTracking(): void {
+    const tracking = this.#snapshotTracking;
+    if (
+      tracking &&
+      (this.topicsByName?.get(tracking.topic)?.snapshotSource !== tracking.source ||
+        this.config.topics[tracking.topic]?.visible !== true)
+    ) {
+      this.#cancelSnapshotTracking();
+    }
+  }
+
+  #restoreSnapshotSelection(): void {
+    this.#validateSnapshotTracking();
+    const tracking = this.#snapshotTracking;
+    if (!tracking || this.#seekPending) {
+      return;
+    }
+    const extension = this.sceneExtensions.get(FoxgloveSceneEntities.extensionId);
+    if (!(extension instanceof FoxgloveSceneEntities)) {
+      return;
+    }
+    if (this.#selectedRenderable) {
+      return;
+    }
+    const candidate = extension.renderables
+      .get(tracking.topic)
+      ?.snapshotSelection(tracking.entityId);
+    if (candidate == undefined || typeof candidate === "string") {
+      this.#updateSelection(undefined, { redraw: false });
+      this.#setSnapshotTrackingStatus(candidate ?? "waiting");
+      return;
+    }
+    this.#updateSelection({ renderable: candidate }, { redraw: false });
+    this.#setSnapshotTrackingStatus("selected");
   }
 
   public invalidateRenderable(renderable: Renderable): void {
@@ -1447,6 +1545,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
       sceneExtension.startFrame(currentTime, renderFrameId, fixedFrameId);
     }
 
+    this.#restoreSnapshotSelection();
     this.gl.render(this.#scene, camera);
 
     if (this.#selectedRenderable) {
@@ -1463,29 +1562,23 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
 
   /** iterates through all subscription message queues, processes them, and calls their handler for each message in the frame */
   #handleSubscriptionQueues(): void {
-    for (const subscriptions of this.topicSubscriptions.values()) {
-      for (const subscription of subscriptions) {
-        if (!subscription.queue) {
-          continue;
-        }
-        const { queue, filterQueue } = subscription;
-        const processedQueue = filterQueue ? filterQueue(queue) : queue;
-        subscription.queue = undefined;
-        for (const messageEvent of processedQueue) {
-          subscription.handler(messageEvent);
-        }
-      }
-    }
-    for (const subscriptions of this.schemaSubscriptions.values()) {
-      for (const subscription of subscriptions) {
-        if (!subscription.queue) {
-          continue;
-        }
-        const { queue, filterQueue } = subscription;
-        const processedQueue = filterQueue ? filterQueue(queue) : queue;
-        subscription.queue = undefined;
-        for (const messageEvent of processedQueue) {
-          subscription.handler(messageEvent);
+    for (const subscriptions of [
+      this.topicSubscriptions.values(),
+      this.schemaSubscriptions.values(),
+    ]) {
+      for (const group of subscriptions) {
+        for (const subscription of group) {
+          if (!subscription.queue) {
+            continue;
+          }
+          const { queue, filterQueue } = subscription;
+          const processedQueue = filterQueue ? filterQueue(queue) : queue;
+          subscription.queue = undefined;
+          for (const messageEvent of processedQueue) {
+            if (!this.#seekPending || messageEvent.sceneUpdateMode !== "snapshot") {
+              subscription.handler(messageEvent);
+            }
+          }
         }
       }
     }
