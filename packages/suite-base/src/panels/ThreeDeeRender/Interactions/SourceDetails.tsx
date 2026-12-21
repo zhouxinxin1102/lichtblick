@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { Button, MenuItem, Select, Stack, Typography } from "@mui/material";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import Tree from "react-json-tree";
 
 import { useDataSourceInfo } from "@lichtblick/suite-base/PanelAPI";
@@ -20,18 +20,28 @@ import { getItemString } from "@lichtblick/suite-base/util/getItemString";
 import { useJsonTreeTheme } from "@lichtblick/suite-base/util/globalConstants";
 import { formatTimeRaw } from "@lichtblick/suite-base/util/time";
 
-export default function SourceDetails({
-  inspection,
-  timezone,
-}: {
+type Props = {
   inspection: EntitySourceInspection;
   timezone: string | undefined;
-}): React.JSX.Element {
+  derivedTopic?: string;
+};
+
+export default function SourceDetails({ derivedTopic, ...props }: Props): React.JSX.Element {
+  return (
+    <SourceDetailsView key={JSON.stringify([derivedTopic, props.inspection.entityId])} {...props} />
+  );
+}
+
+function SourceDetailsView({
+  inspection,
+  timezone,
+}: Omit<Props, "derivedTopic">): React.JSX.Element {
   const { datatypes } = useDataSourceInfo();
   const theme = useJsonTreeTheme();
   const [referenceIndex, setReferenceIndex] = useState(0);
   const [fullMessage, setFullMessage] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
+  const pendingCopy = useRef<object | undefined>(undefined);
   const { frame, entityId } = inspection;
   const event = frame.originalMessageEvent;
   const references = frame.entitySources?.[entityId];
@@ -45,22 +55,35 @@ export default function SourceDetails({
   }, [datatypes]);
   const mapping = useMemo(() => enumValuesByDatatypeAndField(datatypes), [datatypes]);
   const prefix = fullMessage ? [] : (reference?.path ?? []);
-  const resolved = !event
+  const subtree = !event
     ? { error: "Original source event unavailable" }
     : !reference
       ? { error: "No source reference declared" }
       : reference.error
         ? { error: reference.error }
-        : resolveEntitySource(event.message, prefix);
-  const copy = (value: unknown) => {
-    void clipboard.copy(JSON.stringify(value, copyMessageReplacer, 2) ?? "undefined").then(
-      () => {
-        setCopyStatus("Copied");
-      },
-      () => {
-        setCopyStatus("Copy failed");
-      },
-    );
+        : resolveEntitySource(event.message, reference.path);
+  const resolved = fullMessage && event ? { value: event.message } : subtree;
+  useLayoutEffect(() => {
+    setCopyStatus("");
+    return () => {
+      pendingCopy.current = undefined;
+    };
+  }, [frame, fullMessage, referenceIndex]);
+
+  const copy = async (value: unknown) => {
+    const request = {};
+    pendingCopy.current = request;
+    setCopyStatus("");
+    let status: string;
+    try {
+      await clipboard.copy(JSON.stringify(value, copyMessageReplacer, 2) ?? "undefined");
+      status = "Copied";
+    } catch {
+      status = "Copy failed";
+    }
+    if (pendingCopy.current === request) {
+      setCopyStatus(status);
+    }
   };
   return (
     <Stack spacing={1}>
@@ -102,6 +125,7 @@ export default function SourceDetails({
       <Stack direction="row" spacing={1}>
         <Button
           size="small"
+          disabled={!event}
           onClick={() => {
             setFullMessage((full) => !full);
           }}
@@ -112,7 +136,7 @@ export default function SourceDetails({
           <Button
             size="small"
             onClick={() => {
-              copy(resolved.value);
+              void copy(resolved.value);
             }}
           >
             Copy source data
@@ -122,9 +146,8 @@ export default function SourceDetails({
       <Typography variant="caption" role="status">
         {copyStatus}
       </Typography>
-      {resolved.error ? (
-        <Typography role="status">Source unavailable: {resolved.error}</Typography>
-      ) : (
+      {subtree.error && <Typography role="status">Source unavailable: {subtree.error}</Typography>}
+      {!resolved.error && (
         <Tree
           data={resolved.value}
           hideRoot
@@ -140,7 +163,7 @@ export default function SourceDetails({
                 e.preventDefault();
                 const result = resolveEntitySource(resolved.value, [...keyPath].reverse());
                 if (!result.error) {
-                  copy(result.value);
+                  void copy(result.value);
                 }
               }}
               title="Right-click to copy this subtree"
@@ -166,7 +189,7 @@ export default function SourceDetails({
               <span
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  copy(value);
+                  void copy(value);
                 }}
                 title="Right-click to copy value"
               >

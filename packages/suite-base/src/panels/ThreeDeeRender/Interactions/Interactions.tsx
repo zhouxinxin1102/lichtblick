@@ -84,7 +84,7 @@ const InteractionsBaseComponent = React.memo<Props>(function InteractionsBaseCom
               )}
               {selectedInteractionData.sourceInspection && (
                 <SourceDetails
-                  key={selectedInteractionData.sourceInspection.entityId}
+                  derivedTopic={selectedInteractionData.topic}
                   inspection={selectedInteractionData.sourceInspection}
                   timezone={timezone}
                 />

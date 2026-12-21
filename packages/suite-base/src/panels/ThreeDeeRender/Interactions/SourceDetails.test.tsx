@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import "@testing-library/jest-dom";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { RosDatatypes } from "@lichtblick/suite-base/types/RosDatatypes";
 import { EntitySourceInspection } from "@lichtblick/suite-base/util/entitySources";
@@ -129,6 +129,7 @@ it("renders field-specific labels in subtree and exact full-message modes; copie
       2,
     ),
   );
+  await screen.findByText("Copied");
   clearKnownTreeWarning();
 });
 
@@ -180,5 +181,83 @@ it("presents independent partial references without substituting a different obj
   fireEvent.click(screen.getByRole("option", { name: "Complete" }));
   expect(screen.queryByText(/Source unavailable/)).not.toBeInTheDocument();
   expect(screen.getByText("precise")).toBeInTheDocument();
+  clearKnownTreeWarning();
+});
+
+it.each([
+  "invalid",
+  "absent",
+])("opens and copies the exact message with an %s reference", async (kind) => {
+  const selected = inspection({ objects: [] });
+  selected.frame = {
+    ...selected.frame,
+    entitySources:
+      kind === "invalid" ? { A: [{ path: ["objects", 99], error: "Out of bounds" }] } : undefined,
+  };
+  render(<SourceDetails inspection={selected} timezone={undefined} />);
+  expect(screen.getByText(/Source unavailable/)).toBeInTheDocument();
+  expect(screen.queryByText("Copy source data")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("Show exact full message"));
+  expect(screen.getByText(/Source unavailable/)).toBeInTheDocument();
+  expect(screen.getByText("objects")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Copy source data"));
+  await screen.findByText("Copied");
+  expect(mockCopy).toHaveBeenLastCalledWith(JSON.stringify({ objects: [] }, undefined, 2));
+  fireEvent.click(screen.getByText("Show source object"));
+  expect(screen.queryByText("objects")).not.toBeInTheDocument();
+  expect(screen.queryByText("Copy source data")).not.toBeInTheDocument();
+  expect(screen.queryByText("Copied")).not.toBeInTheDocument();
+  clearKnownTreeWarning();
+});
+
+it("disables the full message action when the exact event is missing", () => {
+  render(<SourceDetails inspection={{ entityId: "A", frame: {} }} timezone={undefined} />);
+  expect(screen.getByRole("button", { name: "Show exact full message" })).toBeDisabled();
+});
+
+it("preserves the view across frames and resets it for the same ID on another derived topic", async () => {
+  const selected = inspection();
+  selected.frame = {
+    ...selected.frame,
+    entitySources: {
+      A: [
+        { path: ["objects", 0], label: "Object" },
+        { path: [], label: "Message" },
+      ],
+    },
+  };
+  const details = (topic: string, value: EntitySourceInspection) => (
+    <SourceDetails derivedTopic={topic} inspection={value} timezone={undefined} />
+  );
+  const { rerender } = render(details("/geometry", selected));
+  fireEvent.mouseDown(screen.getByRole("combobox"));
+  fireEvent.click(screen.getByRole("option", { name: "Message" }));
+  fireEvent.click(screen.getByText("Show exact full message"));
+  fireEvent.click(screen.getByText("Copy source data"));
+  await screen.findByText("Copied");
+
+  let completeCopy: (() => void) | undefined;
+  mockCopy.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      completeCopy = resolve;
+    });
+  });
+  fireEvent.click(screen.getByText("Copy source data"));
+  const next = inspection({ objects: [{ ...source.objects[0]!, regular: 99 }] });
+  next.frame = { ...next.frame, entitySources: selected.frame.entitySources };
+  rerender(details("/geometry", next));
+  expect(screen.getByText("Show source object")).toBeInTheDocument();
+  expect(screen.getByRole("combobox")).toHaveTextContent("Message");
+  await act(async () => {
+    completeCopy?.();
+  });
+  expect(screen.queryByText("Copied")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("Copy source data"));
+  await screen.findByText("Copied");
+
+  rerender(details("/other-geometry", next));
+  expect(screen.getByText("Show exact full message")).toBeInTheDocument();
+  expect(screen.getByRole("combobox")).toHaveTextContent("Object");
+  expect(screen.queryByText("Copied")).not.toBeInTheDocument();
   clearKnownTreeWarning();
 });
