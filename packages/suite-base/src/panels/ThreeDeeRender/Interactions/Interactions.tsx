@@ -24,6 +24,7 @@ import ExpandingToolbar, {
 } from "@lichtblick/suite-base/components/ExpandingToolbar";
 
 import ObjectDetails from "./ObjectDetails";
+import SourceDetails from "./SourceDetails";
 import TopicLink from "./TopicLink";
 import { InteractionData } from "./types";
 import { Pose } from "../transforms";
@@ -79,6 +80,13 @@ const InteractionsBaseComponent = React.memo<Props>(function InteractionsBaseCom
                   addPanel={addPanel}
                   onShowTopicSettings={onShowTopicSettings}
                   topic={selectedInteractionData.topic}
+                />
+              )}
+              {selectedInteractionData.sourceInspection && (
+                <SourceDetails
+                  derivedTopic={selectedInteractionData.topic}
+                  inspection={selectedInteractionData.sourceInspection}
+                  timezone={timezone}
                 />
               )}
               {instanceDetails ? (

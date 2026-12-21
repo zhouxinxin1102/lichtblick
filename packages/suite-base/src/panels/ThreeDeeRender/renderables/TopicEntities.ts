@@ -8,6 +8,7 @@
 import { SceneEntity, SceneEntityDeletion, SceneEntityDeletionType } from "@foxglove/schemas";
 
 import { toNanoSec } from "@lichtblick/rostime";
+import { EntitySourceFrame } from "@lichtblick/suite-base/util/entitySources";
 
 import { PrimitivePool } from "./primitives/PrimitivePool";
 import { RenderableArrows } from "./primitives/RenderableArrows";
@@ -132,18 +133,26 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
     }
   }
 
-  public reconcileSnapshot(entities: ReadonlyMap<string, SceneEntity>, receiveTime: bigint): void {
+  public reconcileSnapshot(
+    entities: ReadonlyMap<string, SceneEntity>,
+    receiveTime: bigint,
+    sourceFrame?: EntitySourceFrame,
+  ): void {
     for (const id of this.#renderablesById.keys()) {
       if (!entities.has(id)) {
         this.#deleteEntity(id);
       }
     }
     for (const entity of entities.values()) {
-      this.addOrUpdateEntity(entity, receiveTime);
+      this.addOrUpdateEntity(entity, receiveTime, sourceFrame);
     }
   }
 
-  public addOrUpdateEntity(entity: SceneEntity, receiveTime: bigint): void {
+  public addOrUpdateEntity(
+    entity: SceneEntity,
+    receiveTime: bigint,
+    sourceFrame?: EntitySourceFrame,
+  ): void {
     let renderables = this.#renderablesById.get(entity.id);
     if (!renderables) {
       renderables = {};
@@ -165,6 +174,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
           this.add(renderable);
         }
         renderable.update(this.userData.topic, entity, this.userData.settings, receiveTime);
+        renderable.userData.sourceFrame = sourceFrame;
       } else if (renderable) {
         this.#detach(renderable);
         delete renderables[primitiveType];
@@ -194,6 +204,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
   #detach(primitive: NonNullable<EntityRenderables[PrimitiveType]>): void {
     this.renderer.invalidateRenderable(primitive);
     this.remove(primitive);
+    primitive.userData.sourceFrame = undefined;
   }
 
   #removeRenderables(renderables: EntityRenderables): void {

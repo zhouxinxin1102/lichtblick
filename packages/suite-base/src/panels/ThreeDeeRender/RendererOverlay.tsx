@@ -189,7 +189,16 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
     updateCandidates(candidates);
   }, []);
 
-  useRendererEvent("selectedRenderable", setSelectedRenderable);
+  const liveSelectionRef = useRef<PickedRenderable | undefined>(undefined);
+  const selectedDetailsRef = useRef<unknown>(undefined);
+  useRendererEvent(
+    "selectedRenderable",
+    useCallback((selection: PickedRenderable | undefined) => {
+      liveSelectionRef.current = selection;
+      selectedDetailsRef.current = selection?.renderable.sourceInspection()?.frame;
+      setSelectedRenderable(selection);
+    }, []),
+  );
   useRendererEvent(
     "renderableRemoved",
     useCallback(
@@ -326,6 +335,17 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
     [selectedRenderables],
   );
 
+  useRendererEvent(
+    "endFrame",
+    useCallback(() => {
+      const details = liveSelectionRef.current?.renderable.sourceInspection()?.frame;
+      if (details !== selectedDetailsRef.current) {
+        selectedDetailsRef.current = details;
+        setSelectedRenderable((selection) => (selection ? { ...selection } : undefined));
+      }
+    }, []),
+  );
+
   // Once a single renderable is selected, convert it to the SelectionObject
   // format to populate the object inspection dialog (<Interactions>)
   const selectedObject = useMemo<SelectionObject | undefined>(
@@ -338,6 +358,7 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
                 topic: selectedRenderable.renderable.topic,
                 highlighted: true,
                 originalMessage: selectedRenderable.renderable.details(),
+                sourceInspection: selectedRenderable.renderable.sourceInspection(),
                 instanceDetails:
                   selectedRenderable.instanceIndex != undefined
                     ? selectedRenderable.renderable.instanceDetails(

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { McapWriter, TempBuffer } from "@mcap/core";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 const output = process.argv[2] ?? "demo-objects.mcap";
 const buffer = new TempBuffer();
@@ -13,28 +13,7 @@ await writer.start({ library: "Lichtblick synthetic converter demo", profile: ""
 const schemaId = await writer.registerSchema({
   name: "demo.Objects",
   encoding: "jsonschema",
-  data: encoder.encode(
-    JSON.stringify({
-      type: "object",
-      required: ["objects"],
-      properties: {
-        objects: {
-          type: "array",
-          items: {
-            type: "object",
-            required: ["id", "x", "y", "z", "label"],
-            properties: {
-              id: { type: "string" },
-              x: { type: "number" },
-              y: { type: "number" },
-              z: { type: "number" },
-              label: { type: "string" },
-            },
-          },
-        },
-      },
-    }),
-  ),
+  data: new Uint8Array(await readFile(new URL("./demoObjects.schema.json", import.meta.url))),
 });
 const channelId = await writer.registerChannel({
   schemaId,
@@ -42,7 +21,7 @@ const channelId = await writer.registerChannel({
   messageEncoding: "json",
   metadata: new Map(),
 });
-const frames = ["ABC", "AB", "BD", "", "AD"];
+const frames = ["ABC", "BA", "BD", "", "AD"];
 for (const [index, ids] of frames.entries()) {
   const second = index + 1;
   await writer.addMessage({
@@ -58,6 +37,13 @@ for (const [index, ids] of frames.entries()) {
           y: "ABCD".indexOf(id),
           z: 0,
           label: `${id} @ ${second}`,
+          attributes: {
+            state: second === 5 ? 99 : 2,
+            motion: { state: 2 },
+            score: second,
+            notes: [`Unused in geometry: ${id}`, `frame ${second}`],
+            related: [...ids].filter((other) => other !== id),
+          },
         })),
       }),
     ),

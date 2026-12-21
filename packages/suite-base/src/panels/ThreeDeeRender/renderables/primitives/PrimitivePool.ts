@@ -56,6 +56,7 @@ export class PrimitivePool {
     type: T,
     primitive: InstanceType<(typeof CONSTRUCTORS)[T]>,
   ): void {
+    primitive.userData.sourceFrame = undefined;
     if (this.#disposed) {
       primitive.dispose();
       return;
