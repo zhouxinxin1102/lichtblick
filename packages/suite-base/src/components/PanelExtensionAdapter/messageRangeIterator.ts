@@ -69,6 +69,7 @@ export function createMessageRangeIterator(params: CreateMessageRangeIteratorPar
     onQuiescent,
   } = params;
 
+  const topicsByName = new Map(sortedTopics.map((entry) => [entry.name, entry]));
   const signal = abortController.signal;
   // Read through a function: the type checker would otherwise keep `signal.aborted` narrowed to
   // `false` across `await`/`yield`, where cancel() may have flipped it.
@@ -151,6 +152,7 @@ export function createMessageRangeIterator(params: CreateMessageRangeIteratorPar
             convertMessage(msgEvent, topicSchemaConverters, batchMessages, undefined, {
               emitAlert,
               playerId,
+              aliasedFromName: topicsByName.get(msgEvent.topic)?.aliasedFromName,
             });
           }
 

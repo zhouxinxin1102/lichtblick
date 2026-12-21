@@ -35,6 +35,7 @@ import { usePanelMousePresence } from "@lichtblick/suite-base/hooks/usePanelMous
 import { HUD } from "@lichtblick/suite-base/panels/ThreeDeeRender/HUD";
 import { customTypography } from "@lichtblick/theme";
 
+import type { SnapshotTrackingStatus } from "./IRenderer";
 import { InteractionContextMenu, Interactions, SelectionObject, TabType } from "./Interactions";
 import { HoverTooltip } from "./Interactions/HoverTooltip";
 import type { HoverEntityInfo } from "./Interactions/types";
@@ -176,6 +177,7 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
   const [selectedRenderable, setSelectedRenderable] = useState<PickedRenderable | undefined>(
     undefined,
   );
+  const [trackingStatus, setTrackingStatus] = useState<SnapshotTrackingStatus>();
   const [interactionsTabType, setInteractionsTabType] = useState<TabType | undefined>(undefined);
   const [hoveredEntities, setHoveredEntities] = useState<HoverEntityInfo[]>([]);
   const [hoverPosition, setHoverPosition] = useState<{ clientX: number; clientY: number }>({
@@ -188,6 +190,13 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
     candidateRef.current = candidates;
     updateCandidates(candidates);
   }, []);
+
+  useRendererEvent("snapshotTrackingChanged", setTrackingStatus);
+
+  const onCancelTracking = useCallback(() => {
+    setSelectedRenderables([]);
+    renderer?.setSelectedRenderable(undefined);
+  }, [renderer, setSelectedRenderables]);
 
   const liveSelectionRef = useRef<PickedRenderable | undefined>(undefined);
   const selectedDetailsRef = useRef<unknown>(undefined);
@@ -502,6 +511,8 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
           (props.interfaceMode === "3d" || mousePresent) && (
             <Interactions
               addPanel={props.addPanel}
+              trackingStatus={trackingStatus}
+              onCancelTracking={onCancelTracking}
               interactionsTabType={interactionsTabType}
               onShowTopicSettings={props.onShowTopicSettings}
               selectedObject={selectedObject}

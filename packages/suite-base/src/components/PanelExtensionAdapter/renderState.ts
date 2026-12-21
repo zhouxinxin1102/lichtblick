@@ -5,7 +5,6 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import * as _ from "lodash-es";
 import memoizeWeak from "memoize-weak";
 import { Writable } from "ts-essentials";
 
@@ -39,7 +38,7 @@ import {
   mapDifference,
   TopicSchemaConversions,
 } from "./messageProcessing";
-import type { MessageConverterAlertHandler } from "./types";
+import type { BuiltinRenderState, MessageConverterAlertHandler } from "./types";
 
 const EmptyParameters = new Map<string, ParameterValue>();
 
@@ -65,7 +64,9 @@ export type BuilderRenderStateInput = Immutable<{
   config?: RenderStateConfig | undefined;
 }>;
 
-type BuildRenderStateFn = (input: BuilderRenderStateInput) => Immutable<RenderState> | undefined;
+type BuildRenderStateFn = (
+  input: BuilderRenderStateInput,
+) => Immutable<BuiltinRenderState> | undefined;
 
 /**
  * initRenderStateBuilder creates a function that transforms render state input into a new
@@ -95,11 +96,14 @@ function initRenderStateBuilder(): BuildRenderStateFn {
   const memoMapDifference = memoizeWeak(mapDifference);
   const memoCollateTopicSchemaConversions = memoizeWeak(collateTopicSchemaConversions);
   const memoResolveDerivedTopics = memoizeWeak(resolveDerivedTopics);
+  const memoTopicsByName = memoizeWeak(
+    (topics: readonly PlayerTopic[]) => new Map(topics.map((topic) => [topic.name, topic])),
+  );
 
-  const prevRenderState: Writable<Immutable<RenderState>> = {};
+  const prevRenderState: Writable<Immutable<BuiltinRenderState>> = {};
 
   function updateRenderStateField<T>(
-    field: keyof RenderState,
+    field: keyof BuiltinRenderState,
     newValue: T,
     prevValue: T,
     shouldRender: { value: boolean },
@@ -131,10 +135,14 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     const configTopics = config?.topics ?? {};
 
-    const topicToSchemaNameMap = _.mapValues(
-      _.keyBy(sortedTopics, "name"),
-      ({ schemaName }) => schemaName,
-    );
+    const topicsByName = memoTopicsByName(sortedTopics);
+    const previousTopicsByName = prevSortedTopics && memoTopicsByName(prevSortedTopics);
+    const conversionContext = (sourceEvent: Immutable<MessageEvent>) => ({
+      emitAlert,
+      sourceEvent,
+      playerId: playerState?.playerId,
+      aliasedFromName: topicsByName.get(sourceEvent.topic)?.aliasedFromName,
+    });
 
     // Should render indicates whether any fields of render state are updated
     const shouldRender = { value: false };
@@ -168,16 +176,33 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     const playerChanged = previousPlayerId !== playerState?.playerId;
     previousPlayerId = playerState?.playerId;
-    if (playerChanged || prevSeekTime !== activeData?.lastSeekTime) {
+    if (
+      playerChanged ||
+      activeData?.seekPending === true ||
+      prevSeekTime !== activeData?.lastSeekTime
+    ) {
       lastMessageByTopic.clear();
     }
     // A paused re-subscription must wait for the pipeline's fresh source event after this
     // panel has dropped its last branch of that source. Keep the event while another branch
     // (including raw) still subscribes to the same physical topic.
     for (const topic of lastMessageByTopic.keys()) {
-      if (!subscribedSourceTopics.has(topic)) {
+      if (
+        !subscribedSourceTopics.has(topic) ||
+        previousTopicsByName?.get(topic)?.aliasedFromName !==
+          topicsByName.get(topic)?.aliasedFromName
+      ) {
         lastMessageByTopic.delete(topic);
       }
+    }
+
+    if (watchedFields.has("seekPending")) {
+      updateRenderStateField(
+        "seekPending",
+        activeData?.seekPending,
+        renderState.seekPending,
+        shouldRender,
+      );
     }
 
     if (watchedFields.has("didSeek")) {
@@ -217,6 +242,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     if (watchedFields.has("topics")) {
       if (
+        renderState.topics == undefined ||
         playerChanged ||
         sortedTopics !== prevSortedTopics ||
         prevMessageConverters !== messageConverters
@@ -271,6 +297,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
                   sourceTopic.name,
                   sourceTopic.schemaName,
                   converter,
+                  sourceTopic.aliasedFromName,
                 ),
               }),
               name,
@@ -278,7 +305,6 @@ function initRenderStateBuilder(): BuildRenderStateFn {
             }),
           ),
         ];
-        prevSortedTopics = sortedTopics;
       }
     }
 
@@ -296,14 +322,14 @@ function initRenderStateBuilder(): BuildRenderStateFn {
             postProcessedFrame.push(messageEvent);
           }
 
-          const schemaName = topicToSchemaNameMap[messageEvent.topic];
+          const schemaName = topicsByName.get(messageEvent.topic)?.schemaName;
           if (schemaName) {
             convertMessage(
               { ...messageEvent, topicConfig: configTopics[messageEvent.topic] },
               topicSchemaConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
+              conversionContext(messageEvent),
             );
           }
           if (subscribedSourceTopics.has(messageEvent.topic)) {
@@ -317,14 +343,14 @@ function initRenderStateBuilder(): BuildRenderStateFn {
         // only the new conversions on our most recent message on each topic.
         const postProcessedFrame: MessageEvent[] = [];
         for (const messageEvent of lastMessageByTopic.values()) {
-          const schemaName = topicToSchemaNameMap[messageEvent.topic];
+          const schemaName = topicsByName.get(messageEvent.topic)?.schemaName;
           if (schemaName) {
             convertMessage(
               { ...messageEvent, topicConfig: configTopics[messageEvent.topic] },
               newConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
+              conversionContext(messageEvent),
             );
           }
         }
@@ -335,14 +361,14 @@ function initRenderStateBuilder(): BuildRenderStateFn {
         // all conversions on our most recent message on each topic.
         const postProcessedFrame: MessageEvent[] = [];
         for (const messageEvent of lastMessageByTopic.values()) {
-          const schemaName = topicToSchemaNameMap[messageEvent.topic];
+          const schemaName = topicsByName.get(messageEvent.topic)?.schemaName;
           if (schemaName) {
             convertMessage(
               { ...messageEvent, topicConfig: configTopics[messageEvent.topic] },
               topicSchemaConverters,
               postProcessedFrame,
               { ...globalVariables } as Readonly<GlobalVariables>,
-              { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
+              conversionContext(messageEvent),
             );
           }
         }
@@ -411,14 +437,14 @@ function initRenderStateBuilder(): BuildRenderStateFn {
                 frames.push(messageEvent);
               }
 
-              const schemaName = topicToSchemaNameMap[messageEvent.topic];
+              const schemaName = topicsByName.get(messageEvent.topic)?.schemaName;
               if (schemaName) {
                 convertMessage(
                   { ...messageEvent, topicConfig: configTopics[messageEvent.topic] },
                   preloadConversions.topicSchemaConverters,
                   frames,
                   undefined,
-                  { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
+                  conversionContext(messageEvent),
                 );
               }
             },
@@ -482,7 +508,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           topicSchemaConverters,
           postProcessedFrame,
           undefined,
-          { emitAlert, sourceEvent: messageEvent, playerId: playerState?.playerId },
+          conversionContext(messageEvent),
         );
       }
 
@@ -492,6 +518,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     // Update the prev fields with the latest values at the end of all the watch steps
     // Several of the watch steps depend on the comparison against prev and new values
+    prevSortedTopics = sortedTopics;
     prevMessageConverters = messageConverters;
     prevCollatedConversions = collatedConversions;
     prevVariables = globalVariables;

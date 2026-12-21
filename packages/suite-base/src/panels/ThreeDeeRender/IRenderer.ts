@@ -50,6 +50,8 @@ import { BaseSettings, CustomLayerSettings, SelectEntry } from "./settings";
 import { AddTransformResult, TransformTree } from "./transforms";
 import { InterfaceMode } from "./types";
 
+export type SnapshotTrackingStatus = "selected" | "waiting" | "absent";
+
 export type RendererEvents = {
   startFrame: (currentTime: bigint, renderer: IRenderer) => void;
   endFrame: (currentTime: bigint, renderer: IRenderer) => void;
@@ -60,6 +62,7 @@ export type RendererEvents = {
     renderer: IRenderer,
   ) => void;
   renderableRemoved: (renderable: Renderable, renderer: IRenderer) => void;
+  snapshotTrackingChanged: (status: SnapshotTrackingStatus | undefined) => void;
   selectedRenderable: (selection: PickedRenderable | undefined, renderer: IRenderer) => void;
   renderableHovered: (
     selections: PickedRenderable[],
@@ -319,6 +322,7 @@ export interface IRenderer extends EventEmitter<RendererEvents> {
    * Should be called after `setCurrentTime` as been called
    * @param oldTime used to determine if seeked backwards
    */
+  beginSeek(): void;
   handleSeek(oldTimeNs: bigint): void;
 
   /**

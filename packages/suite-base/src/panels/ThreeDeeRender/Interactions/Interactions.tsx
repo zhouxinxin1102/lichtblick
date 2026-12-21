@@ -15,7 +15,7 @@
 //   You may not use this file except in compliance with the License.
 
 import { Cursor20Regular } from "@fluentui/react-icons";
-import { Typography } from "@mui/material";
+import { Button, Typography } from "@mui/material";
 
 import type { LayoutActions } from "@lichtblick/suite";
 import ExpandingToolbar, {
@@ -27,6 +27,7 @@ import ObjectDetails from "./ObjectDetails";
 import SourceDetails from "./SourceDetails";
 import TopicLink from "./TopicLink";
 import { InteractionData } from "./types";
+import type { SnapshotTrackingStatus } from "../IRenderer";
 import { Pose } from "../transforms";
 
 export const OBJECT_TAB_TYPE = "Selected object";
@@ -47,6 +48,8 @@ type Props = {
   selectedObject?: SelectionObject;
   setInteractionsTabType: (arg0?: TabType) => void;
   timezone: string | undefined;
+  trackingStatus?: SnapshotTrackingStatus;
+  onCancelTracking?: () => void;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-shadow
@@ -57,6 +60,8 @@ const InteractionsBaseComponent = React.memo<Props>(function InteractionsBaseCom
   onShowTopicSettings,
   setInteractionsTabType,
   timezone,
+  trackingStatus,
+  onCancelTracking,
 }: Props) {
   const selectedInteractionData = selectedObject?.object.interactionData;
   const originalMessage = selectedInteractionData?.originalMessage;
@@ -73,6 +78,11 @@ const InteractionsBaseComponent = React.memo<Props>(function InteractionsBaseCom
     >
       <ToolGroup name={OBJECT_TAB_TYPE}>
         <ToolGroupFixedSizePane>
+          {trackingStatus != undefined && (
+            <Button size="small" onClick={onCancelTracking}>
+              Stop tracking
+            </Button>
+          )}
           {originalMessage ? (
             <>
               {selectedInteractionData.topic && (
@@ -101,8 +111,17 @@ const InteractionsBaseComponent = React.memo<Props>(function InteractionsBaseCom
               />
             </>
           ) : (
-            <Typography variant="body2" color="text.disabled" gutterBottom>
-              Click an object in the 3D view to select it.
+            <Typography
+              variant="body2"
+              color="text.disabled"
+              gutterBottom
+              role={trackingStatus ? "status" : undefined}
+            >
+              {trackingStatus === "absent"
+                ? "Object not present in the current frame."
+                : trackingStatus === "waiting"
+                  ? "Waiting for the tracked object."
+                  : "Click an object in the 3D view to select it."}
             </Typography>
           )}
         </ToolGroupFixedSizePane>

@@ -33,6 +33,7 @@ type ConvertMessageContext = {
   playerId?: string;
   emitAlert?: MessageConverterAlertHandler;
   sourceEvent?: Immutable<MessageEvent>;
+  aliasedFromName?: string;
 };
 
 // Create a string lookup key from a message event
@@ -129,6 +130,7 @@ export function convertMessage(
             messageEvent.topic,
             messageEvent.schemaName,
             converter,
+            context?.aliasedFromName,
           ),
         }),
         receiveTime: messageEvent.receiveTime,

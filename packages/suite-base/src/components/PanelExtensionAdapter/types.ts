@@ -10,6 +10,7 @@ import {
   MessageConverterAlert,
   MessageEvent,
   PanelExtensionContext,
+  RenderState,
 } from "@lichtblick/suite";
 import { IteratorResult } from "@lichtblick/suite-base/players/IterablePlayer/IIterableSource";
 import { PlayerAlert, Topic } from "@lichtblick/suite-base/players/types";
@@ -62,6 +63,9 @@ export type MessagePathDropConfig = {
   handleDrop: (paths: readonly DraggedMessagePath[]) => void;
 };
 
+/** Built-in render signals carried by the existing adapter callback. */
+export type BuiltinRenderState = RenderState & { seekPending?: boolean };
+
 /**
  * BuiltinPanelExtensionContext adds additional built-in only functionality to the PanelExtensionContext.
  *
@@ -69,6 +73,7 @@ export type MessagePathDropConfig = {
  * extensions.
  */
 export type BuiltinPanelExtensionContext = {
+  watch: (field: keyof BuiltinRenderState) => void;
   /**
    * Fetch an asset from Studio's asset manager.
    *

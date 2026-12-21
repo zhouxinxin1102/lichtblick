@@ -72,11 +72,12 @@ Reproduce in Web (`./ci/yarn-cloud.sh web:serve`) and Desktop
    used by the converter. Compare **Show exact full message** and **Copy source data**.
 2. Advance to frame 2 while A remains selected: A moves from `objects[0]` to `objects[1]`,
    geometry and nested notes update. Pause and verify the source time stays fixed.
-3. Advance to frame 3 (A deleted), then frame 4 (empty); selection must clear. Toggle the
-   Objects group off/on at the empty frame and verify no stale source reappears.
-4. Seek backward to frame 1, select A again, and advance. Switch recordings with identical
-   topic names: selection/source must clear until new geometry is selected. Verify Labels
-   remains the incremental control and topic-settings actions still target Geometry.
+3. Advance to frame 3 (A deleted), then frame 4 (empty). The highlight and details
+   should clear while tracking reports absence.
+4. Seek backward to frame 1. A should reattach. Toggle Objects off and on to confirm
+   hiding cancels tracking. Select A again and reopen the same recording. The new
+   source session should start without tracking. Verify Labels remains the incremental
+   control and topic-settings actions still target Geometry.
 
 The demo schema uses the existing JSON Schema parser's numeric `oneOf` constants:
 `attributes.state: 2 (ACTIVE)` and `attributes.motion.state: 2 (MOVING)` must have
@@ -85,6 +86,15 @@ ordinary number and must have no label. Frame 5 has unknown state `99`, which mu
 raw. Compare these fields with Raw Messages on `/demo/objects`. Parser-backed regression
 and synthetic datatype fixtures also cover missing metadata, ambiguity, same-named
 replacement definitions, repeated object reorder and precision-preserving copy.
+
+Eligible Geometry selections are tracked across seeks within the current panel and data
+source. During a seek the inspector clears its old details and waits for an accepted
+snapshot. If that snapshot omits the entity, the inspector reports its absence and
+restores the selection when the same ID reappears on the same derived topic. A
+rejected or skipped snapshot does not confirm absence. **Stop tracking**, closing the
+inspector, choosing another object, hiding the topic, or replacing its source/mapping
+ends the previous tracking. Restoring a selection highlights a live primitive of the
+entity, with entity-level details. Stable IDs are the converter's responsibility.
 
 P4 commands, recorded results and unverified GUI boundaries are documented in
 [P4_VALIDATION.md](P4_VALIDATION.md).
