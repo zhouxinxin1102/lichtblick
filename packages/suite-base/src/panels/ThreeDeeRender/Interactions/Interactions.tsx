@@ -121,7 +121,9 @@ const InteractionsBaseComponent = React.memo<Props>(function InteractionsBaseCom
                 ? "Object not present in the current frame."
                 : trackingStatus === "waiting"
                   ? "Waiting for the tracked object."
-                  : "Click an object in the 3D view to select it."}
+                  : trackingStatus === "unavailable"
+                    ? "The tracked object cannot be displayed in the current frame."
+                    : "Click an object in the 3D view to select it."}
             </Typography>
           )}
         </ToolGroupFixedSizePane>

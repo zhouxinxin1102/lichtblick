@@ -736,6 +736,40 @@ describe("3D Renderer", () => {
       b.renderer.dispose();
     });
 
+    it("restores the committed source when a present entity's transform becomes available", () => {
+      const { renderer, flush, children } = setup();
+      const status = jest.fn();
+      renderer.on("snapshotTrackingChanged", status);
+      renderer.setFollowFrameId("map");
+      flush(frame("A"));
+      renderer.setSelectedRenderable({ renderable: children()[0] as Renderable });
+      renderer.handleSeek(renderer.currentTime);
+      const target = frame("A", 2);
+      flush({
+        ...target,
+        originalMessageEvent: target,
+        message: {
+          entities: [{ id: "A", frame_id: "disconnected", frame_locked: true, cubes: [{}] }],
+        },
+      });
+      expect(status).toHaveBeenLastCalledWith("unavailable");
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+
+      renderer.addTransform(
+        "map",
+        "disconnected",
+        0n,
+        { x: 0, y: 0, z: 0 },
+        { x: 0, y: 0, z: 0, w: 1 },
+      );
+      flush();
+      expect(status).toHaveBeenLastCalledWith("selected");
+      expect(
+        renderer.getSelectedRenderable()?.renderable.sourceInspection()?.frame.originalMessageEvent,
+      ).toBe(target);
+      renderer.dispose();
+    });
+
     it("waits for accepted snapshots and keeps tracking through absent and empty frames", () => {
       const first = setup();
       const second = setup();

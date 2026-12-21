@@ -134,7 +134,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
     }
   }
 
-  public snapshotSelection(entityId: string): Renderable | "absent" | "waiting" {
+  public snapshotSelection(entityId: string): Renderable | "absent" | "waiting" | "unavailable" {
     if (!this.#hasSnapshot) {
       return "waiting";
     }
@@ -149,7 +149,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
         return renderable;
       }
     }
-    return "waiting";
+    return "unavailable";
   }
 
   public reconcileSnapshot(

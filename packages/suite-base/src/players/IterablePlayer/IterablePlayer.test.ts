@@ -277,16 +277,20 @@ describe("IterablePlayer", () => {
     await player.isClosed;
   });
 
-  it("acknowledges a seek immediately and discards a superseded backfill", async () => {
+  it("commits only the third rapid seek when earlier backfills ignore abort", async () => {
     const source = new TestSource();
-    const stale = messageEvent({ topic: defaultTopic, receiveTime: { sec: 0, nsec: 0 } });
-    const target = messageEvent({ topic: defaultTopic, receiveTime: { sec: 0, nsec: 1 } });
+    const events = [0, 1, 2].map((nsec) =>
+      messageEvent({ topic: defaultTopic, receiveTime: { sec: 0, nsec } }),
+    );
+    const gates = [0, 1].map(() => ({ started: signal(), release: signal() }));
+    const reads: number[] = [];
     const player = new IterablePlayer({ source, enablePreload: false, sourceId: "test" });
     const initial = new PlayerStateStore(4);
     const pending = signal();
-    const backfillStarted = signal();
-    const releaseBackfill = signal();
     const committed = signal();
+    const resumedDuringSeek = signal();
+    const pausedDuringSeek = signal();
+    let resumed = false;
     const states: PlayerState[] = [];
     let initialized = false;
     player.setSubscriptions([{ topic: defaultTopic }]);
@@ -298,6 +302,12 @@ describe("IterablePlayer", () => {
       states.push(state);
       if (state.activeData?.seekPending === true) {
         pending.resolve();
+        if (state.activeData.isPlaying) {
+          resumed = true;
+          resumedDuringSeek.resolve();
+        } else if (resumed) {
+          pausedDuringSeek.resolve();
+        }
       }
       if ((state.activeData?.messages.length ?? 0) > 0) {
         committed.resolve();
@@ -307,28 +317,39 @@ describe("IterablePlayer", () => {
     initialized = true;
 
     source.getBackfillMessages = async ({ time }) => {
-      if (time.nsec === 0) {
-        backfillStarted.resolve();
-        // Deliberately ignore the abort signal and return the obsolete data late.
-        await releaseBackfill;
-        return [stale];
+      reads.push(time.nsec);
+      const gate = gates[time.nsec];
+      if (gate) {
+        gate.started.resolve();
+        // Return obsolete data even after the player signals abort.
+        await gate.release;
       }
-      return [target];
+      return [events[time.nsec]!];
     };
     player.seekPlayback({ sec: 0, nsec: 0 });
-    await backfillStarted;
+    await gates[0]!.started;
     await pending;
     expect(states[0]?.activeData).toMatchObject({ seekPending: true, messages: [] });
     player.seekPlayback({ sec: 0, nsec: 1 });
-    releaseBackfill.resolve();
+    expect(reads).toEqual([0]);
+    gates[0]!.release.resolve();
+    await gates[1]!.started;
+    player.startPlayback();
+    await resumedDuringSeek;
+    player.pausePlayback();
+    await pausedDuringSeek;
+    player.seekPlayback({ sec: 0, nsec: 2 });
+    expect(reads).toEqual([0, 1]);
+    gates[1]!.release.resolve();
     await committed;
 
-    expect(states.flatMap((state) => state.activeData?.messages ?? [])).toEqual([target]);
+    expect(states.flatMap((state) => state.activeData?.messages ?? [])).toEqual([events[2]]);
     expect(
       states.find((state) => (state.activeData?.messages.length ?? 0) > 0)?.activeData,
     ).toMatchObject({
       lastSeekTime: 1,
-      currentTime: { sec: 0, nsec: 1 },
+      currentTime: { sec: 0, nsec: 2 },
+      isPlaying: false,
     });
     expect(
       states.find((state) => (state.activeData?.messages.length ?? 0) > 0)?.activeData?.seekPending,

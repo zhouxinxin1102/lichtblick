@@ -50,7 +50,7 @@ import { BaseSettings, CustomLayerSettings, SelectEntry } from "./settings";
 import { AddTransformResult, TransformTree } from "./transforms";
 import { InterfaceMode } from "./types";
 
-export type SnapshotTrackingStatus = "selected" | "waiting" | "absent";
+export type SnapshotTrackingStatus = "selected" | "waiting" | "absent" | "unavailable";
 
 export type RendererEvents = {
   startFrame: (currentTime: bigint, renderer: IRenderer) => void;
