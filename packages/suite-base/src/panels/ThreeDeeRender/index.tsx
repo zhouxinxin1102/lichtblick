@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { useSnackbar } from "notistack";
-import { useMemo } from "react";
+import { ContextType, useContext, useMemo } from "react";
 
 import { CameraModelsMap } from "@lichtblick/den/image/types";
 import { useCrash } from "@lichtblick/hooks";
@@ -15,6 +15,7 @@ import {
   ForwardAnalyticsContextProvider,
   useForwardAnalytics,
 } from "@lichtblick/suite-base/components/ForwardAnalyticsContextProvider";
+import { ContextInternal as MessagePipelineStoreContext } from "@lichtblick/suite-base/components/MessagePipeline";
 import Panel from "@lichtblick/suite-base/components/Panel";
 import PanelContext from "@lichtblick/suite-base/components/PanelContext";
 import {
@@ -29,7 +30,11 @@ import { SaveConfig } from "@lichtblick/suite-base/types/panels";
 import { ThreeDeeRender } from "./ThreeDeeRender";
 import { InitPanelArgs, InterfaceMode } from "./types";
 
-function initPanel(args: InitPanelArgs, context: BuiltinPanelExtensionContext) {
+function initPanel(
+  pipelineStore: ContextType<typeof MessagePipelineStoreContext>,
+  args: InitPanelArgs,
+  context: BuiltinPanelExtensionContext,
+) {
   const {
     crash,
     forwardedAnalytics,
@@ -42,17 +47,19 @@ function initPanel(args: InitPanelArgs, context: BuiltinPanelExtensionContext) {
   } = args;
   return createSyncRoot(
     <CaptureErrorBoundary onError={crash}>
-      <ForwardAnalyticsContextProvider forwardedAnalytics={forwardedAnalytics}>
-        <ThreeDeeRender
-          context={context}
-          interfaceMode={interfaceMode}
-          testOptions={testOptions}
-          customSceneExtensions={customSceneExtensions}
-          customCameraModels={customCameraModels}
-          enqueueSnackbarFromParent={enqueueSnackbarFromParent}
-          logError={logError}
-        />
-      </ForwardAnalyticsContextProvider>
+      <MessagePipelineStoreContext.Provider value={pipelineStore}>
+        <ForwardAnalyticsContextProvider forwardedAnalytics={forwardedAnalytics}>
+          <ThreeDeeRender
+            context={context}
+            interfaceMode={interfaceMode}
+            testOptions={testOptions}
+            customSceneExtensions={customSceneExtensions}
+            customCameraModels={customCameraModels}
+            enqueueSnackbarFromParent={enqueueSnackbarFromParent}
+            logError={logError}
+          />
+        </ForwardAnalyticsContextProvider>
+      </MessagePipelineStoreContext.Provider>
     </CaptureErrorBoundary>,
     context.panelElement,
   );
@@ -68,7 +75,10 @@ type Props = {
 function ThreeDeeRenderAdapter(interfaceMode: InterfaceMode, props: Props) {
   const crash = useCrash();
   const { enqueueSnackbar } = useSnackbar();
-  const panelContext = React.useContext(PanelContext);
+  const panelContext = useContext(PanelContext);
+  // The extension root does not inherit context. Forward the store so the source
+  // inspector sees schema changes without reinitializing the panel on each update.
+  const pipelineStore = useContext(MessagePipelineStoreContext);
 
   const customCameraModels = useExtensionCatalog(
     (state) => state.installedCameraModels,
@@ -88,7 +98,7 @@ function ThreeDeeRenderAdapter(interfaceMode: InterfaceMode, props: Props) {
 
   const boundInitPanel = useMemo(
     () =>
-      initPanel.bind(undefined, {
+      initPanel.bind(undefined, pipelineStore, {
         crash,
         forwardedAnalytics,
         interfaceMode,
@@ -116,6 +126,7 @@ function ThreeDeeRenderAdapter(interfaceMode: InterfaceMode, props: Props) {
       customCameraModels,
       enqueueSnackbar,
       panelContext?.logError,
+      pipelineStore,
     ],
   );
 

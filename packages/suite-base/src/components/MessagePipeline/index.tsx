@@ -49,7 +49,7 @@ export type { MessagePipelineContext };
 
 const EMPTY_GLOBAL_VARIABLES: GlobalVariables = Object.freeze({});
 
-// exported only for MockMessagePipelineProvider
+// Shared with MockMessagePipelineProvider and the separate 3D panel root.
 export const ContextInternal = createContext<StoreApi<MessagePipelineInternalState> | undefined>(
   undefined,
 );
