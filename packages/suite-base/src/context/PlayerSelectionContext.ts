@@ -26,6 +26,7 @@ export type Field = {
   label: string;
   defaultValue?: string;
   placeholder?: string;
+  secret?: boolean;
   description?: string;
 
   /**
@@ -38,6 +39,7 @@ export type Field = {
 };
 
 export interface IDataSourceFactory {
+  ephemeral?: boolean;
   id: string;
 
   // A list of alternate ids used to identify this factory

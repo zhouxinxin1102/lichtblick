@@ -223,6 +223,7 @@ export type IterableSourceInitializeArgs = {
   maxHydratedSources?: number;
   maxHydratedBytes?: number;
   initConcurrency?: number;
+  workerSource?: string;
   params?: Record<string, string | undefined>;
 
   api?: {

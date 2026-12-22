@@ -62,9 +62,32 @@ export function buildContributionPoints(
         ? "test"
         : "development";
 
+  const recordedSources: NonNullable<ContributionPoints["recordedSources"]> = [];
   const dataLoaders: NonNullable<ContributionPoints["dataLoaders"]> = [];
   const ctx: ExtensionContext = {
     mode: extensionMode,
+    registerRecordedSource(registration) {
+      const validId = /^[a-zA-Z][a-zA-Z0-9._-]*$/;
+      if (!Object.is(registration.apiVersion, 1)) {
+        throw new Error("Unsupported recorded source API version");
+      }
+      const fields = registration.fields;
+      if (
+        typeof registration.id !== "string" || !validId.test(registration.id) ||
+        !registration.displayName.trim() ||
+        !registration.workerSource.trim() ||
+        fields.some((field) => typeof field.id !== "string" || !validId.test(field.id)) ||
+        new Set(fields.map((field) => field.id)).size !== fields.length ||
+        recordedSources.some((entry) => entry.id === registration.id)
+      ) {
+        throw new Error("Invalid or duplicate recorded source registration");
+      }
+      recordedSources.push({
+        ...registration,
+        extensionId: extension.id,
+        namespace: extension.namespace,
+      });
+    },
     registerDataLoader(registration) {
       const suffix = registration.supportedFileType;
       if (
@@ -191,6 +214,7 @@ export function buildContributionPoints(
 
     wrappedExtensionModule.activate(ctx);
   } catch (err: unknown) {
+    recordedSources.length = 0;
     dataLoaders.length = 0;
     log.error(err);
   }
@@ -200,6 +224,7 @@ export function buildContributionPoints(
     messageConverters,
     topicAliasFunctions,
     panelSettings,
+    ...(recordedSources.length > 0 ? { recordedSources } : {}),
     ...(dataLoaders.length > 0 ? { dataLoaders } : {}),
     cameraModels,
   };

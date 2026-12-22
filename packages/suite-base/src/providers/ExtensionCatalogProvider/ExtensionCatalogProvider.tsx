@@ -179,6 +179,7 @@ function createExtensionRegistryStore(
         panelSettings,
         panels,
         topicAliasFunctions,
+        recordedSources,
         dataLoaders,
         cameraModels,
       }: ContributionPoints,
@@ -188,6 +189,12 @@ function createExtensionRegistryStore(
           [info, ...(state.installedExtensions ?? [])],
           extensionUniqueKey,
         ),
+        recordedSources: [
+          ...(state.recordedSources ?? []).filter(
+            (d) => d.extensionId !== info.id || d.namespace !== info.namespace,
+          ),
+          ...(recordedSources ?? []),
+        ],
         dataLoaders: [
           ...(state.dataLoaders ?? []).filter(
             (d) => d.extensionId !== info.id || d.namespace !== info.namespace,
@@ -239,6 +246,9 @@ function createExtensionRegistryStore(
           log.warn(`Skipping conflicting external contributions from ${info.id}`);
           return;
         }
+        (contributionPoints.recordedSources ??= []).push(
+          ...(newContributionPoints.recordedSources ?? []),
+        );
         (contributionPoints.dataLoaders ??= []).push(
           ...(newContributionPoints.dataLoaders ?? []),
         );
@@ -335,6 +345,7 @@ function createExtensionRegistryStore(
 
         set({
           installedExtensions,
+          recordedSources: contributionPoints.recordedSources,
           dataLoaders: contributionPoints.dataLoaders,
           installedPanels: contributionPoints.panels,
           installedMessageConverters: contributionPoints.messageConverters,
