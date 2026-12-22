@@ -62,8 +62,27 @@ export function buildContributionPoints(
         ? "test"
         : "development";
 
+  const dataLoaders: NonNullable<ContributionPoints["dataLoaders"]> = [];
   const ctx: ExtensionContext = {
     mode: extensionMode,
+    registerDataLoader(registration) {
+      const suffix = registration.supportedFileType;
+      if (
+        String(registration.type) !== "file" ||
+        !/^\.[a-zA-Z0-9_-]+$/.test(suffix) ||
+        !registration.wasmUrl.startsWith("data:application/wasm;base64,")
+      ) {
+        throw new Error("Expected a file suffix and embedded WASM Data Loader");
+      }
+      if (dataLoaders.some((d) => d.supportedFileType === suffix)) {
+        throw new Error("Duplicate Data Loader for " + suffix);
+      }
+      dataLoaders.push({
+        ...registration,
+        extensionId: extension.id,
+        namespace: extension.namespace,
+      });
+    },
 
     registerPanel: (registration: ExtensionPanelRegistration) => {
       log.debug(`Extension ${extension.qualifiedName} registering panel: ${registration.name}`);
@@ -172,6 +191,7 @@ export function buildContributionPoints(
 
     wrappedExtensionModule.activate(ctx);
   } catch (err: unknown) {
+    dataLoaders.length = 0;
     log.error(err);
   }
 
@@ -180,6 +200,7 @@ export function buildContributionPoints(
     messageConverters,
     topicAliasFunctions,
     panelSettings,
+    ...(dataLoaders.length > 0 ? { dataLoaders } : {}),
     cameraModels,
   };
 }

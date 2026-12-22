@@ -95,11 +95,14 @@ export function useOpenFile(sources: readonly IDataSourceFactory[]): () => Promi
       );
     }
 
-    /**
-     * Should be removed when implement the rest of extensions.
-     */
-    if (extension !== ".mcap" && processedFiles.length > 1) {
-      throwErrorAndSnackbar(`The application only support multiple files for MCAP extension.`);
+    if (
+      extension !== ".mcap" &&
+      matchingSources[0]?.supportsMultiFile !== true &&
+      processedFiles.length > 1
+    ) {
+      throwErrorAndSnackbar(
+        `The selected source does not support multiple files.`,
+      );
     }
     selectSource(matchingSources[0]!.id, {
       type: "file",

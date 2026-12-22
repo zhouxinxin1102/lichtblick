@@ -103,6 +103,7 @@ export function removeExtensionData({
     | "installedPanels"
     | "installedMessageConverters"
     | "installedTopicAliasFunctions"
+    | "dataLoaders"
     | "installedCameraModels"
   >;
 }): Pick<
@@ -111,6 +112,7 @@ export function removeExtensionData({
   | "installedPanels"
   | "installedMessageConverters"
   | "installedTopicAliasFunctions"
+  | "dataLoaders"
   | "installedCameraModels"
 > {
   const {
@@ -128,6 +130,9 @@ export function removeExtensionData({
   const stillInstalledElsewhere = remainingExtensions?.some((ext) => ext.id === id) ?? false;
 
   return {
+    dataLoaders: state.dataLoaders?.filter(
+      (d) => d.extensionId !== id || d.namespace !== namespace,
+    ),
     installedExtensions: remainingExtensions,
     installedPanels: stillInstalledElsewhere
       ? installedPanels

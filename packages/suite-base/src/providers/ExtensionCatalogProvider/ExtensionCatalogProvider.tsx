@@ -179,6 +179,7 @@ function createExtensionRegistryStore(
         panelSettings,
         panels,
         topicAliasFunctions,
+        dataLoaders,
         cameraModels,
       }: ContributionPoints,
     ) => {
@@ -187,6 +188,12 @@ function createExtensionRegistryStore(
           [info, ...(state.installedExtensions ?? [])],
           extensionUniqueKey,
         ),
+        dataLoaders: [
+          ...(state.dataLoaders ?? []).filter(
+            (d) => d.extensionId !== info.id || d.namespace !== info.namespace,
+          ),
+          ...(dataLoaders ?? []),
+        ],
         installedPanels: { ...state.installedPanels, ...panels },
         installedMessageConverters: [...state.installedMessageConverters!, ...messageConverters],
         installedTopicAliasFunctions: [
@@ -232,6 +239,9 @@ function createExtensionRegistryStore(
           log.warn(`Skipping conflicting external contributions from ${info.id}`);
           return;
         }
+        (contributionPoints.dataLoaders ??= []).push(
+          ...(newContributionPoints.dataLoaders ?? []),
+        );
         _.assign(panels, newContributionPoints.panels);
         _.merge(panelSettings, newContributionPoints.panelSettings);
         messageConverters.push(...newContributionPoints.messageConverters);
@@ -323,14 +333,15 @@ function createExtensionRegistryStore(
         `Loaded ${installedExtensions.length} extensions in ${(performance.now() - start).toFixed(1)}ms`,
       );
 
-      set({
-        installedExtensions,
-        installedPanels: contributionPoints.panels,
-        installedMessageConverters: contributionPoints.messageConverters,
-        installedTopicAliasFunctions: contributionPoints.topicAliasFunctions,
-        installedCameraModels: contributionPoints.cameraModels,
-        panelSettings: contributionPoints.panelSettings,
-      });
+        set({
+          installedExtensions,
+          dataLoaders: contributionPoints.dataLoaders,
+          installedPanels: contributionPoints.panels,
+          installedMessageConverters: contributionPoints.messageConverters,
+          installedTopicAliasFunctions: contributionPoints.topicAliasFunctions,
+          installedCameraModels: contributionPoints.cameraModels,
+          panelSettings: contributionPoints.panelSettings,
+        });
       };
       activeRefresh = runRefresh();
       try {

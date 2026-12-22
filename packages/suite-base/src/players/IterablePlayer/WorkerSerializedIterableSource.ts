@@ -121,6 +121,7 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     // Re-init path: the previous worker is disposed below, so stop pulling from it.
     stopBridgeTimer(this.#telemetryBridge);
     this.#telemetryBridge = undefined;
+    this.#sourceWorkerRemote = undefined;
     this.#disposeRemote?.();
 
     // Note: this launches the worker.
@@ -145,7 +146,14 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     if (getTelemetry().isEnabled()) {
       await this.#startTelemetryBridge(remote);
     }
-    return await remote.initialize();
+    if (this.#sourceWorkerRemote !== remote) {
+      throw new Error(SUPERSEDED_INITIALIZE_ERROR_MESSAGE);
+    }
+    const result = await remote.initialize();
+    if (this.#sourceWorkerRemote !== remote) {
+      throw new Error(SUPERSEDED_INITIALIZE_ERROR_MESSAGE);
+    }
+    return result;
   }
 
   // Enable the worker-realm sink and start pulling its records. The bridge (incl. its timer) is
@@ -208,7 +216,9 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     // to our worker getBackfillMessages call. Our installed Comlink handler for AbortSignal handles
     // making the abort signal available within the worker.
     const { abortSignal, ...rest } = args;
-    return await this.#sourceWorkerRemote.getBackfillMessages(rest, abortSignal);
+    const remote = this.#sourceWorkerRemote;
+    const messages = await remote.getBackfillMessages(rest, abortSignal);
+    return abortSignal?.aborted === true || remote !== this.#sourceWorkerRemote ? [] : messages;
   }
 
   public getMessageCursor(
@@ -222,25 +232,41 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     // to our worker getBackfillMessages call. Our installed Comlink handler for AbortSignal handles
     // making the abort signal available within the worker.
     const { abort, ...rest } = args;
-    const messageCursorPromise = this.#sourceWorkerRemote.getMessageCursor(rest, abort);
+    const remote = this.#sourceWorkerRemote;
+    const messageCursorPromise = remote.getMessageCursor(rest, abort);
+    let ended = false;
+    const stale = () => ended || abort?.aborted === true || remote !== this.#sourceWorkerRemote;
 
     const cursor: IMessageCursor<Uint8Array> = {
       async next() {
         const messageCursor = await messageCursorPromise;
-        return await messageCursor.next();
+        if (stale()) {
+          return undefined;
+        }
+        const result = await messageCursor.next();
+        return stale() ? undefined : result;
       },
 
       async nextBatch(durationMs: number) {
         const messageCursor = await messageCursorPromise;
-        return await messageCursor.nextBatch(durationMs);
+        if (stale()) {
+          return undefined;
+        }
+        const result = await messageCursor.nextBatch(durationMs);
+        return stale() ? undefined : result;
       },
 
       async readUntil(end: Time) {
         const messageCursor = await messageCursorPromise;
-        return await messageCursor.readUntil(end);
+        if (stale()) {
+          return undefined;
+        }
+        const result = await messageCursor.readUntil(end);
+        return stale() ? undefined : result;
       },
 
       async end() {
+        ended = true;
         const messageCursor = await messageCursorPromise;
         try {
           await messageCursor.end();
