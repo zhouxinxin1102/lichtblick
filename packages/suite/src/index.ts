@@ -697,7 +697,56 @@ export type FileDataLoader = {
   supportsMultiFile?: boolean;
 };
 
+/** Version 1 accepts a self-contained CommonJS bundle exporting createSource. */
+export type RecordedSourceRegistration = {
+  apiVersion: 1;
+  id: string;
+  displayName: string;
+  description: string;
+  fields: readonly {
+    id: string;
+    label: string;
+    placeholder?: string;
+    description?: string;
+    secret?: boolean;
+  }[];
+  workerSource: string;
+};
+
+export type RecordedSourceQuery = {
+  topics: readonly string[];
+  signal: AbortSignal;
+};
+
+/** Finite recorded data. All times are inclusive and ordered by receiveTime. */
+export interface RecordedSource {
+  initialize(signal: AbortSignal): Promise<{
+    start: Time;
+    end: Time;
+    topics: {
+      name: string;
+      schemaName: string;
+      messageEncoding: string;
+      schemaEncoding?: string;
+      schemaData?: Uint8Array;
+      numMessages?: number;
+    }[];
+    alerts?: { severity: "info" | "warn" | "error"; message: string; tip?: string }[];
+  }>;
+  messageIterator(query: RecordedSourceQuery & { start?: Time; end?: Time }):
+    AsyncIterable<MessageEvent<Uint8Array>>;
+  getBackfillMessages(query: RecordedSourceQuery & { time: Time }):
+    Promise<MessageEvent<Uint8Array>[]>;
+  terminate(): Promise<void>;
+}
+
+export type RecordedSourceFactory = (
+  params: Readonly<Record<string, string | undefined>>,
+) => RecordedSource;
+
 export interface ExtensionContext {
+  registerRecordedSource(registration: RecordedSourceRegistration): void;
+
   registerDataLoader(args: FileDataLoader): void;
 
   /** The current _mode_ of the application. */

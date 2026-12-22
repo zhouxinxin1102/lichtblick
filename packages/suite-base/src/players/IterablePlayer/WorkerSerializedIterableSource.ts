@@ -35,6 +35,7 @@ const log = Log.getLogger(__filename);
 
 type ConstructorArgs = {
   initWorker: () => Worker;
+  shutdownTimeoutMs?: number;
   initArgs: IterableSourceInitializeArgs;
 };
 
@@ -293,7 +294,22 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     try {
       // Give the worker-side source (e.g. MultiIterableSource's pool) a chance to release pooled
       // readers/streams gracefully before the worker is hard-killed below.
-      await remote?.terminate();
+      const timeout = this.#args.shutdownTimeoutMs;
+      if (remote && timeout != undefined) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            remote.terminate(),
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, timeout);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      } else {
+        await remote?.terminate();
+      }
     } finally {
       try {
         if (telemetryBridge != undefined) {
@@ -304,6 +320,9 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
         }
       } finally {
         // Always dispose the captured worker, even if its graceful terminate() rejected.
+        if (this.#args.shutdownTimeoutMs != undefined) {
+          remote?.[Comlink.releaseProxy]();
+        }
         disposeRemote?.();
       }
     }

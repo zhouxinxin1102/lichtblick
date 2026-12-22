@@ -48,6 +48,7 @@ import {
   useUserScriptState,
 } from "@lichtblick/suite-base/context/UserScriptStateContext";
 import { withDataLoaders } from "@lichtblick/suite-base/dataSources/DataLoaderFactory";
+import { withRecordedSources } from "@lichtblick/suite-base/dataSources/RecordedSourceFactory";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import useIndexedDbRecents, {
   RecentRecord,
@@ -118,9 +119,13 @@ export default function PlayerManager(
     extensionCatalogContext?.subscribe ?? subscribeEmpty,
     () => extensionCatalogContext?.getState().dataLoaders,
   );
+  const registrations = useSyncExternalStore(
+    extensionCatalogContext?.subscribe ?? subscribeEmpty,
+    () => extensionCatalogContext?.getState().recordedSources,
+  );
   const playerSources = useMemo(
-    () => withDataLoaders(props.playerSources, loaders ?? []),
-    [props.playerSources, loaders],
+    () => withRecordedSources(withDataLoaders(props.playerSources, loaders ?? []), registrations ?? []),
+    [props.playerSources, loaders, registrations],
   );
   useEffect(() => {
     // Stable empty alias functions if we don't have any
@@ -173,6 +178,14 @@ export default function PlayerManager(
 
   const [selectedSource, setSelectedSource] = useState<IDataSourceFactory | undefined>();
 
+  // A refresh may rebuild all factories. Only revoke a session if its own registration changed.
+  useLayoutEffect(() => {
+    if (selectedSource?.ephemeral === true && !playerSources.includes(selectedSource)) {
+      setBasePlayer(undefined);
+      setSelectedSource(undefined);
+    }
+  }, [playerSources, selectedSource]);
+
   const selectSource = useCallback(
     async (sourceId: string, args?: DataSourceArgs) => {
       log.debug(`Select Source: ${sourceId}`);
@@ -215,7 +228,7 @@ export default function PlayerManager(
             });
             setBasePlayer(newPlayer);
 
-            if (args.params?.url) {
+            if (foundSource.ephemeral !== true && args.params?.url) {
               addRecent({
                 type: "connection",
                 sourceId: foundSource.id,

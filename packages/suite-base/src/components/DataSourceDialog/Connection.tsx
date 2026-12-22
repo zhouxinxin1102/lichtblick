@@ -234,7 +234,7 @@ export default function Connection(): React.JSX.Element {
                   <Stack gap={2}>
                     {selectedSource.formConfig.fields.map((field) => (
                       <FormField
-                        key={field.id}
+                        key={selectedSource.id + ":" + field.id}
                         field={field}
                         disabled={selectedSource.disabledReason != undefined}
                         onError={(err) => {

@@ -67,7 +67,7 @@ export class WorkerSerializedIterableSourceWorker implements ISerializedIterable
     args: Omit<Immutable<MessageIteratorArgs>, "abort">,
     abort?: AbortSignal,
   ): IMessageCursor<Uint8Array> & Comlink.ProxyMarked {
-    const iter = this.#source.messageIterator(args);
+    const iter = this.#source.messageIterator({ ...args, abort });
     const cursor = new ComlinkTransferIteratorCursor(new IteratorCursor<Uint8Array>(iter, abort));
     return Comlink.proxy(cursor);
   }

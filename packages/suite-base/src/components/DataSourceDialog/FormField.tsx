@@ -38,6 +38,8 @@ export function FormField(props: Props): React.JSX.Element {
   return (
     <div>
       <TextField
+        type={field.secret === true ? "password" : "text"}
+        autoComplete={field.secret === true ? "new-password" : undefined}
         fullWidth
         disabled={props.disabled}
         key={field.label}

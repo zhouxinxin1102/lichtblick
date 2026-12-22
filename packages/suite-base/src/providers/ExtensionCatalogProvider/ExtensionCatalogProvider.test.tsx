@@ -234,6 +234,25 @@ describe("ExtensionCatalogProvider", () => {
     expect(uninstallMock).toHaveBeenCalledWith(localInfo.id);
   });
 
+  it("replaces recorded source registrations on refresh and removes them on uninstall", async () => {
+    (isDesktopApp as jest.Mock).mockReturnValue(false);
+    const external = ExtensionBuilder.extensionInfo({ namespace: "local" });
+    const raw = (label: string) => ({
+      raw: `module.exports.activate = ctx => ctx.registerRecordedSource({
+        apiVersion: 1, id: "history", displayName: "${label}", description: "Test",
+        fields: [], workerSource: "exports.createSource = () => ({})"
+      })`,
+    });
+    const loadExtensionMock = jest.fn().mockResolvedValueOnce(raw("First")).mockResolvedValue(raw("Second"));
+    const loader = createLocalLoader(external, { loadExtensionMock });
+    const { result } = await setup({ loadersOverride: [loader] });
+    expect(result.current.recordedSources).toMatchObject([{ displayName: "First" }]);
+    await act(async () => { await result.current.refreshAllExtensions(); });
+    expect(result.current.recordedSources).toMatchObject([{ displayName: "Second" }]);
+    await act(async () => { await result.current.uninstallExtension("local", external.id); });
+    expect(result.current.recordedSources).toEqual([]);
+  });
+
   it("ignores forged builtin metadata on external extensions", async () => {
     (isDesktopApp as jest.Mock).mockReturnValue(false);
     const external = ExtensionBuilder.extensionInfo({ namespace: "local", source: "builtin" });
