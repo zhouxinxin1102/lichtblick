@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import { parseChannel } from "@lichtblick/mcap-support";
 import { compare } from "@lichtblick/rostime";
 import { Immutable, RecordedSource, RecordedSourceFactory, MessageEvent } from "@lichtblick/suite";
 
@@ -54,7 +55,20 @@ export class RecordedSourceAdapter implements ISerializedIterableSource {
         throw new Error("Invalid recording metadata");
       }
       const topicStats: Initialization["topicStats"] = new Map();
+      const datatypes: Initialization["datatypes"] = new Map();
       for (const topic of topics) {
+        const { datatypes: parsed } = parseChannel({
+          messageEncoding: topic.messageEncoding,
+          schema:
+            topic.schemaName != undefined &&
+            topic.schemaEncoding != undefined &&
+            topic.schemaData != undefined
+              ? { name: topic.schemaName, encoding: topic.schemaEncoding, data: topic.schemaData }
+              : undefined,
+        });
+        for (const [name, definition] of parsed) {
+          datatypes.set(name, definition);
+        }
         if (topic.numMessages != undefined) {
           topicStats.set(topic.name, { numMessages: topic.numMessages });
         }
@@ -66,7 +80,7 @@ export class RecordedSourceAdapter implements ISerializedIterableSource {
         topicStats,
         alerts: alerts ?? [],
         profile: undefined,
-        datatypes: new Map(),
+        datatypes,
         publishersByTopic: new Map(),
       };
     } catch {

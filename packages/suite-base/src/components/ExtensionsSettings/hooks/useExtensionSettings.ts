@@ -54,8 +54,8 @@ const useExtensionSettings = (): UseExtensionSettingsHook => {
       return {
         id: entry.id,
         installed: true,
-        name: entry.displayName,
-        displayName: entry.displayName,
+        name: entry.displayName || entry.name || entry.qualifiedName || entry.id,
+        displayName: entry.displayName || entry.name || entry.qualifiedName || entry.id,
         description: entry.description,
         publisher: entry.publisher,
         homepage: entry.homepage,

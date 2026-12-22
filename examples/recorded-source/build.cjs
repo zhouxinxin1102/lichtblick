@@ -27,6 +27,7 @@ async function build() {
     JSON.stringify({
       publisher: "example",
       name: "recorded-http",
+      displayName: "Recorded HTTP demo",
       version: "1.0.0",
       main: "./dist/extension.js",
     }),

@@ -99,6 +99,11 @@ it("installs the external demo, opens its form parameters and seeks through Coml
   try {
     let received = signal<unknown>();
     player.setListener(async (state) => {
+      if (state.activeData) {
+        expect(state.activeData.datatypes.get("demo.Value")).toMatchObject({
+          definitions: [expect.objectContaining({ name: "value", type: "float64" })],
+        });
+      }
       const event = state.activeData?.messages[0];
       if (event) {
         const done = received;

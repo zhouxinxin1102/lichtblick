@@ -90,6 +90,13 @@ describe("useExtensionSettings", () => {
     });
   });
 
+  it("opens settings for an installed extension without displayName", async () => {
+    const extension = { ...mockInstalledExtensions[0]!, displayName: undefined };
+    (useExtensionCatalog as jest.Mock).mockReturnValue([extension]);
+    const { result } = await setupHook();
+    expect(result.current.namespacedData[0]?.entries[0]?.name).toBe(extension.name);
+  });
+
   it("should initialize correctly", async () => {
     const { result } = await setupHook();
 
