@@ -26,10 +26,17 @@ import {
 import { LineMaterialWithAlphaVertex } from "../../../LineMaterialWithAlphaVertex";
 import { BaseUserData, Renderable } from "../../../Renderable";
 import { SRGBToLinear } from "../../../color";
+import { PickPass, imageLinePickWidth } from "../../../imagePicking";
 
 const tempVec3 = new THREE.Vector3();
 
 class PickingMaterial extends LineMaterialWithAlphaVertex {
+  public widthCss = 0;
+
+  public updatePickWidth(ratio: number, pass: PickPass): void {
+    this.lineWidth = imageLinePickWidth(this.widthCss, ratio, pass);
+  }
+
   public constructor() {
     super({
       worldUnits: false,
@@ -43,8 +50,12 @@ class PickingMaterial extends LineMaterialWithAlphaVertex {
   public override onBeforeCompile(shader: THREE.Shader, renderer: THREE.WebGLRenderer): void {
     super.onBeforeCompile(shader, renderer);
     shader.fragmentShader = /* glsl */ `
+      varying vec2 vUv;
       uniform vec4 objectId;
       void main() {
+        // Match the rounded line caps, including at the ends of open strips.
+        vec2 cap = vec2(vUv.x, max(abs(vUv.y) - 1.0, 0.0));
+        if (dot(cap, cap) > 1.0) discard;
         gl_FragColor = objectId;
       }
     `;
@@ -151,6 +162,10 @@ export class RenderableLineAnnotation extends Renderable<BaseUserData, /*TRender
     super.dispose();
   }
 
+  public getAnnotationIdentity(): unknown {
+    return this.#annotation;
+  }
+
   public override details(): Record<string, RosValue> {
     if (this.#originalMessage && this.#annotation) {
       return {
@@ -188,6 +203,8 @@ export class RenderableLineAnnotation extends Renderable<BaseUserData, /*TRender
     this.#annotationNeedsUpdate ||= this.#annotation !== annotation;
     this.#originalMessage = originalMessage;
     this.#annotation = annotation;
+    // Distinguish same-topic candidates in the menu and hover tooltip.
+    this.name = [this.topic, ...annotation.messagePath].join(" / ");
   }
 
   public setAnnotationFromCircle(
@@ -228,7 +245,7 @@ export class RenderableLineAnnotation extends Renderable<BaseUserData, /*TRender
       this.#linePrepassMaterial.lineWidth = thickness * this.#scale;
       this.#linePrepassMaterial.needsUpdate = true;
       this.#linePickingMaterial.resolution.set(this.#canvasWidth, this.#canvasHeight);
-      this.#linePickingMaterial.lineWidth = thickness * this.#scale;
+      this.#linePickingMaterial.widthCss = thickness * this.#scale;
       this.#linePickingMaterial.needsUpdate = true;
       this.#scaleNeedsUpdate = false;
     }

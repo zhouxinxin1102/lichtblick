@@ -14,6 +14,7 @@ import * as THREE from "three";
 import { assert } from "ts-essentials";
 
 import type { Renderable } from "./Renderable";
+import type { PickPass } from "./imagePicking";
 
 type Camera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
 
@@ -33,6 +34,7 @@ export type PickedRenderable = {
 };
 
 export type PickerOptions = {
+  pass?: PickPass;
   debug?: boolean;
   /**
    * Disable the setting of the projection matrix in the picking pass.
@@ -53,6 +55,7 @@ export type PickerOptions = {
  * shader used for picking.
  */
 export class Picker {
+  #pass: PickPass = "exact";
   #gl: THREE.WebGLRenderer;
   #scene: THREE.Scene;
   #camera?: Camera;
@@ -95,6 +98,7 @@ export class Picker {
     options: PickerOptions = {},
   ): number {
     // Use the onAfterRender callback to actually render geometry for picking
+    this.#pass = options.pass ?? "exact";
     this.#emptyScene.onAfterRender = this.#renderForPicking;
 
     this.#camera = camera;
@@ -174,9 +178,9 @@ export class Picker {
       if (this.#pickingTarget.width !== w || this.#pickingTarget.height !== h) {
         this.#pickingTarget.setSize(w, h);
       }
-      const xi = Math.max(0, x * pixelRatio);
+      const xi = Math.min(w - 1, Math.max(0, Math.floor(x * pixelRatio)));
       // Flip y coordinate to match WebGL coordinate system
-      const yi = Math.max(0, h - y * pixelRatio);
+      const yi = Math.max(0, h - 1 - Math.floor(y * pixelRatio));
       return { xInView: xi, yInView: yi };
     }
   }
@@ -295,8 +299,11 @@ export class Picker {
     );
     const sizeAttenuation = (material as Partial<THREE.PointsMaterial>).sizeAttenuation === true;
     const pickingMaterial = renderItem.object.userData.pickingMaterial as
-      | THREE.ShaderMaterial
+      | (THREE.ShaderMaterial & {
+          updatePickWidth?: (ratio: number, pass: PickPass) => void;
+        })
       | undefined;
+    pickingMaterial?.updatePickWidth?.(this.#gl.getPixelRatio(), this.#pass);
     // scale picking material to picking target size
     if (pickingMaterial?.uniforms.resolution != undefined) {
       pickingMaterial.uniforms.resolution.value.copy(pickResolution);

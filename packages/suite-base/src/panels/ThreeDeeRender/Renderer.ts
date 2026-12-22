@@ -69,6 +69,7 @@ import { CameraState } from "./camera";
 import { DARK_OUTLINE, LIGHT_OUTLINE, stringToRgb } from "./color";
 import { HOVER_PICK_THROTTLE_MS } from "./constants";
 import { FRAME_TRANSFORMS_DATATYPES, FRAME_TRANSFORM_DATATYPES } from "./foxglove";
+import { PickPass, pickImageCandidates } from "./imagePicking";
 import { DetailLevel, msaaSamples } from "./lod";
 import {
   normalizeFrameTransform,
@@ -78,6 +79,7 @@ import {
 } from "./normalizeMessages";
 import { CameraStateSettings } from "./renderables/CameraStateSettings";
 import { ImageMode } from "./renderables/ImageMode/ImageMode";
+import { RenderableLineAnnotation } from "./renderables/ImageMode/annotations/RenderableLineAnnotation";
 import { MeasurementTool } from "./renderables/MeasurementTool";
 import { PublishClickTool } from "./renderables/PublishClickTool";
 import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
@@ -1545,6 +1547,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
       sceneExtension.startFrame(currentTime, renderFrameId, fixedFrameId);
     }
 
+    this.#invalidateImagePicks();
     this.#restoreSnapshotSelection();
     this.gl.render(this.#scene, camera);
 
@@ -1629,32 +1632,8 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     // the scene to update the render lists
     this.setSelectedRenderable(undefined);
 
-    // Pick a single renderable, hide it, re-render, and run picking again until
-    // the backdrop is hit or we exceed MAX_SELECTIONS
-    const camera = this.cameraHandler.getActiveCamera();
-    const selections: PickedRenderable[] = [];
-    let curSelection: PickedRenderable | undefined;
-    while (
-      (curSelection = this.#pickSingleObject(cursorCoords)) &&
-      selections.length < MAX_SELECTIONS
-    ) {
-      selections.push(curSelection);
-      // If debugPicking is on, we don't want to overwrite the hitmap by doing more iterations
-      if (this.debugPicking) {
-        break;
-      }
-      curSelection.renderable.visible = false;
-      this.gl.render(this.#scene, camera);
-    }
-
-    // Put everything back to normal and render one last frame
-    for (const selection of selections) {
-      selection.renderable.visible = true;
-    }
-    if (!this.debugPicking) {
-      this.animationFrame();
-    }
-
+    const selections = this.#pickCandidates(cursorCoords, "click");
+    this.#clickedLines = this.#trackLines(selections);
     log.debug(`Clicked ${selections.length} renderable(s)`);
     this.emit("renderablesClicked", selections, cursorCoords, this);
   };
@@ -1668,19 +1647,8 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
       return;
     }
 
-    const camera = this.cameraHandler.getActiveCamera();
-    const selections: PickedRenderable[] = [];
-    let curSelection: PickedRenderable | undefined = this.#pickSingleObject(cursorCoords);
-    while (curSelection && selections.length < MAX_SELECTIONS) {
-      selections.push(curSelection);
-      curSelection.renderable.visible = false;
-      this.gl.render(this.#scene, camera);
-      curSelection = this.#pickSingleObject(cursorCoords);
-    }
-    for (const selection of selections) {
-      selection.renderable.visible = true;
-    }
-    this.animationFrame();
+    const selections = this.#pickCandidates(cursorCoords, "hover");
+    this.#hoveredLines = this.#trackLines(selections);
     this.emit("renderableHovered", selections, cursorCoords, this);
   };
 
@@ -1787,14 +1755,77 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.updateCustomLayersCount();
   };
 
-  #pickSingleObject(cursorCoords: THREE.Vector2): PickedRenderable | undefined {
+  #clickedLines = new Map<RenderableLineAnnotation, unknown>();
+  #hoveredLines = new Map<RenderableLineAnnotation, unknown>();
+
+  #trackLines(selections: PickedRenderable[]): Map<RenderableLineAnnotation, unknown> {
+    const lines = new Map<RenderableLineAnnotation, unknown>();
+    for (const { renderable } of selections) {
+      if (renderable instanceof RenderableLineAnnotation) {
+        lines.set(renderable, renderable.getAnnotationIdentity());
+      }
+    }
+    return lines;
+  }
+
+  #invalidateImagePicks(): void {
+    for (const lines of [this.#clickedLines, this.#hoveredLines]) {
+      for (const [line, identity] of lines) {
+        let current: THREE.Object3D | null = line;
+        while (current?.visible === true && current !== this.#scene) {
+          current = current.parent;
+        }
+        if (current === this.#scene && identity === line.getAnnotationIdentity()) {
+          continue;
+        }
+        lines.delete(line);
+        if (lines === this.#clickedLines) {
+          this.invalidateRenderable(line);
+        } else {
+          this.emit("renderableHovered", [], new THREE.Vector2(), this);
+        }
+      }
+    }
+  }
+
+  #pickCandidates(cursorCoords: THREE.Vector2, event: "click" | "hover"): PickedRenderable[] {
+    const image = this.interfaceMode === "image";
+    const hover = event === "hover";
+    const limit = this.debugPicking || (image && hover) ? 1 : MAX_SELECTIONS;
+    const hidden: Renderable[] = [];
+    try {
+      return pickImageCandidates(
+        (pass) => this.#pickSingleObject(cursorCoords, pass),
+        ({ renderable }) => {
+          hidden.push(renderable);
+          renderable.visible = false;
+          this.gl.render(this.#scene, this.cameraHandler.getActiveCamera());
+        },
+        limit,
+        this.interfaceMode,
+      );
+    } finally {
+      for (const renderable of hidden) {
+        renderable.visible = true;
+      }
+      if (!this.debugPicking && (!image || !hover)) {
+        this.animationFrame();
+      }
+    }
+  }
+
+  #pickSingleObject(cursorCoords: THREE.Vector2, pass: PickPass): PickedRenderable | undefined {
     // Render a single pixel using a fragment shader that writes object IDs as
     // colors, then read the value of that single pixel back
     const objectId = this.#picker.pick(
       cursorCoords.x,
       cursorCoords.y,
       this.cameraHandler.getActiveCamera(),
-      { debug: this.debugPicking, disableSetViewOffset: this.interfaceMode === "image" },
+      {
+        debug: this.debugPicking,
+        disableSetViewOffset: this.interfaceMode === "image",
+        pass,
+      },
     );
     if (objectId === -1) {
       log.debug("Picking did not return an object");

@@ -61,7 +61,11 @@ export class RenderableTopicAnnotations extends THREE.Object3D {
     canvasHeight: number,
     pixelRatio: number,
   ): void {
-    this.#scaleNeedsUpdate ||= this.#scale !== scale;
+    this.#scaleNeedsUpdate ||=
+      this.#scale !== scale ||
+      this.#canvasWidth !== canvasWidth ||
+      this.#canvasHeight !== canvasHeight ||
+      this.#pixelRatio !== pixelRatio;
     this.#scale = scale;
     this.#canvasWidth = canvasWidth;
     this.#canvasHeight = canvasHeight;
