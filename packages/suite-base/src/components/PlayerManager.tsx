@@ -21,6 +21,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useSyncExternalStore,
   useMemo,
   useState,
 } from "react";
@@ -46,6 +47,7 @@ import {
   UserScriptStore,
   useUserScriptState,
 } from "@lichtblick/suite-base/context/UserScriptStateContext";
+import { withDataLoaders } from "@lichtblick/suite-base/dataSources/DataLoaderFactory";
 import { GlobalVariables } from "@lichtblick/suite-base/hooks/useGlobalVariables";
 import useIndexedDbRecents, {
   RecentRecord,
@@ -80,7 +82,7 @@ const selectUserScriptActions = (store: UserScriptStore) => store.actions;
 export default function PlayerManager(
   props: PropsWithChildren<PlayerManagerProps>,
 ): React.JSX.Element {
-  const { children, playerSources } = props;
+  const { children } = props;
 
   const perfRegistry = usePerformance();
 
@@ -112,6 +114,14 @@ export default function PlayerManager(
   // Update the alias functions when they change. We do not need to re-render the player manager
   // since nothing in the local state has changed.
   const extensionCatalogContext = useContext(ExtensionCatalogContext);
+  const loaders = useSyncExternalStore(
+    extensionCatalogContext?.subscribe ?? subscribeEmpty,
+    () => extensionCatalogContext?.getState().dataLoaders,
+  );
+  const playerSources = useMemo(
+    () => withDataLoaders(props.playerSources, loaders ?? []),
+    [props.playerSources, loaders],
+  );
   useEffect(() => {
     // Stable empty alias functions if we don't have any
     const emptyAliasFunctions: Immutable<TopicAliasFunctions> = [];
@@ -232,7 +242,8 @@ export default function PlayerManager(
                 file ??= curFile;
                 fileList.push(curFile);
               }
-              const multiFile = foundSource.supportsMultiFile === true && fileList.length > 1;
+              const multiFile =
+                foundSource.supportsMultiFile === true && fileList.length > 1;
 
               const newPlayer = foundSource.initialize({
                 file: multiFile ? undefined : file,
@@ -357,4 +368,8 @@ function createSelectRecentCallback(
       }
     }
   };
+}
+
+function subscribeEmpty() {
+  return () => undefined;
 }

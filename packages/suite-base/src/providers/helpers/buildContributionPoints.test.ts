@@ -26,6 +26,21 @@ describe("buildContributionPoints", () => {
     consoleErrorMock.mockRestore();
   });
 
+  it("scopes file loaders to the activating extension and rejects duplicates", () => {
+    const info = ExtensionBuilder.extensionInfo();
+    const register = `ctx.registerDataLoader({ type: "file", supportedFileType: ".record",
+      supportsMultiFile: true, wasmUrl: "data:application/wasm;base64,AGFzbQEAAAA=" });`;
+    const activate = (body: string) =>
+      buildContributionPoints(info, `module.exports.activate = ctx => { ${body} }`).dataLoaders;
+    expect(activate(register)).toMatchObject([
+      { extensionId: info.id, supportedFileType: ".record", supportsMultiFile: true },
+    ]);
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(activate(register + register)).toBeUndefined();
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it("should register a panel", () => {
     const extensionInfo = ExtensionBuilder.extensionInfo();
     const panelName = BasicBuilder.string();

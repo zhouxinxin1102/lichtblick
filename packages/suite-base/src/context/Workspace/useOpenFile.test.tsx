@@ -88,6 +88,22 @@ describe("useOpenFile", () => {
     });
   });
 
+  it("passes all handles to a multi-file extension", async () => {
+    const { result, fsHandles } = setup({
+      sourcesOverride: [{
+        id: "apollo",
+        displayName: "Apollo",
+        type: "file",
+        supportedFileTypes: [".record"],
+        supportsMultiFile: true,
+        initialize: jest.fn(),
+      }],
+      filesOverride: [buildFile("record", FILE_ACCEPT_TYPE), buildFile("record", FILE_ACCEPT_TYPE)],
+    });
+    await result.current();
+    expect(selectSource).toHaveBeenCalledWith("apollo", { type: "file", handles: fsHandles });
+  });
+
   it("should show error if multiple file extensions are selected", async () => {
     const { result } = setup({
       filesOverride: [buildFile("mcap", FILE_ACCEPT_TYPE), buildFile("txt", "text/plain")],
@@ -135,10 +151,10 @@ describe("useOpenFile", () => {
     });
 
     await expect(result.current()).rejects.toThrow(
-      "The application only support multiple files for MCAP extension.",
+      "The selected source does not support multiple files.",
     );
     expect(enqueueSnackbar).toHaveBeenCalledWith(
-      expect.stringContaining("The application only support multiple files"),
+      expect.stringContaining("The selected source does not support multiple files"),
       { variant: "error" },
     );
   });

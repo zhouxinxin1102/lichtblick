@@ -65,6 +65,11 @@ export type ExtensionSnackbar = {
   warning: string;
 };
 
+export type RegisteredDataLoader =
+  import("@lichtblick/suite").FileDataLoader & {
+    extensionId: string;
+    namespace?: string;
+  };
 export type ExtensionCatalog = Immutable<{
   downloadExtension: (url: string) => Promise<Uint8Array>;
   installExtensions: (
@@ -83,6 +88,7 @@ export type ExtensionCatalog = Immutable<{
   installedPanels: undefined | Record<string, RegisteredPanel>;
   installedMessageConverters: undefined | InstalledMessageConverter[];
   installedTopicAliasFunctions: undefined | TopicAliasFunctions;
+  dataLoaders?: RegisteredDataLoader[];
   installedCameraModels: CameraModelsMap;
   panelSettings: undefined | ExtensionSettings;
 }>;
@@ -92,6 +98,7 @@ export type ContributionPoints = {
   messageConverters: InstalledMessageConverter[];
   topicAliasFunctions: TopicAliasFunctions;
   panelSettings: ExtensionSettings;
+  dataLoaders?: RegisteredDataLoader[];
   cameraModels: CameraModelsMap;
 };
 

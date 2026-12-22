@@ -690,7 +690,16 @@ export type TopicAliasFunction = (
   }>,
 ) => TopicAlias[];
 
+export type FileDataLoader = {
+  type: "file";
+  wasmUrl: string;
+  supportedFileType: string;
+  supportsMultiFile?: boolean;
+};
+
 export interface ExtensionContext {
+  registerDataLoader(args: FileDataLoader): void;
+
   /** The current _mode_ of the application. */
   readonly mode: "production" | "development" | "test";
 

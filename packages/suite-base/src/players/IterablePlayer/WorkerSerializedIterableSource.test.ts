@@ -54,6 +54,30 @@ describe("WorkerSerializedIterableSource", () => {
     mockComlinkWrap.mockReset();
   });
 
+  it("drops pending results after abort or source closure", async () => {
+    const remote = {
+      ...makeMockRemote(),
+      getBackfillMessages: jest.fn().mockResolvedValue([{ topic: "stale" }]),
+      getMessageCursor: jest.fn().mockResolvedValue({
+        next: jest.fn().mockResolvedValue({ type: "stamp" }),
+      }),
+    };
+    mockWorker(remote);
+    const source = makeSource();
+    await source.initialize();
+    const controller = new AbortController();
+    const topics = new Map();
+    const backfill = source.getBackfillMessages({
+      topics, time: { sec: 0, nsec: 0 }, abortSignal: controller.signal,
+    });
+    controller.abort();
+    await expect(backfill).resolves.toEqual([]);
+    const next = source.getMessageCursor({ topics }).next();
+    await Promise.resolve();
+    await source.terminate();
+    await expect(next).resolves.toBeUndefined();
+  });
+
   it("still disposes the worker when the remote's terminate() rejects", async () => {
     // GIVEN: an initialized source whose worker-side terminate() rejects.
     const dispose = jest.fn();
@@ -516,7 +540,8 @@ describe("WorkerSerializedIterableSource", () => {
       await source.terminate();
       const drainsAfterTerminate = remote.drainTelemetry.mock.calls.length;
       resolveEnable();
-      await initializing;
+      await expect(initializing).rejects.toThrow(SUPERSEDED_INITIALIZE_ERROR_MESSAGE);
+      expect(remote.initialize).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(5000);
 
       // Then: only terminate()'s final drain happened and no timer is left running.
