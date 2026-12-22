@@ -19,7 +19,6 @@ import { initRenderStateBuilder } from "@lichtblick/suite-base/components/PanelE
 import { Renderer } from "@lichtblick/suite-base/panels/ThreeDeeRender/Renderer";
 import { DEFAULT_SCENE_EXTENSION_CONFIG } from "@lichtblick/suite-base/panels/ThreeDeeRender/SceneExtensionConfig";
 import { DEFAULT_CAMERA_STATE } from "@lichtblick/suite-base/panels/ThreeDeeRender/camera";
-import { HOVER_PICK_THROTTLE_MS } from "@lichtblick/suite-base/panels/ThreeDeeRender/constants";
 import { CameraStateSettings } from "@lichtblick/suite-base/panels/ThreeDeeRender/renderables/CameraStateSettings";
 import { DEFAULT_PUBLISH_SETTINGS } from "@lichtblick/suite-base/panels/ThreeDeeRender/renderables/PublishSettings";
 import { TFMessage, TransformStamped } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
@@ -242,6 +241,21 @@ describe("3D Renderer", () => {
   });
   afterEach(() => {
     (console.warn as jest.Mock).mockClear();
+  });
+
+  it("keeps the image scene visible when selecting an annotation", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas, interfaceMode: "image" });
+    const line = new THREE.Object3D();
+    renderer.setSelectedRenderable({ renderable: line as Renderable });
+    expect(line.layers.isEnabled(0)).toBe(true);
+    const render = jest.spyOn(renderer.gl, "render");
+    render.mockClear();
+    renderer.animationFrame();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(renderer.cameraHandler.getActiveCamera().layers.mask).toBe(1);
+    renderer.setSelectedRenderable(undefined);
+    expect(line.layers.mask).toBe(1);
+    renderer.dispose();
   });
 
   describe("derived SceneUpdate snapshots", () => {
@@ -1195,100 +1209,6 @@ describe("3D Renderer", () => {
     }).not.toThrow();
 
     renderer.dispose();
-  });
-
-  describe("hover picking", () => {
-    beforeEach(() => {
-      jest.useFakeTimers();
-    });
-
-    afterEach(() => {
-      jest.useRealTimers();
-    });
-
-    function prepareDomForInput(inputCanvas: HTMLCanvasElement, inputParent: HTMLDivElement) {
-      // Input relies on clientWidth/clientHeight of the canvas parent.
-      Object.defineProperty(inputParent, "clientWidth", { configurable: true, value: 300 });
-      Object.defineProperty(inputParent, "clientHeight", { configurable: true, value: 300 });
-      inputCanvas.getBoundingClientRect = jest.fn(() => ({
-        left: 0,
-        top: 0,
-        right: 300,
-        bottom: 300,
-        width: 300,
-        height: 300,
-        x: 0,
-        y: 0,
-        toJSON: () => "",
-      }));
-    }
-
-    function createHoverRenderer(): { renderer: Renderer; hoverCanvas: HTMLCanvasElement } {
-      const hoverParent = document.createElement("div");
-      const hoverCanvas = document.createElement("canvas");
-      hoverParent.appendChild(hoverCanvas);
-      prepareDomForInput(hoverCanvas, hoverParent);
-      const renderer = new Renderer({ ...defaultRendererProps, canvas: hoverCanvas });
-      renderer.setPickingEnabled(true);
-      return { renderer, hoverCanvas };
-    }
-
-    it("emits renderableHovered at most once per HOVER_PICK_THROTTLE_MS while moving the mouse", () => {
-      const { renderer, hoverCanvas } = createHoverRenderer();
-
-      const hoveredSpy = jest.fn();
-      renderer.addListener("renderableHovered", hoveredSpy);
-
-      hoverCanvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 10, clientY: 10 }));
-      hoverCanvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 11, clientY: 11 }));
-      hoverCanvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 12, clientY: 12 }));
-
-      expect(hoveredSpy).toHaveBeenCalledTimes(1);
-
-      jest.advanceTimersByTime(HOVER_PICK_THROTTLE_MS);
-      hoverCanvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 13, clientY: 13 }));
-      expect(hoveredSpy).toHaveBeenCalledTimes(2);
-
-      renderer.dispose();
-    });
-
-    it("does not hover-pick while mouse is down, then resumes after mouseup", () => {
-      const { renderer, hoverCanvas } = createHoverRenderer();
-
-      const hoveredSpy = jest.fn();
-      renderer.addListener("renderableHovered", hoveredSpy);
-
-      hoverCanvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10 }));
-      hoverCanvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 11, clientY: 11 }));
-      expect(hoveredSpy).toHaveBeenCalledTimes(0);
-
-      hoverCanvas.dispatchEvent(new MouseEvent("mouseup", { clientX: 11, clientY: 11 }));
-      hoverCanvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 12, clientY: 12 }));
-      expect(hoveredSpy).toHaveBeenCalledTimes(1);
-
-      renderer.dispose();
-    });
-
-    it("does not emit renderableHovered when picking is disabled", () => {
-      const hoverParent = document.createElement("div");
-      const hoverCanvas = document.createElement("canvas");
-      hoverParent.appendChild(hoverCanvas);
-      prepareDomForInput(hoverCanvas, hoverParent);
-
-      const renderer = new Renderer({ ...defaultRendererProps, canvas: hoverCanvas });
-      renderer.setPickingEnabled(false);
-
-      const hoveredSpy = jest.fn();
-      renderer.addListener("renderableHovered", hoveredSpy);
-
-      hoverCanvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 10, clientY: 10 }));
-      jest.advanceTimersByTime(HOVER_PICK_THROTTLE_MS * 2);
-      hoverCanvas.dispatchEvent(new MouseEvent("mousemove", { clientX: 11, clientY: 11 }));
-
-      expect(hoveredSpy).toHaveBeenCalledTimes(0);
-
-      renderer.dispose();
-    });
   });
 
   it("updates color scheme to dark", () => {

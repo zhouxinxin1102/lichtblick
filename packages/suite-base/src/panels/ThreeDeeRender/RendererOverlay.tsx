@@ -37,8 +37,6 @@ import { customTypography } from "@lichtblick/theme";
 
 import type { SnapshotTrackingStatus } from "./IRenderer";
 import { InteractionContextMenu, Interactions, SelectionObject, TabType } from "./Interactions";
-import { HoverTooltip } from "./Interactions/HoverTooltip";
-import type { HoverEntityInfo } from "./Interactions/types";
 import type { PickedRenderable } from "./Picker";
 import { Renderable } from "./Renderable";
 import { useRenderer, useRendererEvent } from "./RendererContext";
@@ -118,48 +116,6 @@ type Props = {
 };
 
 /**
- * Extracts metadata key-value pairs from a renderable's details object for hover tooltip display.
- */
-function extractHoverMetadata(
-  details: Record<string, unknown> | undefined,
-): { key: string; value: string }[] {
-  if (details == undefined) {
-    return [];
-  }
-
-  const metadata: { key: string; value: string }[] = [];
-  const entityMeta = details.metadata;
-  if (Array.isArray(entityMeta)) {
-    for (const metadataEntry of entityMeta) {
-      if (
-        metadataEntry != undefined &&
-        typeof metadataEntry === "object" &&
-        "key" in metadataEntry &&
-        "value" in metadataEntry
-      ) {
-        metadata.push({
-          key: String((metadataEntry as { key: unknown }).key),
-          value: String((metadataEntry as { value: unknown }).value),
-        });
-      }
-    }
-  }
-  // Then add any remaining top-level primitive fields (id, frame_id, etc.)
-  for (const [fieldName, fieldValue] of Object.entries(details)) {
-    if (
-      fieldName !== "metadata" &&
-      fieldValue != undefined &&
-      (typeof fieldValue === "string" ||
-        typeof fieldValue === "number" ||
-        typeof fieldValue === "boolean")
-    ) {
-      metadata.push({ key: fieldName, value: String(fieldValue) });
-    }
-  }
-  return metadata;
-}
-
-/**
  * Provides DOM overlay elements on top of the 3D scene (e.g. stats, debug GUI).
  * Memoized because the parent panel re-renders on every frame.
  */
@@ -179,11 +135,6 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
   );
   const [trackingStatus, setTrackingStatus] = useState<SnapshotTrackingStatus>();
   const [interactionsTabType, setInteractionsTabType] = useState<TabType | undefined>(undefined);
-  const [hoveredEntities, setHoveredEntities] = useState<HoverEntityInfo[]>([]);
-  const [hoverPosition, setHoverPosition] = useState<{ clientX: number; clientY: number }>({
-    clientX: 0,
-    clientY: 0,
-  });
   const renderer = useRenderer();
 
   const setSelectedRenderables = useCallback((candidates: PickedRenderable[]) => {
@@ -220,18 +171,6 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
     ),
   );
 
-  const getHoverEntityId = useCallback((pickedRenderable: PickedRenderable): string => {
-    const entityId = (pickedRenderable.renderable.userData as { entityId?: string }).entityId;
-    if (entityId != undefined) {
-      return entityId;
-    }
-    const name = pickedRenderable.renderable.name;
-    if (name.length === 0) {
-      return `object-${pickedRenderable.instanceIndex ?? 0}`;
-    }
-    return name;
-  }, []);
-
   // Toggle object selection mode on/off in the renderer
   useEffect(() => {
     if (renderer) {
@@ -254,55 +193,6 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
         currentRenderer.setSelectedRenderable(selections.length === 1 ? selections[0] : undefined);
       },
       [props.canvas, setSelectedRenderables],
-    ),
-  );
-
-  // Track mouse position at full framerate for smooth tooltip following.
-  useRendererEvent(
-    "hoverMoved",
-    useCallback(
-      (cursorCoords) => {
-        const rect = props.canvas?.getBoundingClientRect();
-        if (rect) {
-          setHoverPosition({
-            clientX: rect.left + cursorCoords.x,
-            clientY: rect.top + cursorCoords.y,
-          });
-        }
-      },
-      [props.canvas],
-    ),
-  );
-
-  useRendererEvent(
-    "renderableHovered",
-    useCallback(
-      (selections) => {
-        const infos: HoverEntityInfo[] = [];
-        for (const pickedRenderable of selections) {
-          const topic = pickedRenderable.renderable.topic;
-          const details: Record<string, unknown> | undefined =
-            pickedRenderable.instanceIndex == undefined
-              ? pickedRenderable.renderable.details()
-              : pickedRenderable.renderable.instanceDetails(pickedRenderable.instanceIndex);
-
-          const metadata = extractHoverMetadata(details);
-
-          // Avoid showing tooltips for non-user-facing objects when hovering empty space.
-          // If a renderable has no associated topic and no metadata, it doesn't provide useful info.
-          if (topic == undefined && metadata.length === 0) {
-            continue;
-          }
-
-          infos.push({
-            topic,
-            entityId: getHoverEntityId(pickedRenderable),
-            metadata,
-          });
-        }
-        setHoveredEntities(infos);
-      },
-      [getHoverEntityId],
     ),
   );
 
@@ -582,7 +472,6 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
         />
       )}
       <HUD renderer={renderer} />
-      <HoverTooltip entities={hoveredEntities} position={hoverPosition} canvas={props.canvas} />
       {stats}
       {resetViewButton}
     </>

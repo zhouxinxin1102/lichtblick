@@ -67,7 +67,6 @@ import { SettingsManager, SettingsTreeEntry } from "./SettingsManager";
 import { SharedGeometry } from "./SharedGeometry";
 import { CameraState } from "./camera";
 import { DARK_OUTLINE, LIGHT_OUTLINE, stringToRgb } from "./color";
-import { HOVER_PICK_THROTTLE_MS } from "./constants";
 import { FRAME_TRANSFORMS_DATATYPES, FRAME_TRANSFORM_DATATYPES } from "./foxglove";
 import { PickPass, pickImageCandidates } from "./imagePicking";
 import { DetailLevel, msaaSamples } from "./lod";
@@ -374,30 +373,6 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     });
     this.input.on("click", (cursorCoords) => {
       this.#clickHandler(cursorCoords);
-    });
-
-    // Throttled hover picking: perform GPU pick on mousemove at 10 Hz
-    // Mouse position is emitted on every move for smooth tooltip following.
-    let hoverThrottleTimer: ReturnType<typeof setTimeout> | undefined;
-    let isMouseDown = false;
-    this.input.on("mousedown", () => {
-      isMouseDown = true;
-    });
-    this.input.on("mouseup", () => {
-      isMouseDown = false;
-    });
-    this.input.on("mousemove", (cursorCoords) => {
-      if (isMouseDown || !this.#pickingEnabled) {
-        return;
-      }
-      this.emit("hoverMoved", cursorCoords, this);
-      if (hoverThrottleTimer != undefined) {
-        return;
-      }
-      hoverThrottleTimer = setTimeout(() => {
-        hoverThrottleTimer = undefined;
-      }, HOVER_PICK_THROTTLE_MS);
-      this.#hoverHandler(cursorCoords);
     });
 
     this.#picker = new Picker(this.gl, this.#scene);
@@ -1210,7 +1185,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
 
     if (selection) {
       // Select the newly selected renderable
-      selectObject(selection.renderable);
+      selectObject(selection.renderable, this.interfaceMode);
       log.debug(
         `Selected ${selection.renderable.id} (${selection.renderable.name}) (instance=${selection.instanceIndex})`,
         selection.renderable,
@@ -1551,13 +1526,14 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.#restoreSnapshotSelection();
     this.gl.render(this.#scene, camera);
 
-    if (this.#selectedRenderable) {
+    if (this.#selectedRenderable && this.interfaceMode === "3d") {
       this.gl.render(this.#selectionBackdropScene, camera);
       this.gl.clearDepth();
       camera.layers.set(LAYER_SELECTED);
       this.gl.render(this.#scene, camera);
     }
 
+    camera.layers.set(LAYER_DEFAULT);
     this.emit("endFrame", currentTime, this);
 
     this.gl.info.reset();
@@ -1636,20 +1612,6 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.#clickedLines = this.#trackLines(selections);
     log.debug(`Clicked ${selections.length} renderable(s)`);
     this.emit("renderablesClicked", selections, cursorCoords, this);
-  };
-
-  readonly #hoverHandler = (cursorCoords: THREE.Vector2): void => {
-    if (!this.#pickingEnabled) {
-      return;
-    }
-    // Disable hover picking while a tool is active
-    if (this.measurementTool.state !== "idle" || this.publishClickTool.state !== "idle") {
-      return;
-    }
-
-    const selections = this.#pickCandidates(cursorCoords, "hover");
-    this.#hoveredLines = this.#trackLines(selections);
-    this.emit("renderableHovered", selections, cursorCoords, this);
   };
 
   readonly #handleFrameTransform = ({
@@ -1756,7 +1718,6 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   };
 
   #clickedLines = new Map<RenderableLineAnnotation, unknown>();
-  #hoveredLines = new Map<RenderableLineAnnotation, unknown>();
 
   #trackLines(selections: PickedRenderable[]): Map<RenderableLineAnnotation, unknown> {
     const lines = new Map<RenderableLineAnnotation, unknown>();
@@ -1769,7 +1730,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   }
 
   #invalidateImagePicks(): void {
-    for (const lines of [this.#clickedLines, this.#hoveredLines]) {
+    for (const lines of [this.#clickedLines]) {
       for (const [line, identity] of lines) {
         let current: THREE.Object3D | null = line;
         while (current?.visible === true && current !== this.#scene) {
@@ -1779,11 +1740,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
           continue;
         }
         lines.delete(line);
-        if (lines === this.#clickedLines) {
-          this.invalidateRenderable(line);
-        } else {
-          this.emit("renderableHovered", [], new THREE.Vector2(), this);
-        }
+        this.invalidateRenderable(line);
       }
     }
   }
@@ -1985,10 +1942,18 @@ function queueMessage(
   }
 }
 
-function selectObject(object: THREE.Object3D) {
-  object.layers.set(LAYER_SELECTED);
+function selectObject(object: THREE.Object3D, mode: InterfaceMode) {
+  if (mode === "image") {
+    object.layers.enable(LAYER_SELECTED);
+  } else {
+    object.layers.set(LAYER_SELECTED);
+  }
   object.traverse((child) => {
-    child.layers.set(LAYER_SELECTED);
+    if (mode === "image") {
+      child.layers.enable(LAYER_SELECTED);
+    } else {
+      child.layers.set(LAYER_SELECTED);
+    }
   });
 }
 

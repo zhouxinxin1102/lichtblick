@@ -55,8 +55,8 @@ JS
 ## Web and Desktop checks
 
 1. Open the recording in each client. Pause on the first frame, add an Image panel, select `/camera`, enable `/annotations` and open the object inspection tool.
-2. Hover and click near the triangle, circle and open lines. Check the tooltip and annotation details. Try 5 and 9 CSS pixels from a thin edge at 100% zoom. Only the closer point should hit. The filled rectangle should select at its center.
-3. At the top left, click each nested outline and check that the direct hit comes first. At the top center, select both coincident boxes in turn and check thickness 1 and 2. Repeat at the crossing. Ties follow render order, with up to ten candidates.
+2. Move the pointer near the triangle, circle and open lines. No hover popup should appear. Click to check annotation details. Try 5 and 9 CSS pixels from a thin edge at 100% zoom. Only the closer point should hit. The filled rectangle should select at its center.
+3. At the top left, click each nested outline and check that the direct hit comes first. At the top center, select both coincident boxes in turn and check thickness 1 and 2. Repeat at the crossing. Ties follow render order, with up to ten candidates. Selecting an image annotation keeps the camera image and all other annotations visible without a full-screen dimming overlay.
 4. Repeat at 50% and 200% zoom, after panning and resizing, and at DPR 1 and 2. Compare the visible lines with inspection disabled. Check that the tolerance stays near six CSS pixels beyond each edge.
 5. Hide the topic, seek to the second frame, then switch recordings. Check that old candidates and details disappear and the former positions no longer select objects.
 
