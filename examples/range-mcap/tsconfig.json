@@ -1,0 +1,8 @@
+{
+  "extends": "@lichtblick/tsconfig/base",
+  "include": ["*.ts"],
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["dom", "es2022"]
+  }
+}

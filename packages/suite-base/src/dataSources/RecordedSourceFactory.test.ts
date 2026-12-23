@@ -131,6 +131,102 @@ it("installs the external demo, opens its form parameters and seeks through Coml
   }
 });
 
+it("installs the Range MCAP FOXE and uses the player timeline for seek and subscriptions", async () => {
+  const { build: buildRangeMcap } = jest.requireActual<{ build: () => Promise<Uint8Array> }>(
+    "../../../../examples/range-mcap/build.cjs",
+  );
+  const { createFixtures, createMockRangeServer } = jest.requireActual<{
+    createFixtures: () => Promise<Map<string, Buffer>>;
+    createMockRangeServer: (objects: Map<string, Buffer>) => Server;
+  }>("../../../../examples/range-mcap/server.cjs");
+  const loader = new IdbExtensionLoader("local");
+  const info = await loader.installExtension({ foxeFileData: await buildRangeMcap() });
+  const { raw } = await loader.loadExtension(info.id);
+  const [factory] = withRecordedSources([], buildContributionPoints(info, raw).recordedSources!);
+  expect(factory).toMatchObject({
+    type: "connection",
+    ephemeral: true,
+    formConfig: { fields: [{ id: "endpoint" }, { id: "objects", multiline: true }] },
+  });
+
+  const mock = createMockRangeServer(await createFixtures());
+  await new Promise<void>((resolve, reject) => {
+    mock.once("error", reject);
+    mock.listen(0, "127.0.0.1", resolve);
+  });
+  const original = globalThis.Worker;
+  globalThis.Worker = jest.fn(channel) as unknown as typeof Worker;
+  const player = factory!.initialize({
+    params: {
+      endpoint: "http://127.0.0.1:" + String((mock.address() as AddressInfo).port),
+      objects: "cos://demo/left\ncos://demo/right",
+    },
+    metricsCollector: new NoopMetricsCollector(),
+  }) as IterablePlayer;
+  try {
+    let predicate = (values: number[]) => values.includes(10);
+    let received = signal();
+    player.setListener(async (state) => {
+      const values =
+        state.activeData?.messages.map((event) => (event.message as { value: number }).value) ?? [];
+      if (predicate(values)) {
+        received.resolve();
+      }
+    });
+    player.setSubscriptions([{ topic: "/left" }]);
+    await received;
+    received = signal();
+    predicate = (values) => values.includes(50);
+    player.seekPlayback({ sec: 6, nsec: 0 });
+    await received;
+
+    received = signal();
+    predicate = (values) => values.includes(32);
+    player.setSubscriptions([{ topic: "/right" }]);
+    await received;
+
+    for (const [sec, nsec, value] of [
+      [2, 1, 20],
+      [3, 2, 32],
+      [2, 1, 20],
+    ] as const) {
+      received = signal();
+      predicate = (values) => values.includes(value);
+      player.seekPlayback({ sec, nsec });
+      await received;
+    }
+    received = signal();
+    predicate = (values) => values.includes(31);
+    player.setPlaybackSpeed(10);
+    player.startPlayback();
+    await received;
+  } finally {
+    player.close();
+    await player.isClosed;
+    globalThis.Worker = original;
+    mock.closeAllConnections();
+    mock.close();
+    await loader.uninstallExtension(info.id);
+  }
+}, 15_000);
+
+it("forwards explicitly safe recorded-source errors and masks other details", async () => {
+  for (const [name, expected] of [
+    ["RecordedSourceError", "Range service returned HTTP 403"],
+    ["Error", "Recorded source initialization failed"],
+  ]) {
+    const source = loadRecordedSource(
+      `exports.createSource = () => ({
+        async initialize() {
+          throw Object.assign(new Error("Range service returned HTTP 403"), { name: "${name}" });
+        },
+      })`,
+      {},
+    );
+    await expect(new RecordedSourceAdapter(source).initialize()).rejects.toThrow(expected);
+  }
+});
+
 it("rejects incompatible versions and duplicate IDs without publishing partial registrations", () => {
   const info = ExtensionBuilder.extensionInfo();
   const error = jest.spyOn(console, "error").mockImplementation(() => {});

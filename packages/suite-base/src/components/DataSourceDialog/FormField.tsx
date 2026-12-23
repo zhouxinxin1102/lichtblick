@@ -20,6 +20,7 @@ type Props = {
 export function FormField(props: Props): React.JSX.Element {
   const [error, setError] = useState<string | undefined>();
   const field = props.field;
+  const multiline = field.secret !== true && field.multiline === true;
 
   const onChange = (event: ChangeEvent<HTMLInputElement>) => {
     setError(undefined);
@@ -40,6 +41,8 @@ export function FormField(props: Props): React.JSX.Element {
       <TextField
         type={field.secret === true ? "password" : "text"}
         autoComplete={field.secret === true ? "new-password" : undefined}
+        multiline={multiline}
+        minRows={multiline ? 3 : undefined}
         fullWidth
         disabled={props.disabled}
         key={field.label}

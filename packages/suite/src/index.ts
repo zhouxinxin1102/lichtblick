@@ -709,6 +709,8 @@ export type RecordedSourceRegistration = {
     placeholder?: string;
     description?: string;
     secret?: boolean;
+    /** Render as a text area. Secret fields are always single-line. */
+    multiline?: boolean;
   }[];
   workerSource: string;
 };
@@ -733,10 +735,12 @@ export interface RecordedSource {
     }[];
     alerts?: { severity: "info" | "warn" | "error"; message: string; tip?: string }[];
   }>;
-  messageIterator(query: RecordedSourceQuery & { start?: Time; end?: Time }):
-    AsyncIterable<MessageEvent<Uint8Array>>;
-  getBackfillMessages(query: RecordedSourceQuery & { time: Time }):
-    Promise<MessageEvent<Uint8Array>[]>;
+  messageIterator(
+    query: RecordedSourceQuery & { start?: Time; end?: Time },
+  ): AsyncIterable<MessageEvent<Uint8Array>>;
+  getBackfillMessages(
+    query: RecordedSourceQuery & { time: Time },
+  ): Promise<MessageEvent<Uint8Array>[]>;
   terminate(): Promise<void>;
 }
 

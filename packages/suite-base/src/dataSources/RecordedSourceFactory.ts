@@ -30,13 +30,16 @@ function factory(registration: RegisteredRecordedSource): IDataSourceFactory {
     description,
     iconName: "FileASPX",
     formConfig: {
-      fields: fields.map(({ id: fieldId, label, description: help, placeholder, secret }) => ({
-        id: fieldId,
-        label,
-        description: help,
-        placeholder,
-        secret,
-      })),
+      fields: fields.map(
+        ({ id: fieldId, label, description: help, placeholder, secret, multiline }) => ({
+          id: fieldId,
+          label,
+          description: help,
+          placeholder,
+          secret,
+          multiline,
+        }),
+      ),
     },
     initialize({ params, metricsCollector }) {
       const options = Object.fromEntries(fields.map((field) => [field.id, params?.[field.id]]));

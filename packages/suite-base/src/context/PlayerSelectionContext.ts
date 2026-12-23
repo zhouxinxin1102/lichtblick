@@ -27,6 +27,7 @@ export type Field = {
   defaultValue?: string;
   placeholder?: string;
   secret?: boolean;
+  multiline?: boolean;
   description?: string;
 
   /**
