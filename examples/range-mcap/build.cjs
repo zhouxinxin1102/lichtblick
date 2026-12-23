@@ -82,7 +82,7 @@ async function build() {
         displayName,
         description: "Play indexed MCAP objects together on one timeline",
         fields: [
-          { id: "endpoint", label: "Range service endpoint", placeholder: "http://127.0.0.1:8792" },
+          { id: "endpoint", label: "OSS Range service origin", placeholder: "http://127.0.0.1:8792" },
           {
             id: "objects",
             label: "Object references (one per line)",

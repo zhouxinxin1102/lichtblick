@@ -97,7 +97,16 @@ function createMockRangeServer(objects, { beforeRead, log = () => {} } = {}) {
       res.writeHead(204).end();
       return;
     }
-    const reference = new URL(req.url, "http://localhost").searchParams.get("object");
+    const pathname = new URL(req.url, "http://localhost").pathname;
+    let reference;
+    try {
+      if (pathname.startsWith("/api/oss/")) {
+        reference = "cos://" + pathname.slice("/api/oss/".length).split("/").map(decodeURIComponent).join("/");
+      }
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
     const bytes = objects.get(reference);
     if (!bytes) {
       res.writeHead(404).end();

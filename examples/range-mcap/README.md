@@ -31,7 +31,7 @@ node --test examples/range-mcap/worker.test.cjs
 ## Service integration
 
 The shipped package speaks the development protocol in [objectReader.ts](objectReader.ts).
-The real service protocol is pending. Replace `mockObjectOpener` in the
+Production authentication and other service-specific requirements are pending. Replace `mockObjectOpener` in the
 worker's factory with an `OpenObject` implementation when the service contract
 is available. The opener resolves a logical reference to an immutable object
 snapshot and returns the object size from service metadata. Its reader accepts
@@ -40,8 +40,10 @@ range. The opener and every read must honor cancellation. The mock adapter
 uses stateless requests and holds no connection handle. Ensure production
 requests address the same object version throughout the session.
 
-For the mock only, the full endpoint URL is used with an `object` query
-parameter. `HEAD` reports `Content-Length`. `GET` accepts a single HTTP
+The default adapter maps `cos://bucket/path/to/file.mcap` to
+`/api/oss/bucket/path/to/file.mcap` on the endpoint origin. Each path segment
+is URL-encoded separately; dot segments are rejected. The endpoint path is
+replaced, and any endpoint query parameters are preserved. `HEAD` reports `Content-Length`. `GET` accepts a single HTTP
 `Range` and returns status 206, exact `Content-Range` and raw identity bytes.
 The mock is unauthenticated and binds to loopback. A browser service must
 permit the app origin and expose headers used by its adapter.

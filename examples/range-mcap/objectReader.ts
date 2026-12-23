@@ -23,7 +23,11 @@ export type OpenObject = (reference: string, signal: AbortSignal) => Promise<Obj
 export function mockObjectOpener(endpoint: URL): OpenObject {
   return async (reference, signal) => {
     const url = new URL(endpoint);
-    url.searchParams.set("object", reference);
+    const parts = reference.slice("cos://".length).split("/");
+    if (parts.some((part) => part === "." || part === "..")) {
+      throw new RangeSourceError("Object reference contains a dot path segment");
+    }
+    url.pathname = "/api/oss/" + parts.map(encodeURIComponent).join("/");
     const metadata = await fetchRangeService(url, { method: "HEAD" }, signal);
     if (!metadata.ok) {
       throw new RangeSourceError(`Object metadata request failed (HTTP ${metadata.status})`);

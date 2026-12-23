@@ -37,6 +37,8 @@ before(async () => {
 async function setup(t, beforeRead, objects = fixtures) {
   const requests = [];
   const server = createMockRangeServer(objects, { beforeRead, log: (read) => requests.push(read) });
+  const httpRequests = [];
+  server.on("request", (req) => httpRequests.push([req.method, req.url]));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const endpoint = `http://127.0.0.1:${server.address().port}`;
@@ -49,8 +51,16 @@ async function setup(t, beforeRead, objects = fixtures) {
     server.closeAllConnections();
     server.close();
   });
-  return { requests, open, endpoint };
+  return { requests, open, endpoint, httpRequests };
 }
+
+test("uses OSS paths for HEAD and GET, including encoded nested keys", async (t) => {
+  const reference = "cos://demo/folder/a%?#.mcap";
+  const { open, httpRequests } = await setup(t, undefined, new Map([[reference, fixtures.get("cos://demo/left")]]));
+  await open(reference).initialize(new AbortController().signal);
+  assert.deepEqual(httpRequests[0], ["HEAD", "/api/oss/demo/folder/a%25%3F%23.mcap"]);
+  assert.ok(httpRequests.some(([method, url]) => method === "GET" && url === httpRequests[0][1]));
+});
 
 test("unifies schemas, preserves nanosecond order and ties, and reads indexed ranges", async (t) => {
   const { requests, open } = await setup(t);
