@@ -108,3 +108,20 @@ RecordedSource, RecordedSourceFactory and RecordedSourceQuery types.
 The test builds and installs the FOXE with fake IndexedDB, starts a loopback
 HTTP server on an ephemeral port and uses Comlink over MessageChannel with
 the real player. It requires permission to bind a local port.
+
+## Remote MCAP shards
+
+See the [Range MCAP example](../examples/range-mcap/README.md) for a packaged
+external extension, indexed MCAP fixtures and a loopback Range service.
+
+A field with `multiline: true` still receives a string, including line breaks.
+Secret fields are always single-line.
+
+The host normally replaces thrown errors with a generic message, since errors
+from libraries or network calls can contain credentials. To report an actionable
+failure, a trusted extension can explicitly set the name of an Error to
+`RecordedSourceError`. The host displays up to 512 characters of its message.
+Use only fixed wording and safe diagnostic values such as HTTP status codes or
+object positions. Keep the original error in the cause if needed. Do not copy
+credentials, URL parameters, response bodies, or backend error text into the
+displayed message.

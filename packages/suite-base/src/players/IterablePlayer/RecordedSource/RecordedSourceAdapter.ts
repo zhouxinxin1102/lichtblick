@@ -17,6 +17,15 @@ import {
   MessageIteratorArgs,
 } from "../IIterableSource";
 
+export function recordedSourceError(error: unknown, fallback: string): Error {
+  // Opt in to diagnostics only for messages the trusted extension has marked safe.
+  return new Error(
+    error instanceof Error && error.name === "RecordedSourceError"
+      ? error.message.slice(0, 512)
+      : fallback,
+  );
+}
+
 export function loadRecordedSource(
   bundle: string,
   params: Record<string, string | undefined>,
@@ -60,9 +69,7 @@ export class RecordedSourceAdapter implements ISerializedIterableSource {
         const { datatypes: parsed } = parseChannel({
           messageEncoding: topic.messageEncoding,
           schema:
-            topic.schemaName != undefined &&
-            topic.schemaEncoding != undefined &&
-            topic.schemaData != undefined
+            topic.schemaEncoding != undefined && topic.schemaData != undefined
               ? { name: topic.schemaName, encoding: topic.schemaEncoding, data: topic.schemaData }
               : undefined,
         });
@@ -83,8 +90,8 @@ export class RecordedSourceAdapter implements ISerializedIterableSource {
         datatypes,
         publishersByTopic: new Map(),
       };
-    } catch {
-      throw new Error("Recorded source initialization failed");
+    } catch (error: unknown) {
+      throw recordedSourceError(error, "Recorded source initialization failed");
     }
   }
   private signal(request?: AbortSignal): AbortSignal {
@@ -119,9 +126,9 @@ export class RecordedSourceAdapter implements ISerializedIterableSource {
         previous = event.receiveTime;
         yield { type: "message-event", msgEvent: own(event) };
       }
-    } catch {
+    } catch (error: unknown) {
       if (!isCanceled(signal)) {
-        throw new Error("Recorded source iteration failed");
+        throw recordedSourceError(error, "Recorded source iteration failed");
       }
     }
   }
@@ -153,11 +160,11 @@ export class RecordedSourceAdapter implements ISerializedIterableSource {
         seen.add(event.topic);
       }
       return messages.map(own);
-    } catch {
+    } catch (error: unknown) {
       if (isCanceled(signal)) {
         return [];
       }
-      throw new Error("Recorded source backfill failed");
+      throw recordedSourceError(error, "Recorded source backfill failed");
     }
   }
   public async terminate(): Promise<void> {

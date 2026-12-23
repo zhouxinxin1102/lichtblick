@@ -972,6 +972,10 @@ export class IterablePlayer implements Player {
       this.#presence = PlayerPresence.PRESENT;
       this.#queueEmitState();
       await this.#resetPlaybackIterator();
+      // A paused frame can trigger another seek or subscription change during the reset.
+      if (!this.#isPlaying && this.#hasPendingState()) {
+        return;
+      }
 
       // When seeking while playing, park the cursor on the seek target until the emitted frame is
       // actually rendered. The render barrier (the panel `done` callback) now waits for in-flight

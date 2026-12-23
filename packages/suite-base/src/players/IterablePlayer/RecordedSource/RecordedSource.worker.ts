@@ -9,7 +9,11 @@ import * as Comlink from "@lichtblick/comlink";
 
 import { IterableSourceInitializeArgs } from "../IIterableSource";
 import { WorkerSerializedIterableSourceWorker } from "../WorkerSerializedIterableSourceWorker";
-import { loadRecordedSource, RecordedSourceAdapter } from "./RecordedSourceAdapter";
+import {
+  loadRecordedSource,
+  RecordedSourceAdapter,
+  recordedSourceError,
+} from "./RecordedSourceAdapter";
 
 Comlink.expose(({ workerSource, params }: IterableSourceInitializeArgs) => {
   try {
@@ -17,7 +21,10 @@ Comlink.expose(({ workerSource, params }: IterableSourceInitializeArgs) => {
     return Comlink.proxy(
       new WorkerSerializedIterableSourceWorker(new RecordedSourceAdapter(plugin)),
     );
-  } catch {
-    throw new Error("Cannot load recorded source worker. Check its createSource export.");
+  } catch (error: unknown) {
+    throw recordedSourceError(
+      error,
+      "Cannot load recorded source worker. Check its createSource export.",
+    );
   }
 });

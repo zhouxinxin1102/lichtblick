@@ -20,6 +20,7 @@ import {
 } from "../players/IterablePlayer/RecordedSource/RecordedSourceAdapter";
 import { WorkerSerializedIterableSourceWorker } from "../players/IterablePlayer/WorkerSerializedIterableSourceWorker";
 import NoopMetricsCollector from "../players/NoopMetricsCollector";
+import { PlayerPresence, PlayerState } from "../players/types";
 import { buildContributionPoints } from "../providers/helpers/buildContributionPoints";
 import { IdbExtensionLoader } from "../services/extension/IdbExtensionLoader";
 import ExtensionBuilder from "../testing/builders/ExtensionBuilder";
@@ -98,12 +99,9 @@ it("installs the external demo, opens its form parameters and seeks through Coml
   }) as IterablePlayer;
   try {
     let received = signal<unknown>();
+    let latest: PlayerState | undefined;
     player.setListener(async (state) => {
-      if (state.activeData) {
-        expect(state.activeData.datatypes.get("demo.Value")).toMatchObject({
-          definitions: [expect.objectContaining({ name: "value", type: "float64" })],
-        });
-      }
+      latest = state;
       const event = state.activeData?.messages[0];
       if (event) {
         const done = received;
@@ -114,6 +112,9 @@ it("installs the external demo, opens its form parameters and seeks through Coml
     });
     player.setSubscriptions([{ topic: "/right" }]);
     expect(await received).toEqual({ value: 100 });
+    expect(latest?.activeData?.datatypes.get("demo.Value")).toMatchObject({
+      definitions: [expect.objectContaining({ name: "value", type: "float64" })],
+    });
     received = signal<unknown>();
     player.seekPlayback({ sec: 5, nsec: 1 });
     expect(await received).toEqual({ value: 105 });
@@ -128,6 +129,126 @@ it("installs the external demo, opens its form parameters and seeks through Coml
     server.closeAllConnections();
     server.close();
     await loader.uninstallExtension(info.id);
+  }
+});
+
+it("installs the Range MCAP FOXE and uses the player timeline for seek and subscriptions", async () => {
+  const { build: buildRangeMcap } = jest.requireActual<{ build: () => Promise<Uint8Array> }>(
+    "../../../../examples/range-mcap/build.cjs",
+  );
+  const { createFixtures, createMockRangeServer } = jest.requireActual<{
+    createFixtures: () => Promise<Map<string, Buffer>>;
+    createMockRangeServer: (objects: Map<string, Buffer>) => Server;
+  }>("../../../../examples/range-mcap/server.cjs");
+  const loader = new IdbExtensionLoader("local");
+  const info = await loader.installExtension({ foxeFileData: await buildRangeMcap() });
+  const { raw } = await loader.loadExtension(info.id);
+  const [factory] = withRecordedSources([], buildContributionPoints(info, raw).recordedSources!);
+  expect(factory).toMatchObject({
+    type: "connection",
+    ephemeral: true,
+    formConfig: { fields: [{ id: "endpoint" }, { id: "objects", multiline: true }] },
+  });
+
+  const mock = createMockRangeServer(await createFixtures());
+  await new Promise<void>((resolve, reject) => {
+    mock.once("error", reject);
+    mock.listen(0, "127.0.0.1", resolve);
+  });
+  const original = globalThis.Worker;
+  globalThis.Worker = jest.fn(channel) as unknown as typeof Worker;
+  const player = factory!.initialize({
+    params: {
+      endpoint: "http://127.0.0.1:" + String((mock.address() as AddressInfo).port),
+      objects: "cos://demo/left\ncos://demo/right",
+    },
+    metricsCollector: new NoopMetricsCollector(),
+  }) as IterablePlayer;
+  try {
+    let received = signal();
+    let expected = 10;
+    let lastState: PlayerState | undefined;
+    let readCount = 0;
+    mock.on("request", () => {
+      readCount++;
+    });
+    player.setListener(async (state) => {
+      lastState = state;
+      if (state.presence === PlayerPresence.ERROR) {
+        received.reject(new Error(state.alerts?.map((alert) => alert.message).join(", ")));
+      }
+      const values =
+        state.activeData?.messages.map((event) => (event.message as { value: number }).value) ?? [];
+      if (values.includes(expected)) {
+        received.resolve();
+      }
+    });
+    async function waitForValue() {
+      const timeout = setTimeout(() => {
+        received.reject(
+          new Error(
+            `Waiting for value ${expected} (presence: ${lastState?.presence}, requests: ${readCount})`,
+          ),
+        );
+      }, 10_000);
+      try {
+        await received;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    player.setSubscriptions([{ topic: "/left" }]);
+    await waitForValue();
+    received = signal();
+    expected = 50;
+    player.seekPlayback({ sec: 6, nsec: 0 });
+    await waitForValue();
+
+    received = signal();
+    expected = 32;
+    player.setSubscriptions([{ topic: "/right" }]);
+    await waitForValue();
+
+    for (const [sec, nsec, value] of [
+      [2, 1, 20],
+      [3, 2, 32],
+      [2, 1, 20],
+    ] as const) {
+      received = signal();
+      expected = value;
+      player.seekPlayback({ sec, nsec });
+      await waitForValue();
+    }
+    received = signal();
+    expected = 31;
+    player.setPlaybackSpeed(10);
+    player.startPlayback();
+    await waitForValue();
+  } finally {
+    player.close();
+    await player.isClosed;
+    globalThis.Worker = original;
+    mock.closeAllConnections();
+    mock.close();
+    await loader.uninstallExtension(info.id);
+  }
+}, 30_000);
+
+it("forwards explicitly safe recorded-source errors and masks other details", async () => {
+  for (const [name, expected] of [
+    ["RecordedSourceError", "Range service returned HTTP 403"],
+    ["Error", "Recorded source initialization failed"],
+  ]) {
+    const source = loadRecordedSource(
+      `exports.createSource = () => ({
+        async initialize() {
+          throw Object.assign(new Error("Range service returned HTTP 403"), { name: "${name}" });
+        },
+      })`,
+      {},
+    );
+    await expect(new RecordedSourceAdapter(source).initialize()).rejects.toThrow(expected);
   }
 });
 
