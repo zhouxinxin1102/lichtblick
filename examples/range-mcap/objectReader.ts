@@ -57,11 +57,7 @@ export function mockObjectOpener(endpoint: URL): OpenObject {
         const bytes = new Uint8Array(length);
         let received = 0;
         try {
-          while (true) {
-            const chunk = await stream.read();
-            if (chunk.done) {
-              break;
-            }
+          for (let chunk = await stream.read(); !chunk.done; chunk = await stream.read()) {
             if (received + chunk.value.byteLength > length) {
               throw new RangeSourceError(`Oversized object range response at offset ${offset}`);
             }

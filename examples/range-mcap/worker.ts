@@ -189,7 +189,7 @@ export function createMergedSource(
             decompressHandlers,
             readOptions: signal,
             readable: {
-              size: () => Promise.resolve(object.size),
+              size: async () => object.size,
               read: async (offset, length, readSignal = lifetime.signal) => {
                 if (offset < 0n || length <= 0n || offset + length > object.size) {
                   throw new RangeSourceError(
@@ -281,8 +281,10 @@ export function createMergedSource(
 
       const signal = beginQuery(query.signal);
       const cursors = new Set<Cursor["iterator"]>();
-      const heap = new Heap<Cursor>(
-        (a, b) => compare(a.message.logTime, b.message.logTime) || a.shard.index - b.shard.index,
+      const heap = new Heap<Cursor>((a, b) =>
+        a.message.logTime === b.message.logTime
+          ? a.shard.index - b.shard.index
+          : compare(a.message.logTime, b.message.logTime),
       );
       async function advance(shard: Shard, iterator: Cursor["iterator"]) {
         const result = await iterator.next();
@@ -300,7 +302,7 @@ export function createMergedSource(
               (start == undefined || shard.end >= start) &&
               (end == undefined || shard.start <= end),
           )
-          .sort((a, b) => compare(a.start, b.start) || a.index - b.index);
+          .sort((a, b) => (a.start === b.start ? a.index - b.index : compare(a.start, b.start)));
         for (let index = 0; index < pending.length || !heap.isEmpty(); ) {
           signal.throwIfAborted();
           const next = pending[index];
@@ -378,10 +380,9 @@ export function createMergedSource(
       }
     },
 
-    terminate() {
+    async terminate() {
       lifetime.abort();
       shards = [];
-      return Promise.resolve();
     },
   };
 }

@@ -5,10 +5,10 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const esbuild = require("esbuild");
 const JSZip = require("jszip");
+const fs = require("node:fs/promises");
+const path = require("node:path");
 
 async function buildWorker() {
   const bundle = await esbuild.build({

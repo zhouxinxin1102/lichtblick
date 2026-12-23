@@ -69,9 +69,7 @@ export class RecordedSourceAdapter implements ISerializedIterableSource {
         const { datatypes: parsed } = parseChannel({
           messageEncoding: topic.messageEncoding,
           schema:
-            topic.schemaName != undefined &&
-            topic.schemaEncoding != undefined &&
-            topic.schemaData != undefined
+            topic.schemaEncoding != undefined && topic.schemaData != undefined
               ? { name: topic.schemaName, encoding: topic.schemaEncoding, data: topic.schemaData }
               : undefined,
         });

@@ -8,6 +8,7 @@
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { before, test } = require("node:test");
+
 const { buildWorker } = require("./build.cjs");
 const { createFixtures, createMockRangeServer } = require("./server.cjs");
 
@@ -26,6 +27,8 @@ let fixtures;
 before(async () => {
   const bundle = await buildWorker();
   const workerModule = { exports: {} };
+  // Evaluate the standalone worker bundle the same way as the host.
+  // eslint-disable-next-line no-new-func
   new Function("module", "exports", bundle)(workerModule, workerModule.exports);
   createSource = workerModule.exports.createSource;
   fixtures = await createFixtures();
