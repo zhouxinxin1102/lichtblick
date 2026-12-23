@@ -43,6 +43,10 @@ if (fixture.length > 0) {
     const decoded = new DeserializingIterableSource(source);
     const init = await decoded.initialize();
     expect(init.topics.map((t) => t.name).sort()).toEqual(["/demo/point", "/demo/status"]);
+    for (const topic of init.topics) {
+      expect(topic.schemaName).toBeDefined();
+      expect(init.datatypes.has(topic.schemaName!)).toBe(true);
+    }
     const topics = new Map(init.topics.map((t) => [t.name, { topic: t.name }]));
     const all = decoded.messageIterator({
       topics,
@@ -119,8 +123,12 @@ if (fixture.length > 0) {
       enablePreload: false,
     });
     let received = signal<unknown>();
+    let playerDatatypes: typeof init.datatypes | undefined;
     player.setListener(async (state) => {
       const event = state.activeData?.messages[0];
+      if (state.activeData) {
+        playerDatatypes = state.activeData.datatypes;
+      }
       if (event) {
         const notification = received;
         setTimeout(() => { notification.resolve(event.message); }, 0);
@@ -129,6 +137,9 @@ if (fixture.length > 0) {
     try {
       player.setSubscriptions([{ topic: "/demo/point" }]);
       expect(await received).toMatchObject({ label: "point-0" });
+      for (const topic of init.topics) {
+        expect(playerDatatypes?.has(topic.schemaName!)).toBe(true);
+      }
       for (const index of [12, 3, 12]) {
         received = signal<unknown>();
         player.seekPlayback({
