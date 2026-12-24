@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import { parseChannel } from "@lichtblick/mcap-support";
 import { fromNanoSec, toNanoSec } from "@lichtblick/rostime";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
 
@@ -244,19 +245,45 @@ export class DataLoaderSource implements ISerializedIterableSource {
       }
       return topic;
     });
+    const datatypes: Initialization["datatypes"] = new Map();
+    const alerts: Initialization["alerts"] = this.list(p + 32, 24, (a) => ({
+      severity: (["info", "warn", "error"] as const)[v.getUint8(a)] ?? "error",
+      message: this.text(a + 4),
+      tip: v.getUint8(a + 12) !== 0 ? this.text(a + 16) : undefined,
+    }));
+    // Serialized sources must also expose parsed type definitions to the player.
+    // The player creates its own message deserializers from the same raw schemas.
+    for (const topic of topics) {
+      const { schemaName, schemaEncoding, schemaData, messageEncoding } = topic;
+      try {
+        const { datatypes: channelDatatypes } = parseChannel({
+          messageEncoding,
+          schema:
+            schemaName != undefined && schemaEncoding != undefined && schemaData != undefined
+              ? { name: schemaName, encoding: schemaEncoding, data: schemaData }
+              : undefined,
+        });
+        for (const [name, definition] of channelDatatypes) {
+          if (!datatypes.has(name)) {
+            datatypes.set(name, definition);
+          }
+        }
+      } catch (error) {
+        alerts.push({
+          severity: "error",
+          message: `Error parsing schema for topic ${topic.name}: ${String(error)}`,
+        });
+      }
+    }
     return {
       topics,
       topicStats,
       start: fromNanoSec(v.getBigUint64(p + 16, true)),
       end: fromNanoSec(v.getBigUint64(p + 24, true)),
-      datatypes: new Map(),
+      datatypes,
       publishersByTopic: new Map(),
       profile: undefined,
-      alerts: this.list(p + 32, 24, (a) => ({
-        severity: (["info", "warn", "error"] as const)[v.getUint8(a)] ?? "error",
-        message: this.text(a + 4),
-        tip: v.getUint8(a + 12) !== 0 ? this.text(a + 16) : undefined,
-      })),
+      alerts,
     };
   }
   private message(p: number): MessageEvent<Uint8Array> {
