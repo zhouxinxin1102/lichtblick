@@ -195,8 +195,11 @@ export default function PlayerManager(
       let foundSource = playerSources.find(matchesSource);
       // Deep links can select an extension source before the initial catalog refresh finishes.
       // Join the refresh and resolve against the latest registrations, not the render snapshot.
-      if (!foundSource && extensionCatalogContext?.getState().installedExtensions == undefined &&
-          extensionCatalogContext) {
+      if (
+        !foundSource &&
+        extensionCatalogContext &&
+        extensionCatalogContext.getState().installedExtensions == undefined
+      ) {
         try {
           await extensionCatalogContext.getState().refreshAllExtensions();
         } catch (error) {
@@ -326,7 +329,15 @@ export default function PlayerManager(
         enqueueSnackbar((error as Error).message, { variant: "error" });
       }
     },
-    [playerSources, props.playerSources, extensionCatalogContext, metricsCollector, enqueueSnackbar, isMounted, addRecent],
+    [
+      playerSources,
+      props.playerSources,
+      extensionCatalogContext,
+      metricsCollector,
+      enqueueSnackbar,
+      isMounted,
+      addRecent,
+    ],
   );
 
   // Select a recent entry by id
