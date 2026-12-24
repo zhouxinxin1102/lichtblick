@@ -190,9 +190,27 @@ export default function PlayerManager(
     async (sourceId: string, args?: DataSourceArgs) => {
       log.debug(`Select Source: ${sourceId}`);
 
-      const foundSource = playerSources.find(
-        (source) => (source.id === sourceId || source.legacyIds?.includes(sourceId)) ?? false,
-      );
+      const matchesSource = (source: IDataSourceFactory) =>
+        source.id === sourceId || source.legacyIds?.includes(sourceId) === true;
+      let foundSource = playerSources.find(matchesSource);
+      // Deep links can select an extension source before the initial catalog refresh finishes.
+      // Join the refresh and resolve against the latest registrations, not the render snapshot.
+      if (!foundSource && extensionCatalogContext?.getState().installedExtensions == undefined &&
+          extensionCatalogContext) {
+        try {
+          await extensionCatalogContext.getState().refreshAllExtensions();
+        } catch (error) {
+          log.error(error);
+        }
+        if (!isMounted()) {
+          return;
+        }
+        const catalog = extensionCatalogContext.getState();
+        foundSource = withRecordedSources(
+          withDataLoaders(props.playerSources, catalog.dataLoaders ?? []),
+          catalog.recordedSources ?? [],
+        ).find(matchesSource);
+      }
       if (!foundSource) {
         enqueueSnackbar(`Unknown data source: ${sourceId}`, { variant: "warning" });
         return;
@@ -308,7 +326,7 @@ export default function PlayerManager(
         enqueueSnackbar((error as Error).message, { variant: "error" });
       }
     },
-    [playerSources, metricsCollector, enqueueSnackbar, isMounted, addRecent],
+    [playerSources, props.playerSources, extensionCatalogContext, metricsCollector, enqueueSnackbar, isMounted, addRecent],
   );
 
   // Select a recent entry by id
