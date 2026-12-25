@@ -285,6 +285,20 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
             { value: "none", label: t("hidden") },
           ],
         },
+        floatingLegendPosition:
+          config.legendDisplay === "floating"
+            ? {
+                label: "Floating corner",
+                input: "select",
+                value: config.floatingLegendPosition ?? "top-left",
+                options: [
+                  { label: "Top left", value: "top-left" },
+                  { label: "Top right", value: "top-right" },
+                  { label: "Bottom left", value: "bottom-left" },
+                  { label: "Bottom right", value: "bottom-right" },
+                ],
+              }
+            : undefined,
         showPlotValuesInLegend: {
           label: t("showValues"),
           input: "boolean",
