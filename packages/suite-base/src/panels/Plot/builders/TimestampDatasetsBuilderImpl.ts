@@ -161,8 +161,8 @@ export class TimestampDatasetsBuilderImpl {
             max: viewport.bounds.x?.max ?? xBounds.max,
           },
           y: {
-            min: viewport.bounds.y?.min ?? yBounds.min,
-            max: viewport.bounds.y?.max ?? yBounds.max,
+            min: (series.config.yAxis === "right" ? undefined : viewport.bounds.y?.min) ?? yBounds.min,
+            max: (series.config.yAxis === "right" ? undefined : viewport.bounds.y?.max) ?? yBounds.max,
           },
         },
       };
