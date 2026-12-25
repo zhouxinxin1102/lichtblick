@@ -40,6 +40,8 @@ export class ChartRenderer {
   #fakeNodeEvents = new EventEmitter();
   #fakeDocumentEvents = new EventEmitter();
   readonly #titleColor: string;
+  #lockAspectRatio = false;
+  #aspectOriginalBounds?: { x: { min?: number; max?: number }; y: { min?: number; max?: number } };
 
   public constructor(args: ChartRendererProps) {
     const fakeNode = {
@@ -91,6 +93,10 @@ export class ChartRenderer {
   }
 
   public update(action: Immutable<UpdateAction>): (Bounds & { yRight?: YScale }) | undefined {
+    this.#restoreAspectBounds();
+    if (action.lockAspectRatio != undefined) {
+      this.#lockAspectRatio = action.lockAspectRatio;
+    }
     if (action.size) {
       this.#chartInstance.canvas.width = action.size.width;
       this.#chartInstance.canvas.height = action.size.height;
@@ -212,6 +218,7 @@ export class ChartRenderer {
     // NOTE: "none" disables animations - this is important for chart performance because we update
     // the entire data set which does not preserve history for the chart animations
     this.#chartInstance.update("none");
+    this.#applyAspectRatio();
 
     // fill our rpc scales - we only support x and y scales for now
     const xScale = this.#chartInstance.scales.x;
@@ -282,6 +289,7 @@ export class ChartRenderer {
   }
 
   public updateDatasets(datasets: Dataset[]): { x?: Scale; y?: YScale; yRight?: YScale } {
+    this.#restoreAspectBounds();
     this.#chartInstance.data.datasets = datasets;
 
     // While the chartjs API doesn't indicate update should be called after resize, in practice
@@ -290,7 +298,63 @@ export class ChartRenderer {
     // NOTE: "none" disables animations - this is important for chart performance because we update
     // the entire data set which does not preserve history for the chart animations
     this.#chartInstance.update("none");
+    this.#applyAspectRatio();
     return { x: this.#getXScale(), y: this.#getYScale(), yRight: this.#getYScale("yRight") };
+  }
+
+  #restoreAspectBounds(): void {
+    const x = this.#chartInstance.options.scales?.x;
+    const y = this.#chartInstance.options.scales?.y;
+    if (this.#aspectOriginalBounds && x && y) {
+      x.min = this.#aspectOriginalBounds.x.min;
+      x.max = this.#aspectOriginalBounds.x.max;
+      y.min = this.#aspectOriginalBounds.y.min;
+      y.max = this.#aspectOriginalBounds.y.max;
+    }
+    this.#aspectOriginalBounds = undefined;
+  }
+
+  #applyAspectRatio(): void {
+    if (!this.#lockAspectRatio) {
+      return;
+    }
+    const xOptions = this.#chartInstance.options.scales?.x;
+    const yOptions = this.#chartInstance.options.scales?.y;
+    if (!xOptions || !yOptions) {
+      return;
+    }
+    this.#aspectOriginalBounds = {
+      x: { min: typeof xOptions.min === "number" ? xOptions.min : undefined, max: typeof xOptions.max === "number" ? xOptions.max : undefined },
+      y: { min: typeof yOptions.min === "number" ? yOptions.min : undefined, max: typeof yOptions.max === "number" ? yOptions.max : undefined },
+    };
+    // Tick labels can change the chart area after a bounds update, so refine a few times.
+    for (let iteration = 0; iteration < 4; iteration++) {
+      const { x, y } = this.#chartInstance.scales;
+      const { width, height } = this.#chartInstance.chartArea;
+      if (!x || !y || width <= 0 || height <= 0) {
+        break;
+      }
+      const xUnits = (x.max - x.min) / width;
+      const yUnits = (y.max - y.min) / height;
+      if (!Number.isFinite(xUnits) || !Number.isFinite(yUnits) || xUnits <= 0 || yUnits <= 0) {
+        break;
+      }
+      if (Math.abs(xUnits - yUnits) / Math.max(xUnits, yUnits) < 0.001) {
+        break;
+      }
+      if (xUnits > yUnits) {
+        const center = (y.min + y.max) / 2;
+        const half = xUnits * height / 2;
+        yOptions.min = center - half;
+        yOptions.max = center + half;
+      } else {
+        const center = (x.min + x.max) / 2;
+        const half = yUnits * width / 2;
+        xOptions.min = center - half;
+        xOptions.max = center + half;
+      }
+      this.#chartInstance.update("none");
+    }
   }
 
   #getXScale(): Scale | undefined {
