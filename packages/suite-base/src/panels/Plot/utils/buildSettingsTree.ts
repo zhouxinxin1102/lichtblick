@@ -265,6 +265,9 @@ function makeXAxisNode(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNo
         input: "boolean",
         value: config.showXAxisLabels,
       },
+      lockAspectRatio: !isTimestampXAxis && !config.paths.some((path) => path.enabled && path.yAxis === "right")
+        ? { label: "Lock XY aspect ratio (1:1)", input: "boolean", value: config.lockAspectRatio ?? false }
+        : undefined,
       timeDisplayMode: isTimestampXAxis
         ? {
             label: "Time display",
