@@ -125,6 +125,19 @@ export class ChartRenderer {
       }
     }
 
+    if (action.absoluteTimeOffset !== undefined) {
+      const ticks = this.#chartInstance.options.scales?.x?.ticks;
+      if (ticks) {
+        const offset = action.absoluteTimeOffset;
+        ticks.callback = offset === null
+          ? Chart.Ticks.formatters.numeric
+          : (value) => {
+              const date = new Date((offset + Number(value)) * 1000);
+              return Number.isFinite(date.getTime()) ? date.toISOString() : String(value);
+            };
+      }
+    }
+
     if (action.showXAxisLabels != undefined) {
       const ticksOptions = this.#chartInstance.options.scales?.x?.ticks;
       if (ticksOptions) {
