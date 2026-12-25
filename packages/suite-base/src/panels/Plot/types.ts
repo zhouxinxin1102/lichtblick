@@ -156,6 +156,7 @@ export type UseHoverHandlersHook = {
 };
 
 export type TooltipStateSetter = {
+  xValue?: number;
   x: number;
   y: number;
   data: TimeBasedChartTooltipData[];
@@ -178,6 +179,7 @@ export type VerticalBarsProps = {
 };
 
 export type DeltaMarkerBarsProps = {
+  formatXValue?: (value: number) => string;
   coordinator?: Pick<PlotCoordinator, "on" | "off">;
   /** Whether Measure mode is active - the DeltaOverlay renders as soon as this is true. */
   active: boolean;
