@@ -56,7 +56,7 @@ export class OffscreenCanvasRenderer {
     registry.register(this, dispose);
   }
 
-  public async update(action: Immutable<UpdateAction>): Promise<Bounds | undefined> {
+  public async update(action: Immutable<UpdateAction>): Promise<(Bounds & { yRight?: YScale }) | undefined> {
     return await (await this.#remote).update(action);
   }
 
@@ -64,7 +64,7 @@ export class OffscreenCanvasRenderer {
     return await (await this.#remote).getElementsAtPixel(pixel);
   }
 
-  public async updateDatasets(datasets: Dataset[]): Promise<{ x?: Scale; y?: YScale }> {
+  public async updateDatasets(datasets: Dataset[]): Promise<{ x?: Scale; y?: YScale; yRight?: YScale }> {
     return await (await this.#remote).updateDatasets(datasets);
   }
 }

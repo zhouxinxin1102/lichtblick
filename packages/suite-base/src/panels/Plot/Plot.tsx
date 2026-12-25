@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import { toSec } from "@lichtblick/rostime";
 import { Button, Tooltip, Fade, useTheme } from "@mui/material";
 import * as _ from "lodash-es";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -229,17 +230,32 @@ const Plot = (props: PlotProps): React.JSX.Element => {
     };
   }, [canvasDiv, datasetsBuilder, renderer, subscribeMessageRange]);
 
+  const absoluteTime = xAxisMode === "timestamp" && config.timeDisplayMode === "absolute";
+  const formatAbsoluteTime = useCallback((value: number): string => {
+    const start = getMessagePipelineState().playerState.activeData?.startTime;
+    if (!start) {
+      return value.toFixed(6);
+    }
+    const date = new Date((toSec(start) + value) * 1000);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : value.toFixed(6);
+  }, [getMessagePipelineState]);
+  const rightAxisSeries = useMemo(() => config.paths.flatMap((path, index) => path.yAxis === "right" ? [index] : []), [config.paths]);
   const numSeries = config.paths.length;
   const tooltipContent = useMemo(() => {
     return activeTooltip ? (
+      <Stack>
+        {absoluteTime && activeTooltip.xValue != undefined && (
+          <div>{formatAbsoluteTime(activeTooltip.xValue)}</div>
+        )}
       <TimeBasedChartTooltipContent
         content={activeTooltip.data}
         multiDataset={numSeries > 1}
         colorsByConfigIndex={colorsByDatasetIndex}
         labelsByConfigIndex={labelsByDatasetIndex}
       />
+      </Stack>
     ) : undefined;
-  }, [activeTooltip, colorsByDatasetIndex, labelsByDatasetIndex, numSeries]);
+  }, [activeTooltip, colorsByDatasetIndex, labelsByDatasetIndex, numSeries, absoluteTime, formatAbsoluteTime]);
 
   const hoveredValuesBySeriesIndex = useMemo(() => {
     if (!config.showPlotValuesInLegend || !activeTooltip?.data) {
@@ -280,6 +296,7 @@ const Plot = (props: PlotProps): React.JSX.Element => {
           <PlotLegend
             coordinator={coordinator}
             legendDisplay={legendDisplay}
+            floatingLegendPosition={config.floatingLegendPosition}
             onClickPath={onClickPath}
             paths={series}
             saveConfig={saveConfig}
@@ -325,7 +342,9 @@ const Plot = (props: PlotProps): React.JSX.Element => {
               markerB={deltaMeasureMode.markerB}
               colorsByDatasetIndex={colorsByDatasetIndex}
               deltaRowLabel={t("delta")}
-              xColumnLabel={xAxisMode === "timestamp" ? t("timestamp") : t("xAxis")}
+              xColumnLabel={absoluteTime ? "Time (UTC)" : xAxisMode === "timestamp" ? t("timestamp") : t("xAxis")}
+              formatXValue={absoluteTime ? formatAbsoluteTime : undefined}
+              rightAxisSeries={rightAxisSeries}
               yColumnLabel={t("yAxis")}
               markerALabel={t("markerA")}
               markerBLabel={t("markerB")}

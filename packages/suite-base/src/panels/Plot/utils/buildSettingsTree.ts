@@ -68,6 +68,24 @@ const makeSeriesNode = memoizeWeak(
           label: t("showLine"),
           value: path.showLine ?? true,
         },
+        yAxis: {
+          input: "select",
+          label: "Y axis",
+          value: path.yAxis ?? "left",
+          options: [
+            { label: "Left", value: "left" },
+            { label: "Right", value: "right" },
+          ],
+        },
+        interpolation: {
+          input: "select",
+          label: "Interpolation",
+          value: path.interpolation ?? "linear",
+          options: [
+            { label: "Linear", value: "linear" },
+            { label: "Stepped", value: "stepped" },
+          ],
+        },
         timestampMethod: {
           input: "select",
           label: t("timestamp"),
@@ -247,6 +265,20 @@ function makeXAxisNode(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNo
         input: "boolean",
         value: config.showXAxisLabels,
       },
+      lockAspectRatio: !isTimestampXAxis && !config.paths.some((path) => path.enabled && path.yAxis === "right")
+        ? { label: "Lock XY aspect ratio (1:1)", input: "boolean", value: config.lockAspectRatio ?? false }
+        : undefined,
+      timeDisplayMode: isTimestampXAxis
+        ? {
+            label: "Time display",
+            input: "select",
+            value: config.timeDisplayMode ?? "relative",
+            options: [
+              { label: "Relative", value: "relative" },
+              { label: "Absolute (UTC)", value: "absolute" },
+            ],
+          }
+        : undefined,
       timeWindowMode: isTimestampXAxis
         ? {
             label: t("timeWindow"),
@@ -285,6 +317,20 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
             { value: "none", label: t("hidden") },
           ],
         },
+        floatingLegendPosition:
+          config.legendDisplay === "floating"
+            ? {
+                label: "Floating corner",
+                input: "select",
+                value: config.floatingLegendPosition ?? "top-left",
+                options: [
+                  { label: "Top left", value: "top-left" },
+                  { label: "Top right", value: "top-right" },
+                  { label: "Bottom left", value: "bottom-left" },
+                  { label: "Bottom right", value: "bottom-right" },
+                ],
+              }
+            : undefined,
         showPlotValuesInLegend: {
           label: t("showValues"),
           input: "boolean",
@@ -293,6 +339,15 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
       },
     },
     yAxis: makeYAxisNode(config, t),
+    rightYAxis: {
+      label: "Right Y axis",
+      defaultExpansionState: "collapsed",
+      fields: {
+        rightYAxisLabel: { label: t("axisLabel"), input: "string", value: config.rightYAxisLabel },
+        minRightYValue: { label: t("min"), input: "number", value: config.minRightYValue, placeholder: "auto" },
+        maxRightYValue: { label: t("max"), input: "number", value: config.maxRightYValue, placeholder: "auto", error: config.minRightYValue != undefined && config.maxRightYValue != undefined && config.minRightYValue >= config.maxRightYValue ? t("maxYError") : undefined },
+      },
+    },
     xAxis: makeXAxisNode(config, t),
     paths: makeRootSeriesNode({ paths: config.paths, t }),
   };

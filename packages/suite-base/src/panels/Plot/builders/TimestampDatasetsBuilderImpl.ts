@@ -161,8 +161,8 @@ export class TimestampDatasetsBuilderImpl {
             max: viewport.bounds.x?.max ?? xBounds.max,
           },
           y: {
-            min: viewport.bounds.y?.min ?? yBounds.min,
-            max: viewport.bounds.y?.max ?? yBounds.max,
+            min: (series.config.yAxis === "right" ? viewport.bounds.yRight?.min : viewport.bounds.y?.min) ?? yBounds.min,
+            max: (series.config.yAxis === "right" ? viewport.bounds.yRight?.max : viewport.bounds.y?.max) ?? yBounds.max,
           },
         },
       };
@@ -181,7 +181,7 @@ export class TimestampDatasetsBuilderImpl {
       const min = Math.min(downsampleViewport.width, maxPoints);
 
       const downsampledIndices =
-        items.length < min
+        items.length < min || (dataset.showLine === true && dataset.stepped === "before")
           ? items.map((item) => item.index)
           : dataset.showLine === true
             ? downsampleTimeseries(items, downsampleViewport, maxPoints)

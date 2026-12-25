@@ -40,7 +40,15 @@ export const getChartOptions = ({
         maxRotation: 0,
       },
     },
+    yRight: {
+      type: "linear",
+      position: "right",
+      display: false,
+      grid: { drawOnChartArea: false },
+      ticks: { color: tickColor, precision: 3 },
+    },
     y: {
+      position: "left",
       type: "linear",
       display: true,
       grid: {

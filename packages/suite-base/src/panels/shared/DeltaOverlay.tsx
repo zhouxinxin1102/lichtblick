@@ -33,6 +33,7 @@ export type DeltaOverlayProps = Immutable<{
   seriesLabels?: DeltaOverlaySeriesLabel[];
   series?: DeltaResult["series"];
   formatXValue?: (value: number) => string;
+  formatDeltaX?: (value: number) => string;
   formatYValue?: (value: number) => string;
   onRemoveMarkerA: () => void;
   onRemoveMarkerB: () => void;
@@ -59,6 +60,7 @@ export const DeltaOverlay = React.memo(function DeltaOverlay(
     deltaX,
     deltaY,
     formatXValue = (value) => value.toFixed(6),
+    formatDeltaX = formatXValue,
     formatYValue = (value) => value.toFixed(6),
     onRemoveMarkerA,
     onRemoveMarkerB,
@@ -171,7 +173,7 @@ export const DeltaOverlay = React.memo(function DeltaOverlay(
 
         <div />
         <div className={classes.rowLabel}>{deltaRowLabel}</div>
-        <div className={classes.value}>{renderFormattedX(deltaX)}</div>
+        <div className={classes.value}>{deltaX != undefined ? formatDeltaX(deltaX) : MISSING_VALUE_PLACEHOLDER}</div>
         <div className={classes.value}>{renderFormattedY(deltaY)}</div>
 
         {xValueA != undefined ? (

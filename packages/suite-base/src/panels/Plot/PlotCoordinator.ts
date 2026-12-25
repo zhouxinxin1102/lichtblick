@@ -59,7 +59,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private globalBounds?: Immutable<Partial<Bounds1D>>;
   private datasetRange?: Bounds1D;
   private slidingWindow?: SlidingWindow;
-  private interactionBounds?: Bounds;
+  private interactionBounds?: Bounds & { yRight?: YScale };
   private lastSeekTime = NaN;
   /** Normalized series from latest config */
   private series: Immutable<SeriesItem[]> = [];
@@ -67,6 +67,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private currentValuesByConfigIndex: unknown[] = [];
   /** Flag indicating that new Y bounds should be sent to the renderer because the bounds have been reset */
   private shouldResetY = false;
+  private rightYAxis: UpdateAction["rightYAxis"];
   private updateAction: UpdateAction = { type: "update" };
   private isTimeseriesPlot: boolean = false;
   private currentSeconds?: number;
@@ -91,6 +92,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     }
   >();
   private startTime: Immutable<Time> | undefined;
+  private absoluteTimeDisplay = false;
   private seriesKeysByTopic = new Map<string, Set<SeriesConfigKey>>();
   /** Tracks activeData.topics reference to detect when topics change (e.g. user script update).*/
   private lastTopicsRef: readonly Topic[] | undefined;
@@ -134,7 +136,11 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     }
 
     const { messages, lastSeekTime, currentTime, startTime } = activeData;
+    const startTimeChanged = !_.isEqual(this.startTime, startTime);
     this.startTime = startTime;
+    if (startTimeChanged && this.absoluteTimeDisplay) {
+      this.queueDispatchRender();
+    }
 
     // When individual topic object references change (e.g. user script source code updated),
     // mark only the affected subscriptions as inactive so subscribeTopicRanges re-creates
@@ -228,6 +234,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       return;
     }
     this.isTimeseriesPlot = config.xAxisVal === "timestamp";
+    this.absoluteTimeDisplay = this.isTimeseriesPlot && config.timeDisplayMode === "absolute";
     if (!this.isTimeseriesPlot) {
       this.currentSeconds = undefined;
     }
@@ -258,6 +265,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       return {
         color: getLineColor(path.color, idx),
         value,
+        yAxis: path.yAxis,
       };
     });
 
@@ -266,6 +274,20 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     this.updateAction.xAxisLabel = config.xAxisLabel;
     this.updateAction.yAxisLabel = config.yAxisLabel;
     this.updateAction.referenceLines = referenceLines;
+    this.updateAction.lockAspectRatio = !this.isTimeseriesPlot && config.lockAspectRatio === true && !config.paths.some((path) => path.enabled && path.yAxis === "right");
+    const rightYAxis = {
+      enabled: config.paths.some((path) => path.enabled && path.yAxis === "right"),
+      label: config.rightYAxisLabel ?? "",
+      min: Number.isFinite(config.minRightYValue) ? config.minRightYValue : undefined,
+      max: Number.isFinite(config.maxRightYValue) && (config.minRightYValue == undefined || config.maxRightYValue! > config.minRightYValue) ? config.maxRightYValue : undefined,
+    };
+    if (!_.isEqual(this.rightYAxis, rightYAxis)) {
+      this.rightYAxis = rightYAxis;
+      if (this.interactionBounds) {
+        this.interactionBounds.yRight = undefined;
+      }
+      this.updateAction.rightYAxis = rightYAxis;
+    }
 
     if (configYBoundsChanged) {
       // Config changes to yBounds always takes precedence over user interaction changes like pan/zoom
@@ -324,6 +346,8 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
         lineSize: path.lineSize ?? 1.0,
         timestampMethod: path.timestampMethod,
         showLine: path.showLine ?? true,
+        interpolation: path.interpolation,
+        yAxis: path.yAxis,
         enabled: path.enabled,
       };
     });
@@ -457,12 +481,15 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     if (this.isDestroyed()) {
       return;
     }
+    this.updateAction.absoluteTimeOffset =
+      this.absoluteTimeDisplay && this.startTime ? toSec(this.startTime) : null;
     this.updateAction.xBounds = this.getXBounds();
 
     if (this.shouldResetY) {
       const yMin = this.interactionBounds?.y.min ?? this.configBounds.y.min;
       const yMax = this.interactionBounds?.y.max ?? this.configBounds.y.max;
       this.updateAction.yBounds = { min: yMin, max: yMax };
+      this.updateAction.rightYAxis = this.rightYAxis;
       this.shouldResetY = false;
     }
 
@@ -489,7 +516,9 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     // The viewport has changed from some render interactions so we need to consider new datasets
     const x = this.getXBounds();
     const y = this.interactionBounds?.y ?? this.configBounds.y;
-    if (!_.isEqual(this.viewport.bounds.x, x) || !_.isEqual(this.viewport.bounds.y, y)) {
+    const yRight = this.rightYAxis?.enabled ? (this.interactionBounds?.yRight ?? { min: this.rightYAxis.min, max: this.rightYAxis.max }) : undefined;
+    if (!_.isEqual(this.viewport.bounds.x, x) || !_.isEqual(this.viewport.bounds.y, y) || !_.isEqual(this.viewport.bounds.yRight, yRight)) {
+      this.viewport.bounds.yRight = yRight;
       this.viewport.bounds.x = x;
       this.viewport.bounds.y = y;
       this.queueDispatchDownsample();
@@ -528,6 +557,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     this.latestYScale = scales.y;
     this.emit("xScaleChanged", this.latestXScale);
     this.emit("yScaleChanged", this.latestYScale);
+    this.emit("rightYScaleChanged", scales.yRight);
   }
 
   private cancelTopicSubscription(topic: string): void {

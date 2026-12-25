@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { Chart } from "chart.js";
+import { Chart, Ticks } from "chart.js";
 import { AnnotationOptions } from "chartjs-plugin-annotation";
 import EventEmitter from "eventemitter3";
 
@@ -40,6 +40,8 @@ export class ChartRenderer {
   #fakeNodeEvents = new EventEmitter();
   #fakeDocumentEvents = new EventEmitter();
   readonly #titleColor: string;
+  #lockAspectRatio = false;
+  #aspectOriginalBounds?: { x: { min?: number; max?: number }; y: { min?: number; max?: number } };
 
   public constructor(args: ChartRendererProps) {
     const fakeNode = {
@@ -90,11 +92,29 @@ export class ChartRenderer {
     this.#chartInstance = chartInstance;
   }
 
-  public update(action: Immutable<UpdateAction>): Bounds | undefined {
+  public update(action: Immutable<UpdateAction>): (Bounds & { yRight?: YScale }) | undefined {
+    this.#restoreAspectBounds();
+    if (action.lockAspectRatio != undefined) {
+      this.#lockAspectRatio = action.lockAspectRatio;
+    }
     if (action.size) {
       this.#chartInstance.canvas.width = action.size.width;
       this.#chartInstance.canvas.height = action.size.height;
       this.#chartInstance.resize();
+    }
+
+    if (action.rightYAxis) {
+      const scale = this.#chartInstance.options.scales?.yRight;
+      if (scale) {
+        scale.display = action.rightYAxis.enabled;
+        scale.min = action.rightYAxis.min;
+        scale.max = action.rightYAxis.max;
+        scale.title = {
+          display: action.rightYAxis.label.length > 0,
+          text: action.rightYAxis.label,
+          color: this.#titleColor,
+        };
+      }
     }
 
     if (action.yBounds) {
@@ -122,6 +142,19 @@ export class ChartRenderer {
       const ticksOptions = this.#chartInstance.options.scales?.y?.ticks;
       if (ticksOptions) {
         ticksOptions.display = action.showYAxisLabels;
+      }
+    }
+
+    if (action.absoluteTimeOffset !== undefined) {
+      const ticks = this.#chartInstance.options.scales?.x?.ticks;
+      if (ticks) {
+        const offset = action.absoluteTimeOffset;
+        ticks.callback = offset === null
+          ? Ticks.formatters.numeric
+          : (value) => {
+              const date = new Date((offset + Number(value)) * 1000);
+              return Number.isFinite(date.getTime()) ? date.toISOString() : String(value);
+            };
       }
     }
 
@@ -175,6 +208,7 @@ export class ChartRenderer {
           ...DEFAULT_ANNOTATION,
           borderColor: config.color,
           value: config.value,
+          scaleID: config.yAxis === "right" ? "yRight" : "y",
         };
       });
 
@@ -184,6 +218,7 @@ export class ChartRenderer {
     // NOTE: "none" disables animations - this is important for chart performance because we update
     // the entire data set which does not preserve history for the chart animations
     this.#chartInstance.update("none");
+    this.#applyAspectRatio();
 
     // fill our rpc scales - we only support x and y scales for now
     const xScale = this.#chartInstance.scales.x;
@@ -198,6 +233,7 @@ export class ChartRenderer {
         min: xScale.min,
         max: xScale.max,
       },
+      yRight: this.#getYScale("yRight"),
       y: {
         min: yScale.min,
         max: yScale.max,
@@ -252,7 +288,8 @@ export class ChartRenderer {
     return out;
   }
 
-  public updateDatasets(datasets: Dataset[]): { x?: Scale; y?: YScale } {
+  public updateDatasets(datasets: Dataset[]): { x?: Scale; y?: YScale; yRight?: YScale } {
+    this.#restoreAspectBounds();
     this.#chartInstance.data.datasets = datasets;
 
     // While the chartjs API doesn't indicate update should be called after resize, in practice
@@ -261,7 +298,63 @@ export class ChartRenderer {
     // NOTE: "none" disables animations - this is important for chart performance because we update
     // the entire data set which does not preserve history for the chart animations
     this.#chartInstance.update("none");
-    return { x: this.#getXScale(), y: this.#getYScale() };
+    this.#applyAspectRatio();
+    return { x: this.#getXScale(), y: this.#getYScale(), yRight: this.#getYScale("yRight") };
+  }
+
+  #restoreAspectBounds(): void {
+    const x = this.#chartInstance.options.scales?.x;
+    const y = this.#chartInstance.options.scales?.y;
+    if (this.#aspectOriginalBounds && x && y) {
+      x.min = this.#aspectOriginalBounds.x.min;
+      x.max = this.#aspectOriginalBounds.x.max;
+      y.min = this.#aspectOriginalBounds.y.min;
+      y.max = this.#aspectOriginalBounds.y.max;
+    }
+    this.#aspectOriginalBounds = undefined;
+  }
+
+  #applyAspectRatio(): void {
+    if (!this.#lockAspectRatio) {
+      return;
+    }
+    const xOptions = this.#chartInstance.options.scales?.x;
+    const yOptions = this.#chartInstance.options.scales?.y;
+    if (!xOptions || !yOptions) {
+      return;
+    }
+    this.#aspectOriginalBounds = {
+      x: { min: typeof xOptions.min === "number" ? xOptions.min : undefined, max: typeof xOptions.max === "number" ? xOptions.max : undefined },
+      y: { min: typeof yOptions.min === "number" ? yOptions.min : undefined, max: typeof yOptions.max === "number" ? yOptions.max : undefined },
+    };
+    // Tick labels can change the chart area after a bounds update, so refine a few times.
+    for (let iteration = 0; iteration < 4; iteration++) {
+      const { x, y } = this.#chartInstance.scales;
+      const { width, height } = this.#chartInstance.chartArea;
+      if (!x || !y || width <= 0 || height <= 0) {
+        break;
+      }
+      const xUnits = (x.max - x.min) / width;
+      const yUnits = (y.max - y.min) / height;
+      if (!Number.isFinite(xUnits) || !Number.isFinite(yUnits) || xUnits <= 0 || yUnits <= 0) {
+        break;
+      }
+      if (Math.abs(xUnits - yUnits) / Math.max(xUnits, yUnits) < 0.001) {
+        break;
+      }
+      if (xUnits > yUnits) {
+        const center = (y.min + y.max) / 2;
+        const half = xUnits * height / 2;
+        yOptions.min = center - half;
+        yOptions.max = center + half;
+      } else {
+        const center = (x.min + x.max) / 2;
+        const half = yUnits * width / 2;
+        xOptions.min = center - half;
+        xOptions.max = center + half;
+      }
+      this.#chartInstance.update("none");
+    }
   }
 
   #getXScale(): Scale | undefined {
@@ -278,8 +371,8 @@ export class ChartRenderer {
     };
   }
 
-  #getYScale(): YScale | undefined {
-    const yScale = this.#chartInstance.scales.y;
+  #getYScale(id = "y"): YScale | undefined {
+    const yScale = this.#chartInstance.scales[id];
     if (!yScale) {
       return undefined;
     }

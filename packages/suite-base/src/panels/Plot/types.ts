@@ -84,17 +84,20 @@ export type HoverElement = {
 
 export type Size = { width: number; height: number };
 
-export type ReferenceLine = { color: string; value: number };
+export type ReferenceLine = { color: string; value: number; yAxis?: "left" | "right" };
 
 export type UpdateAction = {
   type: "update";
   size?: { width: number; height: number };
   showXAxisLabels?: boolean;
+  lockAspectRatio?: boolean;
+  absoluteTimeOffset?: number | null;
   showYAxisLabels?: boolean;
   xAxisLabel?: string;
   yAxisLabel?: string;
   xBounds?: Partial<Bounds1D>;
   yBounds?: Partial<Bounds1D>;
+  rightYAxis?: { enabled: boolean; label: string; min?: number; max?: number };
   zoomMode?: "x" | "y" | "xy";
   referenceLines?: ReferenceLine[];
   interactionEvents?: InteractionEvent[];
@@ -155,6 +158,7 @@ export type UseHoverHandlersHook = {
 };
 
 export type TooltipStateSetter = {
+  xValue?: number;
   x: number;
   y: number;
   data: TimeBasedChartTooltipData[];
@@ -177,6 +181,8 @@ export type VerticalBarsProps = {
 };
 
 export type DeltaMarkerBarsProps = {
+  rightAxisSeries?: readonly number[];
+  formatXValue?: (value: number) => string;
   coordinator?: Pick<PlotCoordinator, "on" | "off">;
   /** Whether Measure mode is active - the DeltaOverlay renders as soon as this is true. */
   active: boolean;
@@ -220,6 +226,7 @@ export type PlotCoordinatorEventTypes = {
 
   /** Y scale changed. */
   yScaleChanged(scale: YScale | undefined): void;
+  rightYScaleChanged(scale: YScale | undefined): void;
 
   /** Current values changed (for displaying in the legend) */
   currentValuesChanged(values: readonly unknown[]): void;

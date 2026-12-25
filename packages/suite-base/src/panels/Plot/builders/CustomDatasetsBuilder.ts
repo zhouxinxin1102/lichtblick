@@ -158,7 +158,7 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
           this.#pendingDispatch.push({ type: "append-full-x", items: pathItems });
         }
       }
-      return;
+      // The same topic can also supply Y series; process both axes for this batch.
     }
 
     const actions = buildFullSeriesActions(this.#series, topic, options, (config) => {
