@@ -91,6 +91,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     }
   >();
   private startTime: Immutable<Time> | undefined;
+  private absoluteTimeDisplay = false;
   private seriesKeysByTopic = new Map<string, Set<SeriesConfigKey>>();
   /** Tracks activeData.topics reference to detect when topics change (e.g. user script update).*/
   private lastTopicsRef: readonly Topic[] | undefined;
@@ -134,7 +135,11 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     }
 
     const { messages, lastSeekTime, currentTime, startTime } = activeData;
+    const startTimeChanged = !_.isEqual(this.startTime, startTime);
     this.startTime = startTime;
+    if (startTimeChanged && this.absoluteTimeDisplay) {
+      this.queueDispatchRender();
+    }
 
     // When individual topic object references change (e.g. user script source code updated),
     // mark only the affected subscriptions as inactive so subscribeTopicRanges re-creates
@@ -228,6 +233,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       return;
     }
     this.isTimeseriesPlot = config.xAxisVal === "timestamp";
+    this.absoluteTimeDisplay = this.isTimeseriesPlot && config.timeDisplayMode === "absolute";
     if (!this.isTimeseriesPlot) {
       this.currentSeconds = undefined;
     }
@@ -458,6 +464,8 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     if (this.isDestroyed()) {
       return;
     }
+    this.updateAction.absoluteTimeOffset =
+      this.absoluteTimeDisplay && this.startTime ? toSec(this.startTime) : null;
     this.updateAction.xBounds = this.getXBounds();
 
     if (this.shouldResetY) {
