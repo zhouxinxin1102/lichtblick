@@ -111,6 +111,7 @@ export const DeltaMarkerBars = React.memo(function DeltaMarkerBars({
   colorsByDatasetIndex,
   deltaRowLabel,
   xColumnLabel,
+  formatXValue,
   yColumnLabel,
   markerALabel,
   markerBLabel,
@@ -233,6 +234,8 @@ export const DeltaMarkerBars = React.memo(function DeltaMarkerBars({
           <DeltaOverlay
             deltaRowLabel={deltaRowLabel}
             xColumnLabel={xColumnLabel}
+            formatXValue={formatXValue}
+            formatDeltaX={(value) => value.toFixed(6)}
             yColumnLabel={yColumnLabel}
             markerALabel={markerALabel}
             markerBLabel={markerBLabel}
