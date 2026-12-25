@@ -43,6 +43,7 @@ export type SeriesItem = {
   contrastColor: string;
   timestampMethod: TimestampMethod;
   showLine: boolean;
+  interpolation?: "linear" | "stepped";
   lineSize: number;
   enabled: boolean;
 };
