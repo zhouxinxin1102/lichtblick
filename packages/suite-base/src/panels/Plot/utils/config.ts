@@ -24,6 +24,7 @@ export type PlotPath = BasePlotPath & {
   label?: string;
   timestampMethod: TimestampMethod;
   showLine?: boolean;
+  yAxis?: "left" | "right";
   interpolation?: "linear" | "stepped";
   lineSize?: number;
 };
@@ -86,6 +87,9 @@ export type PlotConfig = DeprecatedPlotConfig & {
   paths: PlotPath[];
   minXValue?: number;
   maxXValue?: number;
+  rightYAxisLabel?: string;
+  minRightYValue?: number;
+  maxRightYValue?: number;
   minYValue?: string | number;
   maxYValue?: string | number;
   showLegend: boolean;
