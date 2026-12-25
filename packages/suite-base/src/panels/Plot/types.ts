@@ -180,6 +180,7 @@ export type VerticalBarsProps = {
 };
 
 export type DeltaMarkerBarsProps = {
+  rightAxisSeries?: readonly number[];
   formatXValue?: (value: number) => string;
   coordinator?: Pick<PlotCoordinator, "on" | "off">;
   /** Whether Measure mode is active - the DeltaOverlay renders as soon as this is true. */
@@ -224,6 +225,7 @@ export type PlotCoordinatorEventTypes = {
 
   /** Y scale changed. */
   yScaleChanged(scale: YScale | undefined): void;
+  rightYScaleChanged(scale: YScale | undefined): void;
 
   /** Current values changed (for displaying in the legend) */
   currentValuesChanged(values: readonly unknown[]): void;
