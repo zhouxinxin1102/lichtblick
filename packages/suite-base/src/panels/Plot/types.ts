@@ -90,6 +90,7 @@ export type UpdateAction = {
   type: "update";
   size?: { width: number; height: number };
   showXAxisLabels?: boolean;
+  lockAspectRatio?: boolean;
   absoluteTimeOffset?: number | null;
   showYAxisLabels?: boolean;
   xAxisLabel?: string;
