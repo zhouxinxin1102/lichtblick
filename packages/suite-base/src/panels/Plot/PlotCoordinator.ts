@@ -59,7 +59,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private globalBounds?: Immutable<Partial<Bounds1D>>;
   private datasetRange?: Bounds1D;
   private slidingWindow?: SlidingWindow;
-  private interactionBounds?: Bounds;
+  private interactionBounds?: Bounds & { yRight?: YScale };
   private lastSeekTime = NaN;
   /** Normalized series from latest config */
   private series: Immutable<SeriesItem[]> = [];
@@ -277,11 +277,14 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     const rightYAxis = {
       enabled: config.paths.some((path) => path.enabled && path.yAxis === "right"),
       label: config.rightYAxisLabel ?? "",
-      min: config.minRightYValue,
-      max: config.maxRightYValue,
+      min: Number.isFinite(config.minRightYValue) ? config.minRightYValue : undefined,
+      max: Number.isFinite(config.maxRightYValue) && (config.minRightYValue == undefined || config.maxRightYValue! > config.minRightYValue) ? config.maxRightYValue : undefined,
     };
     if (!_.isEqual(this.rightYAxis, rightYAxis)) {
       this.rightYAxis = rightYAxis;
+      if (this.interactionBounds) {
+        this.interactionBounds.yRight = undefined;
+      }
       this.updateAction.rightYAxis = rightYAxis;
     }
 
@@ -512,7 +515,9 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     // The viewport has changed from some render interactions so we need to consider new datasets
     const x = this.getXBounds();
     const y = this.interactionBounds?.y ?? this.configBounds.y;
-    if (!_.isEqual(this.viewport.bounds.x, x) || !_.isEqual(this.viewport.bounds.y, y)) {
+    const yRight = this.rightYAxis?.enabled ? (this.interactionBounds?.yRight ?? { min: this.rightYAxis.min, max: this.rightYAxis.max }) : undefined;
+    if (!_.isEqual(this.viewport.bounds.x, x) || !_.isEqual(this.viewport.bounds.y, y) || !_.isEqual(this.viewport.bounds.yRight, yRight)) {
+      this.viewport.bounds.yRight = yRight;
       this.viewport.bounds.x = x;
       this.viewport.bounds.y = y;
       this.queueDispatchDownsample();
@@ -551,6 +556,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     this.latestYScale = scales.y;
     this.emit("xScaleChanged", this.latestXScale);
     this.emit("yScaleChanged", this.latestYScale);
+    this.emit("rightYScaleChanged", scales.yRight);
   }
 
   private cancelTopicSubscription(topic: string): void {
