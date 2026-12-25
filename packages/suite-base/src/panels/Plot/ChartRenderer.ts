@@ -97,6 +97,20 @@ export class ChartRenderer {
       this.#chartInstance.resize();
     }
 
+    if (action.rightYAxis) {
+      const scale = this.#chartInstance.options.scales?.yRight;
+      if (scale) {
+        scale.display = action.rightYAxis.enabled;
+        scale.min = action.rightYAxis.min;
+        scale.max = action.rightYAxis.max;
+        scale.title = {
+          display: action.rightYAxis.label.length > 0,
+          text: action.rightYAxis.label,
+          color: this.#titleColor,
+        };
+      }
+    }
+
     if (action.yBounds) {
       const scaleOption = this.#chartInstance.options.scales?.y;
       if (scaleOption && scaleOption.min !== action.yBounds.min) {
@@ -188,6 +202,7 @@ export class ChartRenderer {
           ...DEFAULT_ANNOTATION,
           borderColor: config.color,
           value: config.value,
+          scaleID: config.yAxis === "right" ? "yRight" : "y",
         };
       });
 
