@@ -158,8 +158,8 @@ export class CustomDatasetsBuilderImpl {
               max: viewport.bounds.x?.max ?? xBounds.max,
             },
             y: {
-              min: (series.config.yAxis === "right" ? undefined : viewport.bounds.y?.min) ?? yBounds.min,
-              max: (series.config.yAxis === "right" ? undefined : viewport.bounds.y?.max) ?? yBounds.max,
+              min: (series.config.yAxis === "right" ? viewport.bounds.yRight?.min : viewport.bounds.y?.min) ?? yBounds.min,
+              max: (series.config.yAxis === "right" ? viewport.bounds.yRight?.max : viewport.bounds.y?.max) ?? yBounds.max,
             },
           },
         };
