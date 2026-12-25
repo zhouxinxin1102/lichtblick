@@ -29,6 +29,7 @@ export function buildDatasetStyle(config: Immutable<SeriesItem>): Omit<Dataset, 
   return {
     borderColor: color,
     showLine,
+    stepped: config.interpolation === "stepped" ? "before" : false,
     fill: false,
     borderWidth: lineSize,
     pointRadius: lineSize * 1.2,
