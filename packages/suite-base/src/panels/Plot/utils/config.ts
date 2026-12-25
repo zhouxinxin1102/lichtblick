@@ -89,6 +89,7 @@ export type PlotConfig = DeprecatedPlotConfig & {
   maxYValue?: string | number;
   showLegend: boolean;
   legendDisplay: PlotLegendDisplay;
+  floatingLegendPosition?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
   showPlotValuesInLegend: boolean;
   showXAxisLabels: boolean;
   showYAxisLabels: boolean;
