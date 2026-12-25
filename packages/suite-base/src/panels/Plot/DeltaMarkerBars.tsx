@@ -112,6 +112,7 @@ export const DeltaMarkerBars = React.memo(function DeltaMarkerBars({
   deltaRowLabel,
   xColumnLabel,
   formatXValue,
+  rightAxisSeries,
   yColumnLabel,
   markerALabel,
   markerBLabel,
@@ -122,6 +123,7 @@ export const DeltaMarkerBars = React.memo(function DeltaMarkerBars({
 
   const latestXScale = useRef<Scale | undefined>();
   const latestYScale = useRef<YScale | undefined>();
+  const latestRightYScale = useRef<YScale | undefined>();
   const latestMarkerA = useLatest(markerA);
   const latestMarkerB = useLatest(markerB);
 
@@ -142,7 +144,9 @@ export const DeltaMarkerBars = React.memo(function DeltaMarkerBars({
     (refs: MarkerRefs, marker: DeltaMarker | undefined, label: string) => {
       const pixelX = getPixelForXValue(latestXScale.current, marker?.xValue);
       const primary = getPrimarySeries(marker, colorsByDatasetIndex);
-      const pixelY = primary && getPixelForYValue(latestYScale.current, primary.value);
+      const index = marker?.seriesValues[0]?.configIndex;
+      const scale = index != undefined && rightAxisSeries?.includes(index) ? latestRightYScale.current : latestYScale.current;
+      const pixelY = primary && getPixelForYValue(scale, primary.value);
       const color = primary?.color ?? DEFAULT_MARKER_COLOR;
 
       setVerticalBarPosition(refs.verticalBar.current, pixelX, color);
@@ -150,7 +154,7 @@ export const DeltaMarkerBars = React.memo(function DeltaMarkerBars({
       setPointPosition(refs.point.current, pixelX, pixelY, color);
       setLabelPosition(refs.label.current, pixelX, pixelY, label);
     },
-    [colorsByDatasetIndex],
+    [colorsByDatasetIndex, rightAxisSeries],
   );
 
   const updateBars = useCallback(() => {
@@ -166,6 +170,7 @@ export const DeltaMarkerBars = React.memo(function DeltaMarkerBars({
   useEffect(() => {
     latestXScale.current = undefined;
     latestYScale.current = undefined;
+    latestRightYScale.current = undefined;
     if (!coordinator) {
       return;
     }
@@ -177,9 +182,15 @@ export const DeltaMarkerBars = React.memo(function DeltaMarkerBars({
       latestYScale.current = scale;
       updateBars();
     };
+    const handleRightYScale = (scale: YScale | undefined) => {
+      latestRightYScale.current = scale;
+      updateBars();
+    };
+    coordinator.on("rightYScaleChanged", handleRightYScale);
     coordinator.on("xScaleChanged", handleXScale);
     coordinator.on("yScaleChanged", handleYScale);
     return () => {
+      coordinator.off("rightYScaleChanged", handleRightYScale);
       coordinator.off("xScaleChanged", handleXScale);
       coordinator.off("yScaleChanged", handleYScale);
     };
