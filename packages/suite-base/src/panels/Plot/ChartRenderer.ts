@@ -90,7 +90,7 @@ export class ChartRenderer {
     this.#chartInstance = chartInstance;
   }
 
-  public update(action: Immutable<UpdateAction>): Bounds | undefined {
+  public update(action: Immutable<UpdateAction>): (Bounds & { yRight?: YScale }) | undefined {
     if (action.size) {
       this.#chartInstance.canvas.width = action.size.width;
       this.#chartInstance.canvas.height = action.size.height;
@@ -226,6 +226,7 @@ export class ChartRenderer {
         min: xScale.min,
         max: xScale.max,
       },
+      yRight: this.#getYScale("yRight"),
       y: {
         min: yScale.min,
         max: yScale.max,
@@ -280,7 +281,7 @@ export class ChartRenderer {
     return out;
   }
 
-  public updateDatasets(datasets: Dataset[]): { x?: Scale; y?: YScale } {
+  public updateDatasets(datasets: Dataset[]): { x?: Scale; y?: YScale; yRight?: YScale } {
     this.#chartInstance.data.datasets = datasets;
 
     // While the chartjs API doesn't indicate update should be called after resize, in practice
@@ -289,7 +290,7 @@ export class ChartRenderer {
     // NOTE: "none" disables animations - this is important for chart performance because we update
     // the entire data set which does not preserve history for the chart animations
     this.#chartInstance.update("none");
-    return { x: this.#getXScale(), y: this.#getYScale() };
+    return { x: this.#getXScale(), y: this.#getYScale(), yRight: this.#getYScale("yRight") };
   }
 
   #getXScale(): Scale | undefined {
@@ -306,8 +307,8 @@ export class ChartRenderer {
     };
   }
 
-  #getYScale(): YScale | undefined {
-    const yScale = this.#chartInstance.scales.y;
+  #getYScale(id = "y"): YScale | undefined {
+    const yScale = this.#chartInstance.scales[id];
     if (!yScale) {
       return undefined;
     }
