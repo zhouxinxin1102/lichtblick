@@ -97,6 +97,7 @@ export type PlotConfig = DeprecatedPlotConfig & {
   floatingLegendPosition?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
   showPlotValuesInLegend: boolean;
   showXAxisLabels: boolean;
+  lockAspectRatio?: boolean;
   timeDisplayMode?: "relative" | "absolute";
   showYAxisLabels: boolean;
   isSynced: boolean;
