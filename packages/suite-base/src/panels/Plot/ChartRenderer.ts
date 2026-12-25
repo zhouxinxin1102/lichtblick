@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { Chart } from "chart.js";
+import { Chart, Ticks } from "chart.js";
 import { AnnotationOptions } from "chartjs-plugin-annotation";
 import EventEmitter from "eventemitter3";
 
@@ -150,7 +150,7 @@ export class ChartRenderer {
       if (ticks) {
         const offset = action.absoluteTimeOffset;
         ticks.callback = offset === null
-          ? Chart.Ticks.formatters.numeric
+          ? Ticks.formatters.numeric
           : (value) => {
               const date = new Date((offset + Number(value)) * 1000);
               return Number.isFinite(date.getTime()) ? date.toISOString() : String(value);
