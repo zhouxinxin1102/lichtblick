@@ -79,6 +79,7 @@ const usePlotInteractionHandlers = ({
         x: args.clientX,
         y: args.clientY,
         data: tooltipItems,
+        xValue: elements[0]?.data.x,
       });
     });
   }, [renderer, isMounted, setActiveTooltip]);
