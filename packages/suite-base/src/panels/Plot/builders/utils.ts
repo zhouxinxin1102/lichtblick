@@ -28,6 +28,7 @@ export function buildDatasetStyle(config: Immutable<SeriesItem>): Omit<Dataset, 
   const { color, contrastColor, showLine, lineSize } = config;
   return {
     borderColor: color,
+    yAxisID: config.yAxis === "right" ? "yRight" : "y",
     showLine,
     stepped: config.interpolation === "stepped" ? "before" : false,
     fill: false,
