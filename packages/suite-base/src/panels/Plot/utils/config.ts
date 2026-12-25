@@ -24,6 +24,7 @@ export type PlotPath = BasePlotPath & {
   label?: string;
   timestampMethod: TimestampMethod;
   showLine?: boolean;
+  interpolation?: "linear" | "stepped";
   lineSize?: number;
 };
 
