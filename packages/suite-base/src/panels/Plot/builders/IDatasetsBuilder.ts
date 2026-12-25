@@ -57,6 +57,7 @@ export type Viewport = {
   bounds: {
     x?: Partial<Bounds1D>;
     y?: Partial<Bounds1D>;
+    yRight?: Partial<Bounds1D>;
   };
   /** The pixel size of the viewport */
   size: Size;
