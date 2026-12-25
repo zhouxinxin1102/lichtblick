@@ -280,6 +280,7 @@ const Plot = (props: PlotProps): React.JSX.Element => {
           <PlotLegend
             coordinator={coordinator}
             legendDisplay={legendDisplay}
+            floatingLegendPosition={config.floatingLegendPosition}
             onClickPath={onClickPath}
             paths={series}
             saveConfig={saveConfig}
