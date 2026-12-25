@@ -274,6 +274,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     this.updateAction.xAxisLabel = config.xAxisLabel;
     this.updateAction.yAxisLabel = config.yAxisLabel;
     this.updateAction.referenceLines = referenceLines;
+    this.updateAction.lockAspectRatio = !this.isTimeseriesPlot && config.lockAspectRatio === true && !config.paths.some((path) => path.enabled && path.yAxis === "right");
     const rightYAxis = {
       enabled: config.paths.some((path) => path.enabled && path.yAxis === "right"),
       label: config.rightYAxisLabel ?? "",
