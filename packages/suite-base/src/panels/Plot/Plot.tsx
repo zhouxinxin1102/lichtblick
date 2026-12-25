@@ -239,6 +239,7 @@ const Plot = (props: PlotProps): React.JSX.Element => {
     const date = new Date((toSec(start) + value) * 1000);
     return Number.isFinite(date.getTime()) ? date.toISOString() : value.toFixed(6);
   }, [getMessagePipelineState]);
+  const rightAxisSeries = useMemo(() => config.paths.flatMap((path, index) => path.yAxis === "right" ? [index] : []), [config.paths]);
   const numSeries = config.paths.length;
   const tooltipContent = useMemo(() => {
     return activeTooltip ? (
@@ -343,6 +344,7 @@ const Plot = (props: PlotProps): React.JSX.Element => {
               deltaRowLabel={t("delta")}
               xColumnLabel={absoluteTime ? "Time (UTC)" : xAxisMode === "timestamp" ? t("timestamp") : t("xAxis")}
               formatXValue={absoluteTime ? formatAbsoluteTime : undefined}
+              rightAxisSeries={rightAxisSeries}
               yColumnLabel={t("yAxis")}
               markerALabel={t("markerA")}
               markerBLabel={t("markerB")}
