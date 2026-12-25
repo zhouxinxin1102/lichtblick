@@ -324,6 +324,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
         lineSize: path.lineSize ?? 1.0,
         timestampMethod: path.timestampMethod,
         showLine: path.showLine ?? true,
+        interpolation: path.interpolation,
         enabled: path.enabled,
       };
     });
