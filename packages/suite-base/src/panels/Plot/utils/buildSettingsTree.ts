@@ -342,7 +342,7 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
       fields: {
         rightYAxisLabel: { label: t("axisLabel"), input: "string", value: config.rightYAxisLabel },
         minRightYValue: { label: t("min"), input: "number", value: config.minRightYValue, placeholder: "auto" },
-        maxRightYValue: { label: t("max"), input: "number", value: config.maxRightYValue, placeholder: "auto" },
+        maxRightYValue: { label: t("max"), input: "number", value: config.maxRightYValue, placeholder: "auto", error: config.minRightYValue != undefined && config.maxRightYValue != undefined && config.minRightYValue >= config.maxRightYValue ? t("maxYError") : undefined },
       },
     },
     xAxis: makeXAxisNode(config, t),
