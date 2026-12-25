@@ -84,7 +84,7 @@ export type HoverElement = {
 
 export type Size = { width: number; height: number };
 
-export type ReferenceLine = { color: string; value: number };
+export type ReferenceLine = { color: string; value: number; yAxis?: "left" | "right" };
 
 export type UpdateAction = {
   type: "update";
@@ -96,6 +96,7 @@ export type UpdateAction = {
   yAxisLabel?: string;
   xBounds?: Partial<Bounds1D>;
   yBounds?: Partial<Bounds1D>;
+  rightYAxis?: { enabled: boolean; label: string; min?: number; max?: number };
   zoomMode?: "x" | "y" | "xy";
   referenceLines?: ReferenceLine[];
   interactionEvents?: InteractionEvent[];
