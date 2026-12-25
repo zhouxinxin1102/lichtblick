@@ -33,6 +33,7 @@ const maxLegendWidth = 800;
 type Props = Immutable<{
   coordinator: PlotCoordinator | undefined;
   legendDisplay: "floating" | "top" | "left";
+  floatingLegendPosition?: PlotConfig["floatingLegendPosition"];
   onClickPath: (index: number) => void;
   paths: PlotPath[];
   saveConfig: SaveConfig<PlotConfig>;
@@ -150,6 +151,7 @@ function PlotLegendComponent(props: Props): React.JSX.Element {
   const {
     coordinator,
     legendDisplay,
+    floatingLegendPosition = "top-left",
     onClickPath,
     paths,
     saveConfig,
@@ -261,6 +263,14 @@ function PlotLegendComponent(props: Props): React.JSX.Element {
         [classes.rootLeft]: legendDisplay === "left",
         [classes.rootTop]: legendDisplay === "top",
       })}
+      style={
+        legendDisplay === "floating"
+          ? {
+              alignItems: floatingLegendPosition.startsWith("bottom") ? "flex-end" : "flex-start",
+              flexDirection: floatingLegendPosition.endsWith("right") ? "row-reverse" : "row",
+            }
+          : undefined
+      }
     >
       <IconButton
         size="small"
