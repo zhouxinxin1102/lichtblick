@@ -256,6 +256,17 @@ function makeXAxisNode(config: PlotConfig, t: TFunction<"plot">): SettingsTreeNo
         input: "boolean",
         value: config.showXAxisLabels,
       },
+      timeDisplayMode: isTimestampXAxis
+        ? {
+            label: "Time display",
+            input: "select",
+            value: config.timeDisplayMode ?? "relative",
+            options: [
+              { label: "Relative", value: "relative" },
+              { label: "Absolute (UTC)", value: "absolute" },
+            ],
+          }
+        : undefined,
       timeWindowMode: isTimestampXAxis
         ? {
             label: t("timeWindow"),
