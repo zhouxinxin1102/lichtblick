@@ -67,6 +67,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
   private currentValuesByConfigIndex: unknown[] = [];
   /** Flag indicating that new Y bounds should be sent to the renderer because the bounds have been reset */
   private shouldResetY = false;
+  private rightYAxis: UpdateAction["rightYAxis"];
   private updateAction: UpdateAction = { type: "update" };
   private isTimeseriesPlot: boolean = false;
   private currentSeconds?: number;
@@ -264,6 +265,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       return {
         color: getLineColor(path.color, idx),
         value,
+        yAxis: path.yAxis,
       };
     });
 
@@ -272,6 +274,16 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
     this.updateAction.xAxisLabel = config.xAxisLabel;
     this.updateAction.yAxisLabel = config.yAxisLabel;
     this.updateAction.referenceLines = referenceLines;
+    const rightYAxis = {
+      enabled: config.paths.some((path) => path.enabled && path.yAxis === "right"),
+      label: config.rightYAxisLabel ?? "",
+      min: config.minRightYValue,
+      max: config.maxRightYValue,
+    };
+    if (!_.isEqual(this.rightYAxis, rightYAxis)) {
+      this.rightYAxis = rightYAxis;
+      this.updateAction.rightYAxis = rightYAxis;
+    }
 
     if (configYBoundsChanged) {
       // Config changes to yBounds always takes precedence over user interaction changes like pan/zoom
@@ -331,6 +343,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
         timestampMethod: path.timestampMethod,
         showLine: path.showLine ?? true,
         interpolation: path.interpolation,
+        yAxis: path.yAxis,
         enabled: path.enabled,
       };
     });
@@ -472,6 +485,7 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
       const yMin = this.interactionBounds?.y.min ?? this.configBounds.y.min;
       const yMax = this.interactionBounds?.y.max ?? this.configBounds.y.max;
       this.updateAction.yBounds = { min: yMin, max: yMax };
+      this.updateAction.rightYAxis = this.rightYAxis;
       this.shouldResetY = false;
     }
 
