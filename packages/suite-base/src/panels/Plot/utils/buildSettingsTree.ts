@@ -68,6 +68,15 @@ const makeSeriesNode = memoizeWeak(
           label: t("showLine"),
           value: path.showLine ?? true,
         },
+        interpolation: {
+          input: "select",
+          label: "Interpolation",
+          value: path.interpolation ?? "linear",
+          options: [
+            { label: "Linear", value: "linear" },
+            { label: "Stepped", value: "stepped" },
+          ],
+        },
         timestampMethod: {
           input: "select",
           label: t("timestamp"),
