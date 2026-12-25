@@ -68,6 +68,15 @@ const makeSeriesNode = memoizeWeak(
           label: t("showLine"),
           value: path.showLine ?? true,
         },
+        yAxis: {
+          input: "select",
+          label: "Y axis",
+          value: path.yAxis ?? "left",
+          options: [
+            { label: "Left", value: "left" },
+            { label: "Right", value: "right" },
+          ],
+        },
         interpolation: {
           input: "select",
           label: "Interpolation",
@@ -327,6 +336,15 @@ export function buildSettingsTree(config: PlotConfig, t: TFunction<"plot">): Set
       },
     },
     yAxis: makeYAxisNode(config, t),
+    rightYAxis: {
+      label: "Right Y axis",
+      defaultExpansionState: "collapsed",
+      fields: {
+        rightYAxisLabel: { label: t("axisLabel"), input: "string", value: config.rightYAxisLabel },
+        minRightYValue: { label: t("min"), input: "number", value: config.minRightYValue, placeholder: "auto" },
+        maxRightYValue: { label: t("max"), input: "number", value: config.maxRightYValue, placeholder: "auto" },
+      },
+    },
     xAxis: makeXAxisNode(config, t),
     paths: makeRootSeriesNode({ paths: config.paths, t }),
   };
