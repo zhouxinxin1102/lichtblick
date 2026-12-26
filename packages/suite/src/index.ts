@@ -654,7 +654,7 @@ export type RegisterMessageConverterArgs<Src> = {
    * `toSchemaName` schema. Omit it for the existing convertTo behavior.
    */
   outputTopicSuffix?: string;
-  /** Only for named foxglove.SceneUpdate outputs. Groups are scoped to this extension. */
+  /** Only for named converter outputs. Groups are scoped to this extension. */
   semanticLayer?: SemanticLayer;
   /** Complete entity set for a named foxglove.SceneUpdate output. Requires a snapshot-aware consumer. */
   sceneUpdateMode?: "snapshot";

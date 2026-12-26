@@ -277,7 +277,6 @@ it.each([
   { semanticLayer: { ...layer, groupPath: [null] } },
   { semanticLayer: { ...layer, displayName: { en: "Demo", zh: 4 } } },
   { semanticLayer: layer, outputTopicSuffix: undefined },
-  { semanticLayer: layer, toSchemaName: "other" },
 ])("rejects malformed semantic registration %o", (overrides) => {
   const points = buildContributionPoints(ExtensionBuilder.extensionInfo(), {
     activate(ctx) {
@@ -293,4 +292,27 @@ it.each([
   expect(points.messageConverters).toHaveLength(0);
   expect(console.error).toHaveBeenCalled();
   jest.mocked(console.error).mockClear();
+});
+
+it("accepts named semantic layers across converter output schemas", () => {
+  const points = buildContributionPoints(ExtensionBuilder.extensionInfo(), {
+    activate(ctx) {
+      for (const [toSchemaName, outputTopicSuffix] of [
+        ["foxglove.SceneUpdate", "scene"],
+        ["foxglove.PointCloud", "points"],
+      ] as const) {
+        ctx.registerMessageConverter({
+          fromSchemaName: "demo.Objects",
+          toSchemaName,
+          outputTopicSuffix,
+          converter: () => ({}),
+          semanticLayer: layer,
+        });
+      }
+    },
+  });
+  expect(points.messageConverters.map((converter) => converter.semanticLayer)).toEqual([
+    layer,
+    layer,
+  ]);
 });

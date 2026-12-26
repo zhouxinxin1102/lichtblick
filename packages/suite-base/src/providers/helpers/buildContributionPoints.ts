@@ -129,11 +129,8 @@ export function buildContributionPoints(
       // Extension modules may be plain JavaScript.
       const layer = messageConverter.semanticLayer;
       if (typeof layer !== "undefined") {
-        if (
-          typeof suffix !== "string" ||
-          messageConverter.toSchemaName !== "foxglove.SceneUpdate"
-        ) {
-          throw new Error("Semantic layer requires a named foxglove.SceneUpdate output");
+        if (typeof suffix !== "string") {
+          throw new Error("Semantic layer requires a named converter output");
         }
         if (
           !validLabel(layer) ||

@@ -46,6 +46,7 @@ import { PublishClickTool, PublishClickType } from "./renderables/PublishClickTo
 import { ColorModeSettings } from "./renderables/colorMode";
 import { MarkerPool } from "./renderables/markers/MarkerPool";
 import { Quaternion, Vector3 } from "./ros";
+import type { SemanticLayerOrganization } from "./semanticLayers";
 import { BaseSettings, CustomLayerSettings, SelectEntry } from "./settings";
 import { AddTransformResult, TransformTree } from "./transforms";
 import { InterfaceMode } from "./types";
@@ -122,6 +123,7 @@ export type ImageModeConfig = Partial<ColorModeSettings> & {
 };
 
 export type RendererConfig = {
+  semanticLayerOrganization?: SemanticLayerOrganization;
   /** Camera settings for the currently rendering scene */
   cameraState: CameraState;
   /** Coordinate frameId of the rendering frame */
