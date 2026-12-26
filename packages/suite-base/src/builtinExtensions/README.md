@@ -101,6 +101,25 @@ entity, with entity-level details. Stable IDs are the converter's responsibility
 P4 commands, recorded results and unverified GUI boundaries are documented in
 [P4_VALIDATION.md](P4_VALIDATION.md).
 
+### Image annotation source details
+
+In the Image panel, enable **Inspect objects** and select an annotation. If the
+converter declares an association, **Original source** shows the associated
+object from the exact input message. Otherwise the annotation's own details
+are available.
+
+Within a converter that returns `foxglove.ImageAnnotations`, declare paths
+using the indices of the actual output arrays:
+
+```ts
+// The first output box was constructed from the second input object.
+context?.addAnnotationSource?.(["points", 0], ["objects", 1], "Vehicle");
+```
+
+Use `circles`, `points` or `texts` as the first output path component.
+Declare the association when constructing the output so filtering or
+reordering detections preserves the intended source object.
+
 ## Data processor snapshots
 
 An extension can call `registerDataProcessor` during activation. For example, a

@@ -5,27 +5,24 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { ICameraModel } from "@lichtblick/suite";
-import { RosObject, RosValue } from "@lichtblick/suite-base/players/types";
+import { ICameraModel, MessageEvent } from "@lichtblick/suite";
+import { RosObject } from "@lichtblick/suite-base/players/types";
 import { Label, LabelPool } from "@lichtblick/three-text";
 
+import { RenderableImageAnnotation } from "./RenderableImageAnnotation";
 import { ANNOTATION_RENDER_ORDER } from "./annotationRenderOrder";
-import { getAnnotationAtPath } from "./normalizeAnnotations";
 import { TextAnnotation as NormalizedTextAnnotation } from "./types";
-import { BaseUserData, Renderable } from "../../../Renderable";
 import { SRGBToLinear, getLuminance } from "../../../color";
 
 /**
  * Handles rendering of 2D text annotations.
  */
-export class RenderableTextAnnotation extends Renderable<BaseUserData, /*TRenderer=*/ undefined> {
+export class RenderableTextAnnotation extends RenderableImageAnnotation {
   #labelPool: LabelPool;
   #label: Label;
 
   #scale = 0;
   #scaleNeedsUpdate = false;
-
-  #originalMessage?: RosObject;
 
   #annotation?: NormalizedTextAnnotation;
   #annotationNeedsUpdate = false;
@@ -34,15 +31,7 @@ export class RenderableTextAnnotation extends Renderable<BaseUserData, /*TRender
   #cameraModelNeedsUpdate = false;
 
   public constructor(topicName: string, labelPool: LabelPool) {
-    super(topicName, undefined, {
-      receiveTime: 0n,
-      messageTime: 0n,
-      frameId: "",
-      pose: { position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 0 } },
-      settingsPath: [],
-      settings: { visible: true },
-      topic: topicName,
-    });
+    super(topicName);
 
     this.#labelPool = labelPool;
     this.#label = labelPool.acquire();
@@ -59,16 +48,6 @@ export class RenderableTextAnnotation extends Renderable<BaseUserData, /*TRender
     this.#label.mesh.renderOrder = 0;
     this.#labelPool.release(this.#label);
     super.dispose();
-  }
-
-  public override details(): Record<string, RosValue> {
-    if (this.#originalMessage && this.#annotation) {
-      return {
-        annotation: getAnnotationAtPath(this.#originalMessage, this.#annotation.messagePath),
-        originalMessage: this.#originalMessage,
-      };
-    }
-    return {};
   }
 
   public setScale(
@@ -89,9 +68,10 @@ export class RenderableTextAnnotation extends Renderable<BaseUserData, /*TRender
   public setAnnotation(
     annotation: NormalizedTextAnnotation,
     originalMessage: RosObject | undefined,
+    event?: MessageEvent,
   ): void {
     this.#annotationNeedsUpdate ||= this.#annotation !== annotation;
-    this.#originalMessage = originalMessage;
+    this.setAnnotationDetails(annotation, originalMessage, event);
     this.#annotation = annotation;
   }
 

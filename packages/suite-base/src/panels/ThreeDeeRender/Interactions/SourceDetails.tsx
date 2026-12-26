@@ -87,7 +87,12 @@ function SourceDetailsView({
   };
   return (
     <Stack spacing={1}>
-      <Typography variant="subtitle2">Original source — entity {entityId}</Typography>
+      <Typography variant="subtitle2">
+        Original source —{" "}
+        {inspection.annotationPath
+          ? "annotation " + inspection.annotationPath.join(" / ")
+          : "entity " + entityId}
+      </Typography>
       {event && (
         <Typography variant="caption">
           Topic: {event.topic}

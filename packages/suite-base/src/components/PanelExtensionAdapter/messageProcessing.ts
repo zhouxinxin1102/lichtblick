@@ -62,7 +62,8 @@ export function convertMessage(
       context?.emitAlert?.(converter, alert, alertId);
     };
     const originalMessageEvent =
-      converter.outputTopicSuffix == undefined
+      converter.outputTopicSuffix == undefined &&
+      converter.toSchemaName !== "foxglove.ImageAnnotations"
         ? messageEvent
         : (context?.sourceEvent ?? messageEvent);
     const eligible =
@@ -70,6 +71,16 @@ export function convertMessage(
       converter.sceneUpdateMode === "snapshot" &&
       converter.toSchemaName === "foxglove.SceneUpdate";
     const entitySources: Record<string, EntitySourceReference[]> = Object.create(null);
+    const annotationReferences =
+      converter.toSchemaName === "foxglove.ImageAnnotations"
+        ? new Map<
+            string,
+            {
+              path: readonly ["circles" | "points" | "texts", number];
+              references: EntitySourceReference[];
+            }
+          >()
+        : undefined;
     let collecting = true;
     const converterContext: MessageConverterContext = {
       ...(eligible && {
@@ -85,6 +96,39 @@ export function convertMessage(
           (entitySources[entityId] ??= []).push(reference);
           if (reference.error) {
             emitAlert({ severity: "warn", message: reference.error }, "entitySource");
+          }
+        },
+      }),
+      ...(annotationReferences && {
+        addAnnotationSource: (path: unknown, sourcePath, label) => {
+          if (!collecting) {
+            return;
+          }
+          const components: unknown[] = Array.isArray(path) ? path : [];
+          const [field, index] = components;
+          if (
+            (field !== "circles" && field !== "points" && field !== "texts") ||
+            typeof index !== "number" ||
+            !Number.isSafeInteger(index) ||
+            index < 0 ||
+            components.length !== 2
+          ) {
+            emitAlert(
+              { severity: "warn", message: "Invalid output annotation path" },
+              "annotationSource",
+            );
+            return;
+          }
+          const annotationKey = JSON.stringify([field, index])!;
+          const entry = annotationReferences.get(annotationKey) ?? {
+            path: [field, index],
+            references: [],
+          };
+          const reference = sourceReference(originalMessageEvent.message, sourcePath, label);
+          entry.references.push(reference);
+          annotationReferences.set(annotationKey, entry);
+          if (reference.error) {
+            emitAlert({ severity: "warn", message: reference.error }, "annotationSource");
           }
         },
       }),
@@ -116,8 +160,26 @@ export function convertMessage(
           }
         }
       }
+      let annotationSources: Record<string, EntitySourceReference[]> | undefined;
+      for (const [annotationKey, { path, references }] of annotationReferences ?? []) {
+        const [field, index] = path;
+        const entries = (convertedMessage as Partial<Record<typeof field, unknown>>)[field];
+        if (
+          Array.isArray(entries) &&
+          Object.hasOwn(entries, index) &&
+          entries[index] != undefined
+        ) {
+          (annotationSources ??= Object.create(null))[annotationKey] = references;
+        } else {
+          emitAlert(
+            { severity: "warn", message: "Source reference for unknown annotation" },
+            "annotationSource",
+          );
+        }
+      }
       convertedMessages.push({
         ...(eligible && { entitySources }),
+        ...(annotationSources && { annotationSources }),
         topic:
           converter.outputTopicSuffix == undefined
             ? messageEvent.topic
