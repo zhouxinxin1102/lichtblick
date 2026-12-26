@@ -396,7 +396,7 @@ export const createSource: RecordedSourceFactory = (params) => {
     references.length === 0 ||
     references.length > MAX_SHARDS ||
     new Set(references).size !== references.length ||
-    references.some((ref) => !/^cos:\/\/[^/\s?#]+\/[^\s]+$/.test(ref))
+    references.some((ref) => !/^cos:\/\/[^/\s?#]+\/.+$/.test(ref))
   ) {
     throw new RangeSourceError("Enter 1–32 distinct cos://bucket/path references, one per line");
   }

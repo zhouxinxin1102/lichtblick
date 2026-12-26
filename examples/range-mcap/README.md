@@ -16,6 +16,13 @@ cos://demo/left
 cos://demo/right
 ```
 
+Lichtblick saves the HTTP(S) service origin and the ordered object list in the
+page URL. Refresh or open the link in another tab to reopen the same files.
+The extension must be installed and the service must be reachable in the new
+tab. An endpoint with a query string, credentials, or a non-root path can be
+entered manually where supported, but its connection parameters are excluded
+from the saved link.
+
 The service generates public synthetic MCAP bytes in memory. It prints each
 requested offset and length. Subscribe to `/left` and `/right` in Raw Messages
 or Plot their `.value` fields. Playback visits values **10, 20, 30, 31, 32, 50,
@@ -50,8 +57,9 @@ permit the app origin and expose headers used by its adapter.
 
 Once the production service specifies authentication, declare any required
 credential fields with `secret: true` and pass their values directly to the
-replacement adapter. The recorded-source host treats the entire connection as
-ephemeral. Keep secrets out of URLs, errors, alerts and logs.
+replacement adapter. The host excludes secret fields from URL persistence.
+Only opt public fields into `urlPersistence`, and keep secrets out of errors,
+alerts and logs.
 
 ## Indexed playback and limits
 

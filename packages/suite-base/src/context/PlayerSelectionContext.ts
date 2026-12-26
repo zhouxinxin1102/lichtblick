@@ -17,6 +17,7 @@ export type DataSourceFactoryInitializeArgs = {
   files?: File[];
   params?: Record<string, string | undefined>;
   sourceMetadata?: Record<string, unknown>[];
+  fromUrl?: boolean;
 };
 
 export type DataSourceFactoryType = "file" | "connection" | "sample";
@@ -96,6 +97,7 @@ type ConnectionDataSourceArgs = {
   type: "connection";
   params?: Record<string, string | undefined>;
   sourceMetadata?: Record<string, unknown>[];
+  fromUrl?: boolean;
 };
 
 export type DataSourceArgs = FileDataSourceArgs | ConnectionDataSourceArgs;
