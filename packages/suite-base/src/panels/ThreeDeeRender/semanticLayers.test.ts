@@ -239,3 +239,29 @@ it("routes Image annotations and projected layers through their own settings", (
   });
   expect(setVisibility).toHaveBeenCalledWith(["/boxes", "/other-boxes"], { visible: true });
 });
+
+it("keeps a processor switch in its group when its inputs are missing", () => {
+  const name = "/data-processor/local/demo/pair/scene";
+  const topic: Topic = {
+    name,
+    schemaName: "foxglove.SceneUpdate",
+    semanticLayer: { id: "pair", displayName: { en: "Pair" }, groupPath: [] },
+    processorOrigin: { extensionId: "demo", status: "Missing topic: /right" },
+  };
+  const makeTree = (status: string) =>
+    projectLayers(
+      { topics: { children: { [name]: { visible: true } } } },
+      [{ ...topic, processorOrigin: { ...topic.processorOrigin!, status } }],
+      ["topics", name],
+      jest.fn(),
+      jest.fn(),
+    );
+  const missing = makeTree("Missing topic: /right");
+  const ready = makeTree("Output available");
+  expect(missing.focusedPath).toEqual(ready.focusedPath);
+  expect(missing.nodes.semanticLayers?.children?.["t" + name]).toMatchObject({
+    label: "Pair",
+    visible: true,
+    fields: { processorStatus: { value: "Missing topic: /right" } },
+  });
+});

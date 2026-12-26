@@ -100,3 +100,58 @@ entity, with entity-level details. Stable IDs are the converter's responsibility
 
 P4 commands, recorded results and unverified GUI boundaries are documented in
 [P4_VALIDATION.md](P4_VALIDATION.md).
+
+## Data processor snapshots
+
+An extension can call `registerDataProcessor` during activation. For example, a
+processor can draw a reference zone even when the recording has no zone topic.
+
+```ts
+context.registerDataProcessor({
+  id: "reference-zone",
+  inputs: { zone: { topic: "/zone" } },
+  outputs: {
+    scene: {
+      semanticLayer: { id: "zone", displayName: { en: "Reference zone" }, groupPath: [] },
+      process: ({ inputs, currentTime }) => {
+        const input = inputs.zone?.message as { width?: number } | undefined;
+        const width = input?.width ?? 4;
+        return {
+          entities: [{
+            id: "zone",
+            frame_id: "map",
+            timestamp: currentTime,
+            cubes: [{
+              pose: {
+                position: { x: 0, y: 0, z: 0 },
+                orientation: { x: 0, y: 0, z: 0, w: 1 },
+              },
+              size: { x: width, y: 2, z: 0.1 },
+              color: { r: 0.2, g: 0.6, b: 1, a: 0.5 },
+            }],
+          }],
+          deletions: [],
+        };
+      },
+    },
+  },
+});
+```
+
+Open **Semantic layers** in a 3D panel and enable **Reference zone**.
+Expand the layer to see its **Status**. Its switch is available before input
+messages arrive and retains its saved visibility when switching recordings.
+Use a frame that is meaningful for the recording, such as `map` in the example.
+
+An empty `inputs` object creates a zero-input processor. Declare
+`requiredInputs: ["left", "right"]` on an output that needs both named inputs.
+The host distinguishes missing Topics from Topics waiting for messages and
+only subscribes to available inputs while an output is enabled.
+
+Handlers are synchronous, should be pure, and may run separately for each
+subscribed panel. Return a complete SceneUpdate with stable entity IDs,
+zero lifetime, and no explicit deletions. An empty entity list clears an
+output. Named inputs use the latest received message at or before the current
+playback position. Seeks and source changes clear cached inputs and use new
+player backfill. This version exposes current snapshots only, without range
+reads or historical output.

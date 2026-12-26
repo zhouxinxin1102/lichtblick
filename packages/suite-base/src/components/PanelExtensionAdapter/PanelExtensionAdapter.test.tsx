@@ -127,6 +127,58 @@ describe("PanelExtensionAdapter", () => {
     });
     expect(initCount).toBe(1);
   });
+  it("subscribes only to present processor inputs and shares them across outputs", async () => {
+    let catalog: React.ContextType<typeof ExtensionCatalogContext>;
+    const CaptureCatalog = () => {
+      catalog = useContext(ExtensionCatalogContext);
+      return null;
+    };
+    const subscribe = jest.fn();
+    const initPanel = (context: PanelExtensionContext) => {
+      context.subscribe([
+        { topic: "/data-processor/local/demo/combine/first" },
+        { topic: "/data-processor/local/demo/combine/second" },
+      ]);
+    };
+    render(
+      <ThemeProvider isDark>
+        <MockPanelContextProvider>
+          <PanelSetup
+            fixture={{
+              topics: [{ name: "/left", schemaName: "demo.Input" }],
+              setSubscriptions: subscribe,
+            }}
+          >
+            <CaptureCatalog />
+            <PanelExtensionAdapter config={{}} saveConfig={() => {}} initPanel={initPanel} />
+          </PanelSetup>
+        </MockPanelContextProvider>
+      </ThemeProvider>,
+    );
+    const output = {
+      semanticLayer: { id: "demo", displayName: { en: "Demo" }, groupPath: [] },
+      process: () => ({ entities: [] }),
+    };
+    await act(async () => {
+      catalog?.setState({
+        dataProcessors: [
+          {
+            id: "combine",
+            extensionId: "demo",
+            extensionNamespace: "local",
+            inputs: { left: { topic: "/left" }, right: { topic: "/right" } },
+            outputs: { first: output, second: output },
+          },
+        ],
+      });
+    });
+    await waitFor(() => {
+      expect(subscribe).toHaveBeenLastCalledWith(expect.any(String), [
+        { topic: "/left", preloadType: "partial" },
+      ]);
+    });
+  });
+
   it.each([
     true,
     false,

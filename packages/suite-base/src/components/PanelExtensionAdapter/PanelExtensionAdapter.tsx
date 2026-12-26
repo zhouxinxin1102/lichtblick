@@ -43,6 +43,7 @@ import { useAlertsActions } from "@lichtblick/suite-base/context/AlertsContext";
 import { useAppConfiguration } from "@lichtblick/suite-base/context/AppConfigurationContext";
 import {
   ExtensionCatalog,
+  RegisteredDataProcessor,
   getExtensionPanelSettings,
   useExtensionCatalog,
 } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
@@ -71,6 +72,7 @@ import { maybeCast } from "@lichtblick/suite-base/util/maybeCast";
 import { getTelemetry } from "@lichtblick/suite-base/util/telemetry";
 
 import { PanelConfigVersionError } from "./PanelConfigVersionError";
+import { resolveProcessorOutputs } from "./dataProcessors";
 import { resolveDerivedTopics } from "./derivedTopics";
 import {
   buildPanelTelemetryLabels,
@@ -121,6 +123,7 @@ function resolveSubscribePayloads(
   subscriptions: readonly Subscription[],
   sortedTopics: readonly PlayerTopic[],
   messageConverters: readonly InstalledMessageConverter[] | undefined,
+  dataProcessors: readonly RegisteredDataProcessor[] | undefined,
 ): InternalSubscribePayload[] {
   const topicToSchemaNameMap = new Map(sortedTopics.map((topic) => [topic.name, topic.schemaName]));
   const derivedTopics = resolveDerivedTopics(sortedTopics, messageConverters);
@@ -130,12 +133,23 @@ function resolveSubscribePayloads(
     messageConverters,
   );
 
-  return subscriptions.map((item): InternalSubscribePayload => {
+  const processorOutputs = resolveProcessorOutputs(sortedTopics, dataProcessors, derivedTopics);
+  const processorInputs = new Set<string>();
+  const resolved = subscriptions.flatMap((item): InternalSubscribePayload[] => {
+    const processorOutput = processorOutputs.get(item.topic);
+    if (processorOutput != undefined) {
+      for (const { topic } of Object.values(processorOutput.processor.inputs)) {
+        if (topicToSchemaNameMap.has(topic)) {
+          processorInputs.add(topic);
+        }
+      }
+      return [];
+    }
     const preloadType = item.preload === true ? "full" : "partial";
     const derived = derivedTopics.get(item.topic);
     const sourceTopic = derived?.sourceTopic.name ?? item.topic;
     if (item.preload === true || item.sampling?.mode !== "latest-per-render-tick") {
-      return { topic: sourceTopic, preloadType };
+      return [{ topic: sourceTopic, preloadType }];
     }
 
     const converter =
@@ -148,13 +162,19 @@ function resolveSubscribePayloads(
         (topicSchemaName != undefined && topicSchemaName === item.convertTo));
     const samplingAllowed = isNativePath ? false : converter?.supportsLatestPerRenderTick === true;
 
-    return {
-      topic: sourceTopic,
-      preloadType,
-      samplingRequest: samplingAllowed ? item.sampling : undefined,
-      samplingAuthorized: samplingAllowed ? true : undefined,
-    };
+    return [
+      {
+        topic: sourceTopic,
+        preloadType,
+        samplingRequest: samplingAllowed ? item.sampling : undefined,
+        samplingAuthorized: samplingAllowed ? true : undefined,
+      },
+    ];
   });
+  for (const topic of processorInputs) {
+    resolved.push({ topic, preloadType: "partial" });
+  }
+  return resolved;
 }
 
 type VersionedPanelConfig = Record<string, unknown> & { [VERSION_CONFIG_KEY]: number };
@@ -258,6 +278,8 @@ function PanelExtensionAdapter(
   const [watchedFields, setWatchedFields] = useState(new Set<keyof BuiltinRenderState>());
   const messageConverters = useExtensionCatalog(selectInstalledMessageConverters);
   const messageConvertersRef = useLatest(messageConverters);
+  const dataProcessors = useExtensionCatalog((state) => state.dataProcessors);
+  const dataProcessorsRef = useLatest(dataProcessors);
 
   const [localSubscriptions, setLocalSubscriptions] = useState<Subscription[]>([]);
   const logicalSubscriptionsRef = useRef<Subscription[]>([]);
@@ -265,6 +287,7 @@ function PanelExtensionAdapter(
     subscriptions: readonly Subscription[];
     topics: readonly PlayerTopic[];
     converters: readonly InstalledMessageConverter[] | undefined;
+    processors: readonly RegisteredDataProcessor[] | undefined;
   }>();
 
   const [appSettings, setAppSettings] = useState(new Map<string, AppSettingValue>());
@@ -319,7 +342,8 @@ function PanelExtensionAdapter(
     if (
       previous?.subscriptions === subscriptions &&
       previous.topics === topics &&
-      previous.converters === messageConverters
+      previous.converters === messageConverters &&
+      previous.processors === dataProcessors
     ) {
       return;
     }
@@ -327,12 +351,20 @@ function PanelExtensionAdapter(
       subscriptions,
       topics,
       converters: messageConverters,
+      processors: dataProcessors,
     };
     getMessagePipelineContext().setSubscriptions(
       panelId,
-      resolveSubscribePayloads(subscriptions, topics, messageConverters),
+      resolveSubscribePayloads(subscriptions, topics, messageConverters, dataProcessors),
     );
-  }, [getMessagePipelineContext, localSubscriptions, messageConverters, panelId, sortedTopics]);
+  }, [
+    getMessagePipelineContext,
+    localSubscriptions,
+    messageConverters,
+    dataProcessors,
+    panelId,
+    sortedTopics,
+  ]);
 
   // initRenderStateBuilder render produces a function which computes the latest render state from a set of inputs
   // Spiritually its like a reducer
@@ -413,6 +445,7 @@ function PanelExtensionAdapter(
       globalVariables,
       hoverValue,
       messageConverters,
+      dataProcessors,
       playerState,
       sharedPanelState,
       sortedTopics,
@@ -495,6 +528,7 @@ function PanelExtensionAdapter(
     hoverValue,
     localSubscriptions,
     messageConverters,
+    dataProcessors,
     messageEvents,
     panelId,
     pauseFrame,
@@ -665,16 +699,23 @@ function PanelExtensionAdapter(
 
         const pipeline = getMessagePipelineContext();
         const currentConverters = messageConvertersRef.current;
+        const currentProcessors = dataProcessorsRef.current;
         logicalSubscriptionsRef.current = localSubs;
         lastSubscriptionResolutionRef.current = {
           subscriptions: localSubs,
           topics: pipeline.sortedTopics,
           converters: currentConverters,
+          processors: currentProcessors,
         };
         setLocalSubscriptions(localSubs);
         pipeline.setSubscriptions(
           panelId,
-          resolveSubscribePayloads(localSubs, pipeline.sortedTopics, currentConverters),
+          resolveSubscribePayloads(
+            localSubs,
+            pipeline.sortedTopics,
+            currentConverters,
+            currentProcessors,
+          ),
         );
       },
 
@@ -747,6 +788,7 @@ function PanelExtensionAdapter(
           subscriptions: logicalSubscriptionsRef.current,
           topics: getMessagePipelineContext().sortedTopics,
           converters: messageConvertersRef.current,
+          processors: dataProcessorsRef.current,
         };
         setLocalSubscriptions([]);
         setSubscriptions(panelId, []);

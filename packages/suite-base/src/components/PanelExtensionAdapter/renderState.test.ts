@@ -1623,3 +1623,133 @@ it("carries registered demo layers and exact origins through discovery", () => {
     { derivedOrigin, semanticLayer: { id: "demo.objects.labels" } },
   ]);
 });
+
+it("discovers processor outputs before messages and advances independent snapshots through seek and source changes", () => {
+  const semanticLayer = {
+    id: "demo",
+    displayName: { en: "Demo" },
+    groupPath: [{ id: "processors", displayName: { en: "Processors" } }],
+  };
+  const makeScene = (id: string) => ({ entities: [{ id, frame_id: "map" }], deletions: [] });
+  const stateless = jest.fn(() => makeScene("reference"));
+  const { dataProcessors } = buildContributionPoints(ExtensionBuilder.extensionInfo(), {
+    activate(context) {
+      context.registerDataProcessor({
+        id: "reference",
+        inputs: {},
+        outputs: { scene: { semanticLayer, process: stateless } },
+      });
+      context.registerDataProcessor({
+        id: "combined",
+        inputs: { left: { topic: "/left" }, right: { topic: "/right" } },
+        outputs: {
+          fallback: {
+            semanticLayer,
+            process: ({ inputs }) => makeScene(inputs.left ? "measured" : "default"),
+          },
+          joined: {
+            semanticLayer,
+            requiredInputs: ["left", "right"],
+            process: ({ inputs }) => {
+              if (inputs.right?.message === "bad") {
+                throw new Error("Cannot combine inputs");
+              }
+              return makeScene("joined");
+            },
+          },
+        },
+      });
+    },
+  });
+  const { buildRenderState, input } = setup({
+    watchedFields: new Set(["topics", "currentFrame", "didSeek"]),
+    dataProcessors,
+  });
+  const initial = buildRenderState(input)!;
+  const [reference, fallback, joined] = initial.topics!.map((topic) => topic.name);
+  expect(initial.topics?.map((topic) => topic.processorOrigin?.status)).toEqual([
+    "Off",
+    "Off",
+    "Off",
+  ]);
+  const subscriptions = [reference!, fallback!, joined!].map((topic) => ({ topic }));
+  const makeFrame = (topic: string, message: string, sec = 2) => ({
+    topic,
+    receiveTime: { sec, nsec: 0 },
+    schemaName: "demo.Input",
+    sizeInBytes: 1,
+    message,
+  });
+  const left = { name: "/left", schemaName: "demo.Input" };
+  const right = { name: "/right", schemaName: "demo.Input" };
+  const playback = (playerId: string, lastSeekTime: number) =>
+    PlayerBuilder.playerState({
+      playerId,
+      presence: PlayerPresence.PRESENT,
+      activeData: PlayerBuilder.activeData({ currentTime: { sec: 2, nsec: 0 }, lastSeekTime }),
+    });
+  const step = (overrides: Partial<BuilderRenderStateInput> = {}) =>
+    buildRenderState({ ...input, playerState: playback("first", 1), subscriptions, ...overrides });
+  const statuses = (state: ReturnType<typeof step>) =>
+    state?.topics
+      ?.filter((topic) => topic.processorOrigin)
+      .map((topic) => topic.processorOrigin?.status);
+
+  const missing = step();
+  expect(statuses(missing)).toEqual([
+    "Output available",
+    "Output available",
+    "Missing topic: /left, /right",
+  ]);
+  expect(missing?.currentFrame?.map((event) => event.message)).toEqual([
+    makeScene("reference"),
+    makeScene("default"),
+  ]);
+  const waiting = step({ sortedTopics: [left, right], currentFrame: [makeFrame("/left", "size")] });
+  expect(statuses(waiting)).toEqual([
+    "Output available",
+    "Output available",
+    "Waiting for messages: /right",
+  ]);
+  expect(waiting?.currentFrame?.map((event) => event.message)).toEqual([makeScene("measured")]);
+  expect(stateless).toHaveBeenCalledTimes(1);
+
+  const ready = step({ sortedTopics: [left, right], currentFrame: [makeFrame("/right", "value")] });
+  expect(statuses(ready)).toEqual(["Output available", "Output available", "Output available"]);
+  expect(ready?.currentFrame?.at(-1)).toMatchObject({
+    topic: joined,
+    message: makeScene("joined"),
+    sceneUpdateMode: "snapshot",
+  });
+  expect(ready?.currentFrame?.at(-1)?.originalMessageEvent).toBeUndefined();
+
+  const failed = step({ sortedTopics: [left, right], currentFrame: [makeFrame("/right", "bad")] });
+  expect(statuses(failed)?.at(-1)).toBe("Cannot combine inputs");
+  expect(failed?.currentFrame?.at(-1)?.message).toEqual({ entities: [], deletions: [] });
+
+  const recovered = step({
+    sortedTopics: [left, right],
+    currentFrame: [makeFrame("/right", "value")],
+  });
+  expect(statuses(recovered)?.at(-1)).toBe("Output available");
+
+  const afterSeek = step({
+    sortedTopics: [left, right],
+    playerState: playback("first", 2),
+    currentFrame: [makeFrame("/right", "future", 3)],
+  });
+  expect(statuses(afterSeek)?.at(-1)).toBe("Waiting for messages: /left, /right");
+  expect(afterSeek?.currentFrame?.find((event) => event.topic === joined)?.message).toEqual({
+    entities: [],
+    deletions: [],
+  });
+  expect(afterSeek?.currentFrame?.find((event) => event.topic === fallback)?.message).toEqual(
+    makeScene("default"),
+  );
+
+  const switched = step({ playerState: playback("second", 1) });
+  expect(statuses(switched)?.at(-1)).toBe("Missing topic: /left, /right");
+  expect(
+    switched?.topics?.filter((topic) => topic.processorOrigin).map((topic) => topic.name),
+  ).toEqual([reference, fallback, joined]);
+});

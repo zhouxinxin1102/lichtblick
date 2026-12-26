@@ -308,6 +308,22 @@ describe("3D Renderer", () => {
       };
     }
 
+    it("clears a processor scene when the next snapshot is invalid", () => {
+      const { renderer, flush, ids } = setup();
+      renderer.setTopics(
+        topics.map((topic) => ({
+          ...topic,
+          processorOrigin: { extensionId: "demo", status: "Output available" },
+        })),
+      );
+      flush(frame("A"));
+      expect(ids()).toBe("A");
+      flush({ ...frame("B"), message: { entities: [{ id: "B", lifetime: { sec: 1, nsec: 0 } }] } });
+      expect(ids()).toBe("");
+      expect(renderer.settings.errors.errors.errorAtPath(["topics", "geometry"])).toBeDefined();
+      renderer.dispose();
+    });
+
     it("isolates semantic group updates from native topics and other panels", () => {
       const { renderer, flush, ids } = setup();
       const second = setup().renderer;
