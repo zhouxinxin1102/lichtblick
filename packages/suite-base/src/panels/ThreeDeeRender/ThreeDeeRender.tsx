@@ -36,6 +36,7 @@ import {
 import {
   FRAME_TRANSFORM_DATATYPES,
   FRAME_TRANSFORMS_DATATYPES,
+  SCENE_UPDATE_DATATYPES,
 } from "@lichtblick/suite-base/panels/ThreeDeeRender/foxglove";
 import {
   TF_DATATYPES,
@@ -65,6 +66,7 @@ import { PublishClickEventMap, PublishClickType } from "./renderables/PublishCli
 import { DEFAULT_PUBLISH_SETTINGS } from "./renderables/PublishSettings";
 import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
 import { projectLayers } from "./semanticLayers";
+import { topicIsConvertibleToSchema } from "./topicIsConvertibleToSchema";
 import { Shared3DPanelState, ThreeDeeRenderProps } from "./types";
 
 /**
@@ -127,6 +129,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
       scene: partialConfig?.scene ?? {},
       transforms,
       topics: partialConfig?.topics ?? {},
+      semanticLayerOrganization: partialConfig?.semanticLayerOrganization,
       layers: partialConfig?.layers ?? {},
       publish,
       // deep partial on config, makes gradient tuple type [string | undefined, string | undefined]
@@ -360,6 +363,8 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     setFocusedSettingsPath(["topics", topic]);
   }, []);
 
+  const semanticLayerOrganization = config.semanticLayerOrganization;
+
   // Rebuild the settings sidebar tree as needed
   useEffect(() => {
     const tree = projectLayers(
@@ -368,14 +373,54 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
       focusedSettingsPath,
       actionHandler,
       (names, value) => {
-        const extension = renderer?.sceneExtensions.get(FoxgloveSceneEntities.extensionId);
-        if (extension instanceof FoxgloveSceneEntities) {
-          extension.setLayerVisibility(names, value);
+        if (!renderer) {
+          return;
+        }
+        const sceneEntities = renderer.sceneExtensions.get(FoxgloveSceneEntities.extensionId);
+        const sceneTopics: string[] = [];
+        for (const name of names) {
+          const topic = renderer.topicsByName?.get(name);
+          if (
+            sceneEntities instanceof FoxgloveSceneEntities &&
+            topic &&
+            topicIsConvertibleToSchema(topic, SCENE_UPDATE_DATATYPES)
+          ) {
+            sceneTopics.push(name);
+          } else {
+            renderer.settings.handleAction({
+              action: "update",
+              payload: {
+                path: ["topics", name, "visible"],
+                input: "boolean",
+                value: value.visible,
+              },
+            });
+          }
+        }
+        if (sceneEntities instanceof FoxgloveSceneEntities && sceneTopics.length > 0) {
+          sceneEntities.setLayerVisibility(sceneTopics, value);
         }
       },
+      semanticLayerOrganization,
+      interfaceMode === "3d"
+        ? (update) => {
+            renderer?.updateConfig((draft) => {
+              update((draft.semanticLayerOrganization ??= {}));
+            });
+          }
+        : undefined,
     );
     context.updatePanelSettingsEditor({ ...tree, enableFilter: true });
-  }, [actionHandler, context, focusedSettingsPath, settingsTree, interfaceMode, topics, renderer]);
+  }, [
+    actionHandler,
+    context,
+    focusedSettingsPath,
+    settingsTree,
+    interfaceMode,
+    topics,
+    renderer,
+    semanticLayerOrganization,
+  ]);
 
   // Update the renderer's reference to `config` when it changes. Note that this does *not*
   // automatically update the settings tree.
