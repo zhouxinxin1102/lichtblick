@@ -33,6 +33,8 @@ export type BaseUserData = {
   topic?: string;
 };
 
+export type AnyRenderable = Renderable<BaseUserData, IRenderer | undefined>;
+
 /**
  * Renderables are generic THREE.js scene graph entities with additional
  * properties from `BaseUserData` that allow coordinate frame transforms to
