@@ -12,6 +12,25 @@ import { RecordedSession } from "../players/IterablePlayer/RecordedSource/Record
 
 const factories = new WeakMap<RegisteredRecordedSource, IDataSourceFactory>();
 
+function publicOrigin(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    if (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      url.pathname === "/"
+    ) {
+      return url.origin;
+    }
+  } catch {
+    // Invalid origins remain private. The source can report its own validation errors.
+  }
+  return undefined;
+}
+
 function factory(registration: RegisteredRecordedSource): IDataSourceFactory {
   const existing = factories.get(registration);
   if (existing) {
@@ -22,6 +41,14 @@ function factory(registration: RegisteredRecordedSource): IDataSourceFactory {
   const sourceId = ["recorded", namespace ?? "local", extensionId, id]
     .map(encodeURIComponent)
     .join(":");
+  const publicFields = fields.filter(
+    (field) =>
+      field.secret !== true &&
+      field.id !== "urls" &&
+      field.id !== "eventId" &&
+      (field.urlPersistence === "origin" || typeof field.urlPersistence?.validate === "function"),
+  );
+
   const source: IDataSourceFactory = {
     id: sourceId,
     type: "connection",
@@ -41,8 +68,36 @@ function factory(registration: RegisteredRecordedSource): IDataSourceFactory {
         }),
       ),
     },
-    initialize({ params, metricsCollector }) {
-      const options = Object.fromEntries(fields.map((field) => [field.id, params?.[field.id]]));
+    initialize({ params, metricsCollector, fromUrl }) {
+      const publicParams: Record<string, string> = {};
+      for (const field of publicFields) {
+        const value = params?.[field.id];
+        if (typeof value !== "string" || value.trim() === "") {
+          continue;
+        }
+        try {
+          const policy = field.urlPersistence;
+          const serialized =
+            policy === "origin"
+              ? publicOrigin(value)
+              : policy?.validate(value) === true
+                ? value
+                : undefined;
+          if (serialized != undefined) {
+            publicParams[field.id] = serialized;
+          }
+        } catch {
+          // A failing extension validator must not expose the field or prevent manual opening.
+        }
+      }
+      const options =
+        fromUrl === true && publicFields.length > 0
+          ? publicParams
+          : Object.fromEntries(
+              fields
+                .filter((field) => fromUrl !== true || field.secret !== true)
+                .map((field) => [field.id, params?.[field.id]]),
+            );
       const session = new RecordedSession(
         workerSource,
         options,
@@ -61,7 +116,16 @@ function factory(registration: RegisteredRecordedSource): IDataSourceFactory {
           void session.terminate();
         }
       }
-      return new RecordedPlayer({ sourceId, source: session, name: displayName, metricsCollector });
+      return new RecordedPlayer({
+        sourceId,
+        source: session,
+        name: displayName,
+        metricsCollector,
+        urlParams:
+          publicFields.length > 0 && Object.keys(publicParams).length === publicFields.length
+            ? publicParams
+            : undefined,
+      });
     },
   };
   factories.set(registration, source);

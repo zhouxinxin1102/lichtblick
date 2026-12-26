@@ -709,6 +709,12 @@ export type RecordedSourceRegistration = {
     placeholder?: string;
     description?: string;
     secret?: boolean;
+    /**
+     * Opt into saving and restoring a public field through the page URL.
+     * "origin" accepts only an HTTP(S) origin. A custom validator must accept
+     * only public identifiers that cannot contain credentials or signed URLs.
+     */
+    urlPersistence?: "origin" | { validate: (value: string) => boolean };
     /** Render as a text area. Secret fields are always single-line. */
     multiline?: boolean;
   }[];

@@ -24,6 +24,7 @@ import { PlayerPresence, PlayerState } from "../players/types";
 import { buildContributionPoints } from "../providers/helpers/buildContributionPoints";
 import { IdbExtensionLoader } from "../services/extension/IdbExtensionLoader";
 import ExtensionBuilder from "../testing/builders/ExtensionBuilder";
+import { parseAppURLState, updateAppURLState } from "../util/appURLState";
 
 const build = jest.requireActual<() => Promise<Uint8Array>>(
   "../../../../examples/recorded-source/build.cjs",
@@ -132,7 +133,7 @@ it("installs the external demo, opens its form parameters and seeks through Coml
   }
 });
 
-it("installs the Range MCAP FOXE and uses the player timeline for seek and subscriptions", async () => {
+it("installs the Range MCAP FOXE and restores two remote files from a URL before seeking and playing", async () => {
   const { build: buildRangeMcap } = jest.requireActual<{ build: () => Promise<Uint8Array> }>(
     "../../../../examples/range-mcap/build.cjs",
   );
@@ -150,18 +151,32 @@ it("installs the Range MCAP FOXE and uses the player timeline for seek and subsc
     formConfig: { fields: [{ id: "endpoint" }, { id: "objects", multiline: true }] },
   });
 
-  const mock = createMockRangeServer(await createFixtures());
+  const files = await createFixtures();
+  const specialPath = "cos://demo/感知 & #2.mcap";
+  files.set(specialPath, files.get("cos://demo/right")!);
+  files.delete("cos://demo/right");
+  const mock = createMockRangeServer(files);
   await new Promise<void>((resolve, reject) => {
     mock.once("error", reject);
     mock.listen(0, "127.0.0.1", resolve);
   });
   const original = globalThis.Worker;
   globalThis.Worker = jest.fn(channel) as unknown as typeof Worker;
+  const params = {
+    endpoint: "http://127.0.0.1:" + String((mock.address() as AddressInfo).port),
+    objects: "cos://demo/left\n" + specialPath,
+  };
+  const link = updateAppURLState(new URL("http://localhost/?layout=test"), {
+    ds: factory!.id,
+    dsParams: params,
+  });
+  const parsed = parseAppURLState(new URL(link.href));
+  expect(parsed?.ds).toBe(factory!.id);
+  expect(parsed?.dsParams).toEqual(params);
+  expect(link.searchParams.get("layout")).toBe("test");
   const player = factory!.initialize({
-    params: {
-      endpoint: "http://127.0.0.1:" + String((mock.address() as AddressInfo).port),
-      objects: "cos://demo/left\ncos://demo/right",
-    },
+    params: parsed?.dsParams,
+    fromUrl: true,
     metricsCollector: new NoopMetricsCollector(),
   }) as IterablePlayer;
   try {
@@ -172,7 +187,7 @@ it("installs the Range MCAP FOXE and uses the player timeline for seek and subsc
     mock.on("request", () => {
       readCount++;
     });
-    player.setListener(async (state) => {
+    const onState = async (state: PlayerState) => {
       lastState = state;
       if (state.presence === PlayerPresence.ERROR) {
         received.reject(new Error(state.alerts?.map((alert) => alert.message).join(", ")));
@@ -182,7 +197,8 @@ it("installs the Range MCAP FOXE and uses the player timeline for seek and subsc
       if (values.includes(expected)) {
         received.resolve();
       }
-    });
+    };
+    player.setListener(onState);
     async function waitForValue() {
       const timeout = setTimeout(() => {
         received.reject(
@@ -200,6 +216,7 @@ it("installs the Range MCAP FOXE and uses the player timeline for seek and subsc
 
     player.setSubscriptions([{ topic: "/left" }]);
     await waitForValue();
+    expect(lastState?.urlState?.parameters).toEqual(params);
     received = signal();
     expected = 50;
     player.seekPlayback({ sec: 6, nsec: 0 });
@@ -234,6 +251,57 @@ it("installs the Range MCAP FOXE and uses the player timeline for seek and subsc
     await loader.uninstallExtension(info.id);
   }
 }, 30_000);
+
+it.each([
+  { endpoint: "https://example.test", expected: { endpoint: "https://example.test" } },
+  { endpoint: "https://example.test/?signature=private", expected: undefined },
+])("omits secrets, private fields, and signed endpoints from player URL state", async ({
+  endpoint,
+  expected,
+}) => {
+  const [factory] = withRecordedSources(
+    [],
+    [
+      {
+        apiVersion: 1,
+        extensionId: "test",
+        id: "redaction",
+        displayName: "Redaction",
+        description: "Test source",
+        fields: [
+          { id: "endpoint", label: "Endpoint", urlPersistence: "origin" },
+          { id: "token", label: "Token", secret: true, urlPersistence: { validate: () => true } },
+          { id: "internal", label: "Internal" },
+        ],
+        workerSource: `exports.createSource = () => ({
+          ${metadata},
+          async *messageIterator() {},
+          async getBackfillMessages() { return []; }
+        });`,
+      },
+    ],
+  );
+  const original = globalThis.Worker;
+  globalThis.Worker = jest.fn(channel) as unknown as typeof Worker;
+  const player = factory!.initialize({
+    params: { endpoint, token: "secret", internal: "private" },
+    metricsCollector: new NoopMetricsCollector(),
+  }) as IterablePlayer;
+  try {
+    const state = await new Promise<PlayerState>((resolve) => {
+      player.setListener(async (value) => {
+        if (value.presence === PlayerPresence.PRESENT) {
+          resolve(value);
+        }
+      });
+    });
+    expect(state.urlState?.parameters).toEqual(expected);
+  } finally {
+    player.close();
+    await player.isClosed;
+    globalThis.Worker = original;
+  }
+});
 
 it("forwards explicitly safe recorded-source errors and masks other details", async () => {
   for (const [name, expected] of [

@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import * as _ from "lodash-es";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useDebounce } from "use-debounce";
 
 import { useDeepMemo } from "@lichtblick/hooks";
@@ -26,7 +26,7 @@ const selectSelectedEventId = (store: EventsStore) => store.selectedEventId;
 
 function updateUrl(newState: AppURLState) {
   const newStateUrl = updateAppURLState(new URL(window.location.href), newState);
-  window.history.replaceState(undefined, "", decodeURIComponent(newStateUrl.href));
+  window.history.replaceState(undefined, "", newStateUrl.href);
 }
 
 /**
@@ -38,6 +38,7 @@ export function useStateToURLSynchronization(): void {
   const canSeek = useMessagePipeline(selectCanSeek);
   const currentTime = useMessagePipeline(selectCurrentTime);
   const [debouncedCurrentTime] = useDebounce(currentTime, 500, { maxWait: 500 });
+  const hadPlayerUrlState = useRef(false);
   const selectedEventId = useEvents(selectSelectedEventId);
 
   // Sync current time with the url.
@@ -50,15 +51,21 @@ export function useStateToURLSynchronization(): void {
   // Sync player state with the url.
   // When an mcap-bundle lookup key is present, skip writing ds/dsParams to avoid URL length issues.
   useEffect(() => {
-    if (stablePlayerUrlState == undefined) {
-      return;
-    }
-
     const currentUrl = new URL(globalThis.location.href);
     if (currentUrl.searchParams.get("mcap-bundle")) {
       return;
     }
 
+    if (stablePlayerUrlState == undefined) {
+      // Leave the incoming deep link intact until the first source finishes loading.
+      if (hadPlayerUrlState.current) {
+        hadPlayerUrlState.current = false;
+        updateUrl({ ds: undefined, dsParams: {} });
+      }
+      return;
+    }
+
+    hadPlayerUrlState.current = true;
     updateUrl({
       ds: stablePlayerUrlState.sourceId,
       dsParams: _.pickBy(

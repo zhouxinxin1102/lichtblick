@@ -633,10 +633,11 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
 
     // Apply any available data source args
     if (unappliedSourceArgs.ds) {
-      log.debug("Initialising source from url", unappliedSourceArgs);
+      log.debug("Initialising source from url");
       selectSource(unappliedSourceArgs.ds, {
         type: "connection",
         params: unappliedSourceArgs.dsParams,
+        fromUrl: true,
         sourceMetadata: unappliedSourceArgs.sourceMetadata,
       });
       selectEvent(unappliedSourceArgs.dsParams?.eventId);

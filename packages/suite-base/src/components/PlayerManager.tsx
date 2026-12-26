@@ -23,6 +23,7 @@ import {
   useLayoutEffect,
   useSyncExternalStore,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useLatest, useMountedState } from "react-use";
@@ -124,7 +125,8 @@ export default function PlayerManager(
     () => extensionCatalogContext?.getState().recordedSources,
   );
   const playerSources = useMemo(
-    () => withRecordedSources(withDataLoaders(props.playerSources, loaders ?? []), registrations ?? []),
+    () =>
+      withRecordedSources(withDataLoaders(props.playerSources, loaders ?? []), registrations ?? []),
     [props.playerSources, loaders, registrations],
   );
   useEffect(() => {
@@ -186,8 +188,10 @@ export default function PlayerManager(
     }
   }, [playerSources, selectedSource]);
 
+  const latestSourceSelection = useRef(0);
   const selectSource = useCallback(
     async (sourceId: string, args?: DataSourceArgs) => {
+      const selection = ++latestSourceSelection.current;
       log.debug(`Select Source: ${sourceId}`);
 
       const matchesSource = (source: IDataSourceFactory) =>
@@ -205,7 +209,7 @@ export default function PlayerManager(
         } catch (error) {
           log.error(error);
         }
-        if (!isMounted()) {
+        if (!isMounted() || selection !== latestSourceSelection.current) {
           return;
         }
         const catalog = extensionCatalogContext.getState();
@@ -245,6 +249,7 @@ export default function PlayerManager(
             const newPlayer = foundSource.initialize({
               metricsCollector,
               params: args.params,
+              fromUrl: args.fromUrl,
               sourceMetadata: args.sourceMetadata,
             });
             setBasePlayer(newPlayer);
@@ -276,8 +281,7 @@ export default function PlayerManager(
                 file ??= curFile;
                 fileList.push(curFile);
               }
-              const multiFile =
-                foundSource.supportsMultiFile === true && fileList.length > 1;
+              const multiFile = foundSource.supportsMultiFile === true && fileList.length > 1;
 
               const newPlayer = foundSource.initialize({
                 file: multiFile ? undefined : file,

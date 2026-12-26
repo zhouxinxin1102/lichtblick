@@ -53,12 +53,12 @@ describe("useStateToURLSynchronization", () => {
     expect(spy).toHaveBeenCalledWith(
       undefined,
       "",
-      "http://localhost/?time=1970-01-01T00:00:01.000000001Z",
+      "http://localhost/?time=1970-01-01T00%3A00%3A01.000000001Z",
     );
     expect(spy).toHaveBeenLastCalledWith(
       undefined,
       "",
-      "http://localhost/?ds=test-source&ds.a=one&ds.b=two&time=1970-01-01T00:00:01.000000001Z",
+      "http://localhost/?ds=test-source&ds.a=one&ds.b=two&time=1970-01-01T00%3A00%3A01.000000001Z",
     );
 
     (useMessagePipeline as jest.Mock).mockImplementation((selector) =>
@@ -79,8 +79,36 @@ describe("useStateToURLSynchronization", () => {
     expect(spy).toHaveBeenLastCalledWith(
       undefined,
       "",
-      "http://localhost/?ds=test-source2&ds.b=two&ds.c=three&time=1970-01-01T00:00:01.000000001Z",
+      "http://localhost/?ds=test-source2&ds.b=two&ds.c=three&time=1970-01-01T00%3A00%3A01.000000001Z",
     );
+  });
+
+  it("keeps a startup link intact, round-trips file names, and clears params when the source closes", () => {
+    window.history.replaceState({}, "", "/?layout=demo&ds=recorded&ds.objects=old");
+    const mockPipeline = useMessagePipeline as jest.Mock;
+    mockPipeline.mockImplementation((selector) => selector({ playerState: { capabilities: [] } }));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <EventsProvider>{children}</EventsProvider>
+    );
+    const { rerender } = renderHook(useStateToURLSynchronization, { wrapper });
+    expect(new URL(window.location.href).searchParams.get("ds.objects")).toBe("old");
+
+    const objects = "cos://demo/道路 & #1%25.mcap\ncos://demo/right";
+    mockPipeline.mockImplementation((selector) =>
+      selector({
+        playerState: {
+          capabilities: [],
+          urlState: { sourceId: "recorded", parameters: { objects } },
+        },
+      }),
+    );
+    rerender();
+    expect(new URL(window.location.href).searchParams.get("ds.objects")).toBe(objects);
+
+    mockPipeline.mockImplementation((selector) => selector({ playerState: { capabilities: [] } }));
+    rerender();
+    expect(new URL(window.location.href).searchParams.toString()).toBe("layout=demo");
+    window.history.replaceState({}, "", "/");
   });
 
   it("suppresses ds param writeback when mcap-bundle is present in the URL", () => {

@@ -75,14 +75,19 @@ async function build() {
   );
   zip.file(
     "dist/extension.js",
-    "module.exports.activate = ctx => ctx.registerRecordedSource(" +
+    "const registration = " +
       JSON.stringify({
         apiVersion: 1,
         id: "range-mcap",
         displayName,
         description: "Play indexed MCAP objects together on one timeline",
         fields: [
-          { id: "endpoint", label: "OSS Range service origin", placeholder: "http://127.0.0.1:8792" },
+          {
+            id: "endpoint",
+            label: "OSS Range service origin",
+            urlPersistence: "origin",
+            placeholder: "http://127.0.0.1:8792",
+          },
           {
             id: "objects",
             label: "Object references (one per line)",
@@ -92,9 +97,22 @@ async function build() {
         ],
         workerSource: await buildWorker(),
       }) +
-      ");",
+      "; registration.fields[1].urlPersistence = { validate: " +
+      publicObjectReferences.toString() +
+      " }; module.exports.activate = ctx => ctx.registerRecordedSource(registration);",
   );
   return await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
+
+function publicObjectReferences(value) {
+  const references = value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return (
+    references.length > 0 &&
+    references.every((reference) => /^cos:\/\/[^/\s?#]+\/.+$/.test(reference))
+  );
 }
 
 if (require.main === module) {
