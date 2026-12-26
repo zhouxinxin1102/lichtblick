@@ -530,3 +530,57 @@ it.each([
   );
   expect(output).toEqual([]);
 });
+
+it("associates reordered image annotations with the explicitly named objects", () => {
+  const source = { name: "/objects", schemaName: "Objects" };
+  const input = MessageEventBuilder.messageEvent({
+    topic: source.name,
+    schemaName: source.schemaName,
+    message: { objects: [{ id: "A" }, { id: "B" }, { id: "C" }] },
+  });
+  const delayed: (() => void)[] = [];
+  const emitAlert = jest.fn();
+  const { topicSchemaConverters } = collateTopicSchemaConversions(
+    [{ topic: "/objects/boxes" }, { topic: "/objects/legacy" }],
+    [source],
+    [
+      {
+        fromSchemaName: source.schemaName,
+        toSchemaName: "foxglove.ImageAnnotations",
+        outputTopicSuffix: "boxes",
+        converter: (_message, _event, _variables, context) => {
+          context?.addAnnotationSource?.(["points", 0], ["objects", 1]);
+          context?.addAnnotationSource?.(["points", 1], ["objects", 0]);
+          context?.addAnnotationSource?.(["texts", 0], ["objects", 0]);
+          delayed.push(() => context?.addAnnotationSource?.(["points", 0], ["objects", 2]));
+          return { points: [{}, {}] };
+        },
+      },
+      {
+        fromSchemaName: source.schemaName,
+        toSchemaName: "foxglove.ImageAnnotations",
+        outputTopicSuffix: "legacy",
+        converter: () => ({ circles: [{}] }),
+      },
+    ],
+  );
+  const converted: MessageEvent[] = [];
+  convertMessage(input, topicSchemaConverters, converted, {}, { sourceEvent: input, emitAlert });
+  delayed.forEach((callback) => {
+    callback();
+  });
+  const boxes = converted.find((event) => event.topic === "/objects/boxes");
+  expect(boxes?.originalMessageEvent).toBe(input);
+  expect(boxes?.annotationSources).toEqual({
+    '["points",0]': [{ path: ["objects", 1] }],
+    '["points",1]': [{ path: ["objects", 0] }],
+  });
+  expect(
+    converted.find((event) => event.topic === "/objects/legacy")?.annotationSources,
+  ).toBeUndefined();
+  expect(emitAlert).toHaveBeenCalledWith(
+    expect.anything(),
+    { severity: "warn", message: "Source reference for unknown annotation" },
+    "annotationSource",
+  );
+});

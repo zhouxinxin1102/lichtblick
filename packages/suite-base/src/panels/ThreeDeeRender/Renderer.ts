@@ -78,7 +78,7 @@ import {
 } from "./normalizeMessages";
 import { CameraStateSettings } from "./renderables/CameraStateSettings";
 import { ImageMode } from "./renderables/ImageMode/ImageMode";
-import { RenderableLineAnnotation } from "./renderables/ImageMode/annotations/RenderableLineAnnotation";
+import { RenderableImageAnnotation } from "./renderables/ImageMode/annotations/RenderableImageAnnotation";
 import { MeasurementTool } from "./renderables/MeasurementTool";
 import { PublishClickTool } from "./renderables/PublishClickTool";
 import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
@@ -1609,7 +1609,14 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.setSelectedRenderable(undefined);
 
     const selections = this.#pickCandidates(cursorCoords, "click");
-    this.#clickedLines = this.#trackLines(selections);
+    this.#clickedAnnotations.clear();
+    this.#pickedImageTopic = this.config.imageMode.imageTopic;
+    this.#pickedCalibrationTopic = this.config.imageMode.calibrationTopic;
+    for (const { renderable } of selections) {
+      if (renderable instanceof RenderableImageAnnotation) {
+        this.#clickedAnnotations.set(renderable, renderable.getAnnotationIdentity());
+      }
+    }
     log.debug(`Clicked ${selections.length} renderable(s)`);
     this.emit("renderablesClicked", selections, cursorCoords, this);
   };
@@ -1717,31 +1724,28 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.updateCustomLayersCount();
   };
 
-  #clickedLines = new Map<RenderableLineAnnotation, unknown>();
-
-  #trackLines(selections: PickedRenderable[]): Map<RenderableLineAnnotation, unknown> {
-    const lines = new Map<RenderableLineAnnotation, unknown>();
-    for (const { renderable } of selections) {
-      if (renderable instanceof RenderableLineAnnotation) {
-        lines.set(renderable, renderable.getAnnotationIdentity());
-      }
-    }
-    return lines;
-  }
+  #clickedAnnotations = new Map<RenderableImageAnnotation, unknown>();
+  #pickedImageTopic?: string;
+  #pickedCalibrationTopic?: string;
 
   #invalidateImagePicks(): void {
-    for (const lines of [this.#clickedLines]) {
-      for (const [line, identity] of lines) {
-        let current: THREE.Object3D | null = line;
-        while (current?.visible === true && current !== this.#scene) {
-          current = current.parent;
-        }
-        if (current === this.#scene && identity === line.getAnnotationIdentity()) {
-          continue;
-        }
-        lines.delete(line);
-        this.invalidateRenderable(line);
+    const sameCamera =
+      this.config.imageMode.imageTopic === this.#pickedImageTopic &&
+      this.config.imageMode.calibrationTopic === this.#pickedCalibrationTopic;
+    for (const [annotation, identity] of this.#clickedAnnotations) {
+      let current: THREE.Object3D | null = annotation;
+      while (current?.visible === true && current !== this.#scene) {
+        current = current.parent;
       }
+      if (
+        sameCamera &&
+        current === this.#scene &&
+        identity === annotation.getAnnotationIdentity()
+      ) {
+        continue;
+      }
+      this.#clickedAnnotations.delete(annotation);
+      this.invalidateRenderable(annotation);
     }
   }
 

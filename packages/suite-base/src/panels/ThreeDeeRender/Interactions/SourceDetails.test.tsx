@@ -261,3 +261,29 @@ it("preserves the view across frames and resets it for the same ID on another de
   expect(screen.queryByText("Copied")).not.toBeInTheDocument();
   clearKnownTreeWarning();
 });
+
+it("shows the source of the selected annotation without displaying a neighboring object", () => {
+  const { frame } = inspection();
+  const annotationPath = ["points", 0];
+  const key = JSON.stringify(annotationPath)!;
+  render(
+    <SourceDetails
+      timezone={undefined}
+      derivedTopic="/boxes"
+      inspection={{
+        annotationPath,
+        entityId: key,
+        frame: {
+          originalMessageEvent: {
+            ...frame.originalMessageEvent!,
+            message: { objects: [{ id: "Neighbor" }, { id: "Selected", confidence: 0.9 }] },
+          },
+          entitySources: { [key]: [{ path: ["objects", 1] }] },
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText("Original source — annotation points / 0")).toBeInTheDocument();
+  expect(screen.getByText('"Selected"')).toBeInTheDocument();
+  expect(screen.queryByText('"Neighbor"')).not.toBeInTheDocument();
+});
