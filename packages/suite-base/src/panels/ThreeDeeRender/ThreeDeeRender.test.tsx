@@ -10,7 +10,7 @@
 import "@testing-library/jest-dom";
 import { act, render, waitFor } from "@testing-library/react";
 
-import { Topic } from "@lichtblick/suite";
+import { Subscription, Topic } from "@lichtblick/suite";
 import { BuiltinPanelExtensionContext } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { useAnalytics } from "@lichtblick/suite-base/context/AnalyticsContext";
 import {
@@ -223,6 +223,58 @@ describe("ThreeDeeRender", () => {
 
     // Then
     expect(container).toBeInTheDocument();
+  });
+
+  it("subscribes to Image semantic projection only when calibration is available", () => {
+    const semanticLayer = {
+      id: "objects",
+      displayName: { en: "Objects" },
+      groupPath: [{ id: "perception", displayName: { en: "Perception" } }],
+    };
+    const derivedOrigin = { sourceTopic: "/input", sourceSchema: "example" };
+    const topics: Topic[] = [
+      { name: "/boxes", schemaName: "foxglove.ImageAnnotations", semanticLayer, derivedOrigin },
+      { name: "/scene", schemaName: "foxglove.SceneUpdate", semanticLayer, derivedOrigin },
+    ];
+    const renderer = createMockRenderer({
+      schemaSubscriptions: new Map([
+        ["foxglove.ImageAnnotations", [{}]],
+        ["foxglove.SceneUpdate", [{}]],
+      ]),
+    });
+    mockedRenderer.mockImplementationOnce(() => renderer as unknown as Renderer);
+    const subscribe = jest.fn<void, [Array<Subscription | string>]>();
+    const context = createMockContext({
+      subscribe,
+      initialState: {
+        topics: { "/scene": { visible: true } },
+        imageMode: {
+          calibrationTopic: "/camera_info",
+          annotations: { "/boxes": { visible: true } },
+        },
+      },
+    });
+    render(<ThreeDeeRender {...setup({ interfaceMode: "image" }, context)} />);
+
+    const subscribedNames = () =>
+      subscribe.mock.lastCall?.[0].map((subscription) =>
+        typeof subscription === "string" ? subscription : subscription.topic,
+      );
+    act(() => {
+      context.onRender!({ topics }, jest.fn());
+    });
+    expect(subscribedNames()).toEqual(["/boxes"]);
+    act(() => {
+      context.onRender!(
+        { topics: [...topics, { name: "/camera_info", schemaName: "foxglove.CameraCalibration" }] },
+        jest.fn(),
+      );
+    });
+    expect(subscribedNames()).toEqual(["/boxes", "/scene"]);
+    act(() => {
+      context.onRender!({ topics }, jest.fn());
+    });
+    expect(subscribedNames()).toEqual(["/boxes"]);
   });
 
   it("renders a canvas element", () => {

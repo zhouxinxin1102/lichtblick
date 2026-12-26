@@ -159,3 +159,83 @@ it("persists nested business groups and routes same-schema topics independently 
   moveTopic("/lanes", "default");
   expect(project().focusedPath).toEqual([...root, 'g[null,"demo","objects"]', "t/lanes"]);
 });
+
+it("routes Image annotations and projected layers through their own settings", () => {
+  const descriptor = (name: string, schemaName: string): Topic => ({
+    name,
+    schemaName,
+    derivedOrigin: { sourceTopic: "/input", sourceSchema: "example", extensionId: "demo" },
+    semanticLayer: {
+      id: "objects",
+      displayName: { en: name },
+      groupPath: [{ id: "perception", displayName: { en: "Perception" } }],
+    },
+  });
+  const a = descriptor("/boxes", "foxglove.ImageAnnotations");
+  const b = descriptor("/other-boxes", "foxglove.ImageAnnotations");
+  const scene = descriptor("/scene", "foxglove.SceneUpdate");
+  const nodes = {
+    topics: {
+      children: { "/scene": { visible: true }, "/native-scene": { visible: false } },
+    },
+    imageAnnotations: {
+      children: {
+        "/boxes": { visible: false },
+        "/other-boxes": { visible: true },
+        "/native-boxes": { visible: false },
+      },
+    },
+  };
+  const dispatch = jest.fn();
+  const setVisibility = jest.fn();
+  const project = (
+    { calibrated }: { calibrated: boolean },
+    focusedPath = ["imageAnnotations", "/boxes"],
+  ) =>
+    projectLayers(
+      nodes,
+      [a, b, scene],
+      focusedPath,
+      dispatch,
+      setVisibility,
+      undefined,
+      undefined,
+      (topic) => {
+        if (topic.schemaName === "foxglove.ImageAnnotations") {
+          return "imageAnnotations";
+        }
+        return calibrated ? "topics" : undefined;
+      },
+    );
+
+  const tree = project({ calibrated: true });
+  expect(Object.keys(tree.nodes.imageAnnotations!.children!)).toEqual(["/native-boxes"]);
+  expect(Object.keys(tree.nodes.topics!.children!)).toEqual(["/native-scene"]);
+  expect(tree.nodes.semanticLayers?.groupVisibility).toBe("mixed");
+  tree.actionHandler({
+    action: "update",
+    payload: { path: [...tree.focusedPath!, "visible"], input: "boolean", value: true },
+  });
+  expect(dispatch).toHaveBeenLastCalledWith({
+    action: "update",
+    payload: { path: ["imageAnnotations", "/boxes", "visible"], input: "boolean", value: true },
+  });
+
+  const projected = project({ calibrated: true }, ["topics", "/scene"]);
+  projected.actionHandler({
+    action: "update",
+    payload: { path: [...projected.focusedPath!, "visible"], input: "boolean", value: false },
+  });
+  expect(dispatch).toHaveBeenLastCalledWith({
+    action: "update",
+    payload: { path: ["topics", "/scene", "visible"], input: "boolean", value: false },
+  });
+
+  const uncalibrated = project({ calibrated: false });
+  expect(Object.keys(uncalibrated.nodes.topics!.children!)).toEqual(["/native-scene"]);
+  uncalibrated.actionHandler({
+    action: "update",
+    payload: { path: ["semanticLayers", "visible"], input: "boolean", value: true },
+  });
+  expect(setVisibility).toHaveBeenCalledWith(["/boxes", "/other-boxes"], { visible: true });
+});

@@ -29,6 +29,8 @@ const ROOT = "root";
 const DEFAULT_GROUP = "default";
 const ADD_GROUP = { type: "action", id: "add-group", label: "Add group" } as const;
 
+export type SemanticLayerCategory = "topics" | "imageAnnotations";
+
 export function projectLayers(
   nodes: SettingsTreeNodes,
   topics: readonly Topic[],
@@ -37,8 +39,14 @@ export function projectLayers(
   setVisibility: (names: readonly string[], options: { visible: boolean }) => void,
   organization?: SemanticLayerOrganization,
   updateOrganization?: (update: (draft: SemanticLayerOrganization) => void) => void,
+  categoryForTopic: (topic: Topic) => SemanticLayerCategory | undefined = () => "topics",
 ): SettingsTree {
-  const flat = { ...nodes.topics?.children };
+  const childrenByCategory = {
+    topics: { ...nodes.topics?.children },
+    imageAnnotations: { ...nodes.imageAnnotations?.children },
+  };
+  const categories = new Map<string, SemanticLayerCategory>();
+  const suppressed: string[] = [];
   const root: SettingsTreeNode = {
     label: "Semantic layers",
     enableVisibilityFilter: true,
@@ -52,13 +60,25 @@ export function projectLayers(
   const defaultGroups = new Map<string, string>();
   // Technical name order breaks ties for conflicting group translations.
   const layerTopics = topics
-    .filter(
-      (topic) =>
-        topic.semanticLayer != undefined &&
-        topic.derivedOrigin != undefined &&
-        Object.hasOwn(flat, topic.name) &&
-        flat[topic.name] != undefined,
-    )
+    .filter((topic) => {
+      if (topic.semanticLayer == undefined || topic.derivedOrigin == undefined) {
+        return false;
+      }
+      const category = categoryForTopic(topic);
+      if (category == undefined) {
+        if (Object.hasOwn(childrenByCategory.topics, topic.name)) {
+          delete childrenByCategory.topics[topic.name];
+          suppressed.push(topic.name);
+        }
+        return false;
+      }
+      const children = childrenByCategory[category];
+      if (!Object.hasOwn(children, topic.name) || children[topic.name] == undefined) {
+        return false;
+      }
+      categories.set(topic.name, category);
+      return true;
+    })
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const { name, semanticLayer: layer, derivedOrigin: origin } of layerTopics) {
     if (!layer || !origin) {
@@ -161,8 +181,9 @@ export function projectLayers(
     if (!layer || !origin) {
       continue;
     }
-    const canonical = flat[name]!;
-    delete flat[name];
+    const children = childrenByCategory[categories.get(name)!];
+    const canonical = children[name]!;
+    delete children[name];
     const topicKey = JSON.stringify([
       origin.extensionNamespace,
       origin.extensionId,
@@ -223,7 +244,7 @@ export function projectLayers(
     siblings.set(bucket, matches);
     paths.set(name, [...path, key]);
   }
-  if (!updateOrganization && paths.size === 0) {
+  if (suppressed.length === 0 && !updateOrganization && paths.size === 0) {
     return { nodes, focusedPath, actionHandler: dispatch };
   }
   for (const matches of siblings.values()) {
@@ -233,7 +254,10 @@ export function projectLayers(
       }
     }
   }
-  const focus = focusedPath?.[0] === "topics" ? paths.get(focusedPath[1]!) : undefined;
+  const focus =
+    focusedPath?.[0] === "topics" || focusedPath?.[0] === "imageAnnotations"
+      ? paths.get(focusedPath[1]!)
+      : undefined;
   function canonicalPath(path: readonly string[]) {
     if (path[0] !== "semanticLayers") {
       return path;
@@ -243,7 +267,8 @@ export function projectLayers(
       return path;
     }
     const name = path[index]!.slice(1);
-    return ["topics", name, ...path.slice(index + 1)];
+    const category = categories.get(name);
+    return category == undefined ? path : [category, name, ...path.slice(index + 1)];
   }
   function actionHandler(action: SettingsTreeAction) {
     const path = action.payload.path;
@@ -322,7 +347,17 @@ export function projectLayers(
     }
   }
   return {
-    nodes: { ...nodes, topics: { ...nodes.topics, children: flat }, semanticLayers: root },
+    nodes: {
+      ...nodes,
+      ...(nodes.topics && { topics: { ...nodes.topics, children: childrenByCategory.topics } }),
+      ...(nodes.imageAnnotations && {
+        imageAnnotations: {
+          ...nodes.imageAnnotations,
+          children: childrenByCategory.imageAnnotations,
+        },
+      }),
+      semanticLayers: root,
+    },
     focusedPath: focus && focusedPath ? mapFocus(focusedPath, ...focus) : focusedPath,
     actionHandler,
   };
