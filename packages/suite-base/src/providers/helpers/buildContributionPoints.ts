@@ -64,6 +64,7 @@ export function buildContributionPoints(
 
   const recordedSources: NonNullable<ContributionPoints["recordedSources"]> = [];
   const dataLoaders: NonNullable<ContributionPoints["dataLoaders"]> = [];
+  const dataProcessors: NonNullable<ContributionPoints["dataProcessors"]> = [];
   const ctx: ExtensionContext = {
     mode: extensionMode,
     registerRecordedSource(registration) {
@@ -122,6 +123,60 @@ export function buildContributionPoints(
         extensionNamespace: extension.namespace,
         registration,
       };
+    },
+
+    registerDataProcessor(registration) {
+      const validId = /^[a-zA-Z][a-zA-Z0-9._-]*$/;
+      if (
+        typeof registration.id !== "string" ||
+        !validId.test(registration.id) ||
+        dataProcessors.some((processor) => processor.id === registration.id)
+      ) {
+        throw new Error("Invalid or duplicate data processor id");
+      }
+      const inputs = Object.entries(registration.inputs);
+      const outputs = Object.entries(registration.outputs);
+      if (
+        inputs.some(
+          ([key, input]) =>
+            !validId.test(key) || typeof input.topic !== "string" || input.topic.trim() === "",
+        ) ||
+        outputs.length === 0 ||
+        outputs.some(([key, output]) => {
+          const layer = output.semanticLayer;
+          const required = output.requiredInputs;
+          return (
+            !validId.test(key) ||
+            typeof output.process !== "function" ||
+            !validLabel(layer) ||
+            !Array.isArray(layer.groupPath) ||
+            !Array.from(layer.groupPath).every(validLabel) ||
+            (required != undefined &&
+              (!Array.isArray(required) ||
+                required.some(
+                  (input) =>
+                    typeof input !== "string" || !Object.hasOwn(registration.inputs, input),
+                )))
+          );
+        })
+      ) {
+        throw new Error("Invalid data processor inputs or outputs");
+      }
+      dataProcessors.push({
+        ...registration,
+        inputs: Object.fromEntries(inputs.map(([key, input]) => [key, { ...input }])),
+        outputs: Object.fromEntries(
+          outputs.map(([key, output]) => [
+            key,
+            {
+              ...output,
+              requiredInputs: output.requiredInputs && [...output.requiredInputs],
+            },
+          ]),
+        ),
+        extensionId: extension.id,
+        extensionNamespace: extension.namespace,
+      });
     },
 
     registerMessageConverter: <Src>(messageConverter: RegisterMessageConverterArgs<Src>) => {
@@ -213,6 +268,7 @@ export function buildContributionPoints(
   } catch (err: unknown) {
     recordedSources.length = 0;
     dataLoaders.length = 0;
+    dataProcessors.length = 0;
     log.error(err);
   }
 
@@ -222,6 +278,7 @@ export function buildContributionPoints(
     topicAliasFunctions,
     panelSettings,
     ...(recordedSources.length > 0 ? { recordedSources } : {}),
+    ...(dataProcessors.length > 0 ? { dataProcessors } : {}),
     ...(dataLoaders.length > 0 ? { dataLoaders } : {}),
     cameraModels,
   };

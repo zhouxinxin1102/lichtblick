@@ -220,6 +220,12 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
       try {
         snapshot = normalizeSnapshot(sceneUpdates);
       } catch (error) {
+        if (this.renderer.topicsByName.get(topic)?.processorOrigin != undefined) {
+          this.#getTopicEntities(topic).reconcileSnapshot(
+            new Map(),
+            toNanoSec(messageEvent.receiveTime),
+          );
+        }
         this.renderer.settings.errors.addToTopic(topic, "INVALID_SNAPSHOT", String(error));
         return;
       }

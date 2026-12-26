@@ -181,6 +181,7 @@ function createExtensionRegistryStore(
         topicAliasFunctions,
         recordedSources,
         dataLoaders,
+        dataProcessors,
         cameraModels,
       }: ContributionPoints,
     ) => {
@@ -200,6 +201,13 @@ function createExtensionRegistryStore(
             (d) => d.extensionId !== info.id || d.namespace !== info.namespace,
           ),
           ...(dataLoaders ?? []),
+        ],
+        dataProcessors: [
+          ...(state.dataProcessors ?? []).filter(
+            (processor) =>
+              processor.extensionId !== info.id || processor.extensionNamespace !== info.namespace,
+          ),
+          ...(dataProcessors ?? []),
         ],
         installedPanels: { ...state.installedPanels, ...panels },
         installedMessageConverters: [...state.installedMessageConverters!, ...messageConverters],
@@ -251,6 +259,9 @@ function createExtensionRegistryStore(
         );
         (contributionPoints.dataLoaders ??= []).push(
           ...(newContributionPoints.dataLoaders ?? []),
+        );
+        (contributionPoints.dataProcessors ??= []).push(
+          ...(newContributionPoints.dataProcessors ?? []),
         );
         _.assign(panels, newContributionPoints.panels);
         _.merge(panelSettings, newContributionPoints.panelSettings);
@@ -347,6 +358,7 @@ function createExtensionRegistryStore(
           installedExtensions,
           recordedSources: contributionPoints.recordedSources,
           dataLoaders: contributionPoints.dataLoaders,
+          dataProcessors: contributionPoints.dataProcessors,
           installedPanels: contributionPoints.panels,
           installedMessageConverters: contributionPoints.messageConverters,
           installedTopicAliasFunctions: contributionPoints.topicAliasFunctions,

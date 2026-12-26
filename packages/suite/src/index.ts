@@ -56,6 +56,28 @@ export interface Time {
 export type SemanticLabel = { id: string; displayName: { en: string; zh?: string } };
 export type SemanticLayer = SemanticLabel & { groupPath: readonly SemanticLabel[] };
 
+/** A synchronous snapshot processor. Output handlers should be pure and may run per panel. */
+export type DataProcessorRegistration = {
+  id: string;
+  /** Named inputs keyed by an identifier of the extension author's choice. */
+  inputs: Readonly<Record<string, { topic: string }>>;
+  /** Named SceneUpdate outputs. Each returns a complete snapshot (zero lifetime, no explicit deletions). */
+  outputs: Readonly<
+    Record<
+      string,
+      {
+        semanticLayer: SemanticLayer;
+        /** Inputs that must have a message before this output can run. */
+        requiredInputs?: readonly string[];
+        process: (context: {
+          inputs: Readonly<Record<string, Immutable<MessageEvent> | undefined>>;
+          currentTime: Time;
+        }) => { entities: readonly unknown[]; deletions?: readonly unknown[] };
+      }
+    >
+  >;
+};
+
 /**
  * A topic is a namespace for specific types of messages
  */
@@ -65,6 +87,12 @@ export type Topic = {
     sourceSchema: string;
     extensionId?: string;
     extensionNamespace?: string;
+  };
+  processorOrigin?: {
+    extensionId: string;
+    extensionNamespace?: string;
+    status: string;
+    failed?: boolean;
   };
   semanticLayer?: SemanticLayer;
   /** Opaque identity of a derived snapshot source for renderer lifecycle invalidation. */
@@ -776,6 +804,7 @@ export interface ExtensionContext {
    * you might want to selectively output a converted schema depending on the input message.
    */
   registerMessageConverter<Src>(args: RegisterMessageConverterArgs<Src>): void;
+  registerDataProcessor(registration: DataProcessorRegistration): void;
 
   /**
    * Registers a new alias function with the extension context. The function will be

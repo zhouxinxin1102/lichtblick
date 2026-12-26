@@ -65,6 +65,11 @@ export type ExtensionSnackbar = {
   warning: string;
 };
 
+export type RegisteredDataProcessor = import("@lichtblick/suite").DataProcessorRegistration & {
+  extensionId: string;
+  extensionNamespace?: string;
+};
+
 export type RegisteredRecordedSource = import("@lichtblick/suite").RecordedSourceRegistration & {
   extensionId: string;
   namespace?: string;
@@ -92,6 +97,7 @@ export type ExtensionCatalog = Immutable<{
   installedExtensions: undefined | ExtensionInfo[];
   installedPanels: undefined | Record<string, RegisteredPanel>;
   installedMessageConverters: undefined | InstalledMessageConverter[];
+  dataProcessors?: RegisteredDataProcessor[];
   installedTopicAliasFunctions: undefined | TopicAliasFunctions;
   recordedSources?: RegisteredRecordedSource[];
   dataLoaders?: RegisteredDataLoader[];
@@ -103,6 +109,7 @@ export type ContributionPoints = {
   recordedSources?: RegisteredRecordedSource[];
   panels: Record<string, RegisteredPanel>;
   messageConverters: InstalledMessageConverter[];
+  dataProcessors?: RegisteredDataProcessor[];
   topicAliasFunctions: TopicAliasFunctions;
   panelSettings: ExtensionSettings;
   dataLoaders?: RegisteredDataLoader[];

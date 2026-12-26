@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import * as _ from "lodash-es";
 import memoizeWeak from "memoize-weak";
 import { Writable } from "ts-essentials";
 
@@ -18,6 +19,7 @@ import {
   Subscription,
   Topic,
 } from "@lichtblick/suite";
+import { RegisteredDataProcessor } from "@lichtblick/suite-base/context/ExtensionCatalogContext";
 import {
   EMPTY_GLOBAL_VARIABLES,
   GlobalVariables,
@@ -30,6 +32,7 @@ import {
 import { HoverValue } from "@lichtblick/suite-base/types/hoverValue";
 import { InstalledMessageConverter } from "@lichtblick/suite-base/types/messageConverters";
 
+import { createDataProcessorRuntime, resolveProcessorOutputs } from "./dataProcessors";
 import { resolveDerivedTopics, snapshotSource } from "./derivedTopics";
 import {
   collateTopicSchemaConversions,
@@ -54,6 +57,7 @@ export type BuilderRenderStateInput = Immutable<{
   globalVariables: GlobalVariables;
   hoverValue: HoverValue | undefined;
   messageConverters?: readonly InstalledMessageConverter[];
+  dataProcessors?: readonly RegisteredDataProcessor[];
   playerState: PlayerState | undefined;
   sharedPanelState: Record<string, unknown> | undefined;
   sortedTopics: readonly PlayerTopic[];
@@ -90,6 +94,9 @@ function initRenderStateBuilder(): BuildRenderStateFn {
   let prevCollatedConversions: undefined | TopicSchemaConversions;
   let previousPlayerId: string | undefined;
   const lastMessageByTopic = new Map<string, MessageEvent>();
+  const runProcessors = createDataProcessorRuntime();
+  let baseTopics: Topic[] | undefined;
+  let previousProcessorTopics: Topic[] = [];
 
   // Pull these memoized versions into the closure so they are scoped to the lifetime of
   // the panel.
@@ -123,6 +130,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
       globalVariables,
       hoverValue,
       messageConverters,
+      dataProcessors,
       playerState,
       sharedPanelState,
       sortedTopics,
@@ -152,6 +160,8 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
     // The render state starts with the previous render state and changes are applied as detected
     const renderState = prevRenderState;
+    const previousOutputFrame = renderState.currentFrame;
+    const previousBaseTopics = baseTopics;
 
     const collatedConversions = memoCollateTopicSchemaConversions(
       subscriptions,
@@ -279,7 +289,7 @@ function initRenderStateBuilder(): BuildRenderStateFn {
           return newTopic;
         });
 
-        renderState.topics = [
+        baseTopics = [
           ...topics,
           ...Array.from(
             derivedTopics.values(),
@@ -514,6 +524,35 @@ function initRenderStateBuilder(): BuildRenderStateFn {
 
       renderState.currentFrame = postProcessedFrame;
       shouldRender.value = true;
+    }
+
+    if ((dataProcessors?.length ?? 0) > 0 || previousProcessorTopics.length > 0) {
+      const result = runProcessors(
+        resolveProcessorOutputs(sortedTopics, dataProcessors, derivedTopics),
+        sortedTopics,
+        subscriptions,
+        currentFrame,
+        playerState,
+      );
+      if (!_.isEqual(result.topics, previousProcessorTopics)) {
+        previousProcessorTopics = result.topics;
+        if (watchedFields.has("topics")) {
+          renderState.topics = [...(baseTopics ?? []), ...previousProcessorTopics];
+          shouldRender.value = true;
+        }
+      }
+      if (result.events.length > 0 && watchedFields.has("currentFrame")) {
+        const newFrame =
+          renderState.currentFrame !== previousOutputFrame ? renderState.currentFrame : undefined;
+        renderState.currentFrame = [...(newFrame ?? []), ...result.events];
+        shouldRender.value = true;
+      }
+    }
+    if (baseTopics !== previousBaseTopics && watchedFields.has("topics")) {
+      renderState.topics =
+        previousProcessorTopics.length > 0
+          ? [...(baseTopics ?? []), ...previousProcessorTopics]
+          : baseTopics;
     }
 
     // Update the prev fields with the latest values at the end of all the watch steps

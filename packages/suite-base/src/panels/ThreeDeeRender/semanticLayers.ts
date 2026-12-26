@@ -61,7 +61,10 @@ export function projectLayers(
   // Technical name order breaks ties for conflicting group translations.
   const layerTopics = topics
     .filter((topic) => {
-      if (topic.semanticLayer == undefined || topic.derivedOrigin == undefined) {
+      if (
+        topic.semanticLayer == undefined ||
+        (topic.derivedOrigin == undefined && topic.processorOrigin == undefined)
+      ) {
         return false;
       }
       const category = categoryForTopic(topic);
@@ -80,7 +83,8 @@ export function projectLayers(
       return true;
     })
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  for (const { name, semanticLayer: layer, derivedOrigin: origin } of layerTopics) {
+  for (const { name, semanticLayer: layer, derivedOrigin, processorOrigin } of layerTopics) {
+    const origin = derivedOrigin ?? processorOrigin;
     if (!layer || !origin) {
       continue;
     }
@@ -177,7 +181,8 @@ export function projectLayers(
       };
     }
   }
-  for (const { name, semanticLayer: layer, derivedOrigin: origin } of layerTopics) {
+  for (const { name, semanticLayer: layer, derivedOrigin, processorOrigin } of layerTopics) {
+    const origin = derivedOrigin ?? processorOrigin;
     if (!layer || !origin) {
       continue;
     }
@@ -209,6 +214,8 @@ export function projectLayers(
     const key = "t" + name;
     const leaf: SettingsTreeNode = {
       ...canonical,
+      error:
+        canonical.error ?? (processorOrigin?.failed === true ? processorOrigin.status : undefined),
       label: title,
       fields: {
         ...canonical.fields,
@@ -227,13 +234,23 @@ export function projectLayers(
           help: name,
           disabled: true,
         },
-        sourceTopic: {
-          input: "string",
-          label: "Source topic",
-          value: origin.sourceTopic,
-          help: origin.sourceTopic,
-          disabled: true,
-        },
+        ...(derivedOrigin && {
+          sourceTopic: {
+            input: "string",
+            label: "Source topic",
+            value: derivedOrigin.sourceTopic,
+            help: derivedOrigin.sourceTopic,
+            disabled: true,
+          },
+        }),
+        ...(processorOrigin && {
+          processorStatus: {
+            input: "string",
+            label: "Status",
+            value: processorOrigin.status,
+            disabled: true,
+          },
+        }),
       },
     };
     node.children ??= {};
