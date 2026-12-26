@@ -11,6 +11,8 @@ import { SceneExtension } from "@lichtblick/suite-base/panels/ThreeDeeRender/Sce
 import { CameraState } from "../camera";
 
 export interface ICameraHandler extends SceneExtension {
+  /** Whether projected scene layers can be drawn with the current camera calibration. */
+  canProjectScene?(): boolean;
   /**
    * Gets the active camera to use for rendering the scene
    * */

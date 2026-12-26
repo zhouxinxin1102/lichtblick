@@ -62,10 +62,12 @@ import {
   makePoseMessage,
 } from "./publish";
 import type { LayerSettingsTransform } from "./renderables/FrameAxes";
+import { ALL_SUPPORTED_ANNOTATION_SCHEMAS } from "./renderables/ImageMode/annotations/ImageAnnotations";
+import { ALL_SUPPORTED_CALIBRATION_SCHEMAS } from "./renderables/ImageMode/constants";
 import { PublishClickEventMap, PublishClickType } from "./renderables/PublishClickTool";
 import { DEFAULT_PUBLISH_SETTINGS } from "./renderables/PublishSettings";
 import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
-import { projectLayers } from "./semanticLayers";
+import { SemanticLayerCategory, projectLayers } from "./semanticLayers";
 import { topicIsConvertibleToSchema } from "./topicIsConvertibleToSchema";
 import { Shared3DPanelState, ThreeDeeRenderProps } from "./types";
 
@@ -364,12 +366,30 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
   }, []);
 
   const semanticLayerOrganization = config.semanticLayerOrganization;
+  const calibrationTopic = config.imageMode.calibrationTopic;
+  const hasCalibrationTopic = topics?.some(
+    (topic) =>
+      topic.name === calibrationTopic &&
+      topicIsConvertibleToSchema(topic, ALL_SUPPORTED_CALIBRATION_SCHEMAS),
+  );
+  const layerCategory = useCallback(
+    (topic: Topic): SemanticLayerCategory | undefined => {
+      if (interfaceMode === "3d") {
+        return "topics";
+      }
+      if (topicIsConvertibleToSchema(topic, ALL_SUPPORTED_ANNOTATION_SCHEMAS)) {
+        return "imageAnnotations";
+      }
+      return hasCalibrationTopic === true ? "topics" : undefined;
+    },
+    [hasCalibrationTopic, interfaceMode],
+  );
 
   // Rebuild the settings sidebar tree as needed
   useEffect(() => {
     const tree = projectLayers(
       settingsTree ?? {},
-      interfaceMode === "3d" ? (topics ?? []) : [],
+      topics ?? [],
       focusedSettingsPath,
       actionHandler,
       (names, value) => {
@@ -380,17 +400,19 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
         const sceneTopics: string[] = [];
         for (const name of names) {
           const topic = renderer.topicsByName?.get(name);
+          const category = topic == undefined ? undefined : layerCategory(topic);
           if (
+            category === "topics" &&
             sceneEntities instanceof FoxgloveSceneEntities &&
             topic &&
             topicIsConvertibleToSchema(topic, SCENE_UPDATE_DATATYPES)
           ) {
             sceneTopics.push(name);
-          } else {
+          } else if (category != undefined) {
             renderer.settings.handleAction({
               action: "update",
               payload: {
-                path: ["topics", name, "visible"],
+                path: [category, name, "visible"],
                 input: "boolean",
                 value: value.visible,
               },
@@ -402,13 +424,12 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
         }
       },
       semanticLayerOrganization,
-      interfaceMode === "3d"
-        ? (update) => {
-            renderer?.updateConfig((draft) => {
-              update((draft.semanticLayerOrganization ??= {}));
-            });
-          }
-        : undefined,
+      (update) => {
+        renderer?.updateConfig((draft) => {
+          update((draft.semanticLayerOrganization ??= {}));
+        });
+      },
+      layerCategory,
     );
     context.updatePanelSettingsEditor({ ...tree, enableFilter: true });
   }, [
@@ -416,10 +437,10 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     context,
     focusedSettingsPath,
     settingsTree,
-    interfaceMode,
     topics,
     renderer,
     semanticLayerOrganization,
+    layerCategory,
   ]);
 
   // Update the renderer's reference to `config` when it changes. Note that this does *not*
@@ -674,7 +695,9 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     }
 
     const newSubscriptions = buildTopicSubscriptions(
-      topics,
+      topics.filter(
+        (topic) => topic.semanticLayer == undefined || layerCategory(topic) != undefined,
+      ),
       config.topics,
       config.imageMode.annotations,
       schemaSubscriptions,
@@ -691,6 +714,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     topicSubscriptions,
     config.imageMode.annotations,
     config.layers,
+    layerCategory,
   ]);
 
   // Notify the extension context when our subscription list changes

@@ -622,6 +622,7 @@ export class ImageMode
     const calibrationTopicChanged =
       config.calibrationTopic !== prevImageModeConfig.calibrationTopic;
     if (calibrationTopicChanged) {
+      this.#clearCameraModel();
       const changingToUnselectedCalibration = config.calibrationTopic == undefined;
       if (changingToUnselectedCalibration) {
         this.renderer.enableImageOnlySubscriptionMode();
@@ -786,6 +787,10 @@ export class ImageMode
       });
       this.#updateCameraModel(cameraInfo);
     }
+  }
+
+  public canProjectScene(): boolean {
+    return !this.#fallbackCameraModelActive() && this.#cameraModel != undefined;
   }
 
   #fallbackCameraModelActive = (): boolean => {

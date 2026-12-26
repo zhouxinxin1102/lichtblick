@@ -1668,7 +1668,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
         for (const node of extension.settingsNodes()) {
           if (
             node.path[0] === "topics" &&
-            !(this.interfaceMode === "3d" && this.topicsByName?.get(node.path[1]!)?.semanticLayer)
+            this.topicsByName?.get(node.path[1]!)?.semanticLayer == undefined
           ) {
             extension.handleSettingsAction({
               action: "update",

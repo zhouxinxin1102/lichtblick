@@ -154,8 +154,13 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
   ): void {
     // Don't use SceneExtension#startFrame() because our renderables represent one topic each with
     // many entities. Instead, call startFrame on each renderable
-    for (const renderable of this.renderables.values()) {
-      renderable.startFrame(currentTime, renderFrameId, fixedFrameId);
+    const canProjectScene = this.renderer.cameraHandler.canProjectScene?.() ?? true;
+    for (const [topic, renderable] of this.renderables) {
+      if (!canProjectScene && this.renderer.topicsByName?.get(topic)?.semanticLayer != undefined) {
+        renderable.visible = false;
+      } else {
+        renderable.startFrame(currentTime, renderFrameId, fixedFrameId);
+      }
     }
   }
 
