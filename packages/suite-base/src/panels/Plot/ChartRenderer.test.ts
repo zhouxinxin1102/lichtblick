@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
-import { Chart, ChartOptions, Element, InteractionItem, Scale } from "chart.js";
+import { Chart, ChartOptions, Element, InteractionItem, Scale, Ticks } from "chart.js";
 
 import { Zoom as ZoomPlugin } from "@lichtblick/chartjs-plugin-zoom";
 import { Immutable } from "@lichtblick/suite";
@@ -54,6 +54,7 @@ jest.mock("chart.js", () => {
   };
 
   return {
+    Ticks: { formatters: { numeric: jest.fn().mockReturnValue("numeric tick") } },
     Chart: jest.fn().mockImplementation(() => ({
       update: jest.fn(),
       resize: jest.fn(),
@@ -222,6 +223,24 @@ describe("ChartRenderer", () => {
       const chartInstance: ChartType = (chartRenderer as any).getChartInstance();
 
       expect(chartInstance.options.scales!.y!.ticks?.display).toBe(true);
+    });
+
+    it("adapts relative time tick values while preserving the formatter's scale", () => {
+      const { action, chartRenderer } = setup({
+        actionOverride: { absoluteTimeOffset: null },
+      });
+      chartRenderer.update(action);
+      const chart = (Chart as unknown as jest.Mock<ChartType>).mock.results[0]!.value;
+      const tickOptions = chart.options.scales!.x!.ticks!;
+      const scale = chart.scales.x!;
+      const ticks = [{ value: 12 }];
+      const numeric = jest.spyOn(Ticks.formatters, "numeric");
+
+      expect(tickOptions.callback!.call(scale, 12, 0, ticks)).toBe("numeric tick");
+      expect(numeric).toHaveBeenCalledWith(12, 0, ticks);
+      expect(numeric.mock.contexts[0]).toBe(scale);
+      expect(tickOptions.callback!.call(scale, "label", 0, ticks)).toBe("label");
+      expect(numeric).toHaveBeenCalledTimes(1);
     });
 
     it("should set x-axis title when provided in update action", () => {

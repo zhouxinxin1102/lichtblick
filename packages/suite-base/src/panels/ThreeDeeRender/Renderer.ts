@@ -59,7 +59,7 @@ import {
 import { Input } from "./Input";
 import { DEFAULT_MESH_UP_AXIS, ModelCache } from "./ModelCache";
 import { PickedRenderable, Picker } from "./Picker";
-import type { Renderable } from "./Renderable";
+import type { AnyRenderable, Renderable } from "./Renderable";
 import { SceneExtension } from "./SceneExtension";
 import { SceneExtensionConfig } from "./SceneExtensionConfig";
 import { ScreenOverlay } from "./ScreenOverlay";
@@ -1162,7 +1162,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.#setSnapshotTrackingStatus("selected");
   }
 
-  public invalidateRenderable(renderable: Renderable): void {
+  public invalidateRenderable(renderable: AnyRenderable): void {
     if (this.#selectedRenderable?.renderable === renderable) {
       this.#updateSelection(undefined, { redraw: false });
     }

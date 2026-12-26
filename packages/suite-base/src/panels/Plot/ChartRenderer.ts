@@ -145,16 +145,21 @@ export class ChartRenderer {
       }
     }
 
-    if (action.absoluteTimeOffset !== undefined) {
+    const offset = action.absoluteTimeOffset;
+    if (typeof offset !== "undefined") {
       const ticks = this.#chartInstance.options.scales?.x?.ticks;
       if (ticks) {
-        const offset = action.absoluteTimeOffset;
-        ticks.callback = offset === null
-          ? Ticks.formatters.numeric
-          : (value) => {
-              const date = new Date((offset + Number(value)) * 1000);
-              return Number.isFinite(date.getTime()) ? date.toISOString() : String(value);
-            };
+        ticks.callback =
+          typeof offset === "number"
+            ? (value) => {
+                const date = new Date((offset + Number(value)) * 1000);
+                return Number.isFinite(date.getTime()) ? date.toISOString() : String(value);
+              }
+            : function (value, index, values) {
+                return typeof value === "number"
+                  ? Ticks.formatters.numeric.call(this, value, index, values)
+                  : value;
+              };
       }
     }
 
@@ -303,13 +308,17 @@ export class ChartRenderer {
   }
 
   #restoreAspectBounds(): void {
+    const bounds = this.#aspectOriginalBounds;
+    if (!bounds) {
+      return;
+    }
     const x = this.#chartInstance.options.scales?.x;
     const y = this.#chartInstance.options.scales?.y;
-    if (this.#aspectOriginalBounds && x && y) {
-      x.min = this.#aspectOriginalBounds.x.min;
-      x.max = this.#aspectOriginalBounds.x.max;
-      y.min = this.#aspectOriginalBounds.y.min;
-      y.max = this.#aspectOriginalBounds.y.max;
+    if (x && y) {
+      x.min = bounds.x.min;
+      x.max = bounds.x.max;
+      y.min = bounds.y.min;
+      y.max = bounds.y.max;
     }
     this.#aspectOriginalBounds = undefined;
   }
