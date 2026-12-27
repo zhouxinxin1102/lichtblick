@@ -1,3 +1,30 @@
+## Multi-input processor acceptance with the same demo MCAP
+
+The built-in demo registers `object-pairs` with two required inputs:
+`/perception/objects` and `/prediction/objects`.
+It matches objects by ID and emits a complete SceneUpdate containing purple
+lines joining the perception and prediction positions. Both endpoints use
+the latest available messages at the current playback time.
+
+Open the existing demo MCAP in the Web app, add a 3D panel and set frame `map`.
+Enable Geometry in both source groups, then enable
+**多消息组合 / Multi-input demo → 同 ID 目标连线 / Matched object connections**.
+No new MCAP generation is needed if the file already has both original topics.
+
+Pause at the first frame: three purple lines connect A, B and C across the
+two source groups. Advance through the five frames: expected pair counts
+are 3, 2, 2, 0, 2, with IDs ABC, AB, BD, empty, AD.
+The second frame deliberately reorders the source objects, so pairing must
+follow IDs. Hide/show the combined output to check subscription backfill.
+Seek between the empty frame and first frame to check stale lines clear
+and valid pairs reappear. The two source Geometry layers are optional for
+the processor: hiding them must leave the combined output visible.
+
+The output Status reports missing topics or waiting inputs if either source
+is unavailable. Opening a recording without one input must clear the old
+connections. Same-ID pairing is example business logic, not timestamp
+synchronization. Each processor output can declare its own required inputs.
+
 ## Image annotation acceptance with the same demo MCAP
 
 Regenerate the MCAP with the existing command. It now also contains five
