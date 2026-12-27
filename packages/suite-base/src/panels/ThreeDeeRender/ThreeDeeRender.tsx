@@ -304,6 +304,15 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
   }, []);
   useRendererEvent("settingsTreeChange", updateSettingsTree, renderer);
 
+  // Refresh translated labels while keeping the renderer, data subscriptions and camera alive.
+  useEffect(() => {
+    if (renderer) {
+      for (const extension of renderer.sceneExtensions.values()) {
+        extension.updateSettingsTree();
+      }
+    }
+  }, [renderer, t]);
+
   // Save the panel configuration when it changes
   const updateConfig = useCallback((curRenderer: IRenderer) => {
     setConfig(curRenderer.config);
@@ -426,15 +435,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
       layerCategory,
     );
     context.updatePanelSettingsEditor({ ...tree, enableFilter: true });
-  }, [
-    actionHandler,
-    context,
-    focusedSettingsPath,
-    settingsTree,
-    topics,
-    renderer,
-    layerCategory,
-  ]);
+  }, [actionHandler, context, focusedSettingsPath, settingsTree, topics, renderer, layerCategory]);
 
   // Update the renderer's reference to `config` when it changes. Note that this does *not*
   // automatically update the settings tree.

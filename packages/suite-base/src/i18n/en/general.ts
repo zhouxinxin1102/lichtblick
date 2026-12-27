@@ -7,6 +7,41 @@
 
 // Generic global translation
 export const general = {
+  createEvent: "Create event",
+  seekBackward: "Seek backward",
+  seekForward: "Seek forward",
+  pause: "Pause",
+  play: "Play",
+  loopPlayback: "Loop playback",
+  playbackSpeed: "Playback speed",
+  start: "Start",
+  end: "End",
+  date: "Date",
+  time: "Time",
+  elapsed: "Elapsed",
+  timeOfDay: "Time of Day",
+  seconds: "Seconds",
+  playbackTimeMethod: "Playback Time Method",
+  addVariable: "Add variable",
+  deleteVariable: "Delete variable",
+  copy: "Copy",
+  copied: "Copied",
+  duplicateVariable:
+    "A variable with this name already exists. Please select a unique variable name to save changes.",
+
+  launch: "Launch {{brandName}}",
+  launching: "Launching {{brandName}}…",
+  desktopRedirect: "We’ve directed you to the desktop app.",
+  openInBrowser: "open this link in your browser",
+  alsoOpenInBrowser: "You can also <browserLink>open this link in your browser</browserLink>.",
+  notInstalled: "Don’t have the app installed?",
+  downloadApp: "Download {{brandName}}",
+  web: "Web",
+  requiresChrome: "Requires Chrome v76+",
+  desktopApp: "Desktop App",
+  platforms: "For Linux, Windows, and macOS",
+  rememberPreference: "Remember my preference",
+
   foxglove: "Foxglove",
   learnMore: "Learn more",
   noDefaultLayoutParameter:

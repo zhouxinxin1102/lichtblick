@@ -9,6 +9,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, session } from "electro
 
 import Logger from "@lichtblick/log";
 import { AppSetting } from "@lichtblick/suite-base/src/AppSetting";
+import { resolveLanguage } from "@lichtblick/suite-base/src/i18n";
 import { initI18n, sharedI18nObject as i18n } from "@lichtblick/suite-base/src/i18n";
 
 import StudioAppUpdater from "./StudioAppUpdater";
@@ -48,7 +49,7 @@ function updateNativeColorScheme() {
 async function updateLanguage() {
   const language = getAppSetting<string>(AppSetting.LANGUAGE);
   log.info(`Loaded language from settings: ${language}`);
-  await i18n.changeLanguage(language);
+  await i18n.changeLanguage(resolveLanguage(language ?? (app.isReady() ? app.getLocale() : "en")));
   log.info(`Set language: ${i18n.language}`);
 }
 
@@ -238,6 +239,7 @@ export async function main(): Promise<void> {
   // initialization and is ready to create browser windows.
   // Some APIs can only be used after this event occurs.
   app.on("ready", async () => {
+    await updateLanguage();
     updateNativeColorScheme();
     const argv = process.argv;
     const deepLinks = argv.filter((arg) => arg.startsWith("lichtblick://"));

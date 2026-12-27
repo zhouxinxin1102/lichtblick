@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import i18n, { t } from "i18next";
 import path from "path";
 
 import { AllowedFileExtensions } from "@lichtblick/suite-base/constants/allowedFileExtensions";
@@ -59,10 +60,18 @@ class RemoteDataSourceFactory implements IDataSourceFactory {
   public legacyIds = ["mcap-remote-file", "ros1-remote-bagfile"];
 
   public type: IDataSourceFactory["type"] = "connection";
-  public displayName = "Remote file";
+  // The factory contract exposes properties; keep translations current without recreating the source.
+  // eslint-disable-next-line no-restricted-syntax
+  public get displayName(): string {
+    return t("openDialog:remoteFile");
+  }
   public iconName: IDataSourceFactory["iconName"] = "FileASPX";
   public supportedFileTypes = fileTypesAllowed;
-  public description = "Open pre-recorded .bag or .mcap files from a remote location.";
+  // The factory contract exposes properties; keep translations current without recreating the source.
+  // eslint-disable-next-line no-restricted-syntax
+  public get description(): string {
+    return t("openDialog:remoteDescription");
+  }
   public docsLinks = [
     {
       label: "ROS 1",
@@ -74,20 +83,28 @@ class RemoteDataSourceFactory implements IDataSourceFactory {
     },
   ];
 
-  public formConfig = {
-    fields: [
-      {
-        id: "url",
-        label: "Remote file URL",
-        placeholder: "https://example.com/file.bag",
-        validate: (newValue: string): Error | undefined => {
-          return this.#validateUrl(newValue);
+  // The factory contract exposes properties; keep translations current without recreating the source.
+  // eslint-disable-next-line no-restricted-syntax
+  public get formConfig(): NonNullable<IDataSourceFactory["formConfig"]> {
+    return {
+      fields: [
+        {
+          id: "url",
+          label: t("openDialog:remoteUrl"),
+          placeholder: "https://example.com/file.bag",
+          validate: (newValue: string): Error | undefined => {
+            return this.#validateUrl(newValue);
+          },
         },
-      },
-    ],
-  };
+      ],
+    };
+  }
 
-  public warning = "Loading large files over HTTP can be slow";
+  // The factory contract exposes properties; keep translations current without recreating the source.
+  // eslint-disable-next-line no-restricted-syntax
+  public get warning(): string {
+    return t("openDialog:largeFileWarning");
+  }
 
   // Optional pass-through for future multi-file hydration tuning experiments. Omitted by default
   // so existing behavior remains unchanged until a caller explicitly opts in.
@@ -134,7 +151,7 @@ class RemoteDataSourceFactory implements IDataSourceFactory {
 
   private checkExtensionMatch(fileExtension: string, previousExtension?: string): string {
     if (previousExtension != undefined && previousExtension !== fileExtension) {
-      throw new Error("All sources need to be from the same type");
+      throw new Error(t("openDialog:sameFileType"));
     }
     return fileExtension;
   }
@@ -145,20 +162,20 @@ class RemoteDataSourceFactory implements IDataSourceFactory {
       const extension = path.extname(url.pathname) as AllowedFileExtensions;
 
       if (extension.length === 0) {
-        return new Error("URL must end with a filename and extension");
+        return new Error(t("openDialog:missingFilename"));
       }
 
       if (!this.supportedFileTypes.includes(extension)) {
-        const supportedExtensions = new Intl.ListFormat("en-US", { style: "long" }).format(
-          this.supportedFileTypes,
-        );
-        return new Error(`Only ${supportedExtensions} files are supported.`);
+        const supportedExtensions = new Intl.ListFormat(i18n.resolvedLanguage, {
+          style: "long",
+        }).format(this.supportedFileTypes);
+        return new Error(t("openDialog:supportedExtensions", { extensions: supportedExtensions }));
       }
 
       return undefined;
     } catch (err: unknown) {
       console.error(err);
-      return new Error("Enter a valid url");
+      return new Error(t("openDialog:invalidUrl"));
     }
   }
 }

@@ -5,7 +5,14 @@
 
 import i18n from "i18next";
 
-import { defaultNS, initI18n, Language, sharedI18nObject, translations } from "./index";
+import {
+  defaultNS,
+  initI18n,
+  resolveLanguage,
+  Language,
+  sharedI18nObject,
+  translations,
+} from "./index";
 import { SESSION_STORAGE_I18N_LANGUAGE } from "../constants/browserStorageKeys";
 
 const mockLocalStorage = {
@@ -230,5 +237,52 @@ describe("i18n module", () => {
         expect(sharedInstance.isInitialized).toBe(directInstance.isInitialized);
       });
     });
+  });
+});
+
+describe("Chinese and English preferences", () => {
+  beforeEach(() => {
+    mockLocalStorage.getItem.mockReturnValue(undefined);
+    Object.defineProperty(navigator, "language", { value: "en-US", configurable: true });
+    Object.defineProperty(navigator, "languages", { value: ["en-US"], configurable: true });
+  });
+
+  it.each([
+    ["zh", "zh-CN"],
+    ["zh-CN", "zh-CN"],
+    ["zh-Hans-CN", "zh-CN"],
+    ["en-GB", "en"],
+    ["fr-FR", "en"],
+  ])("normalizes %s to %s", (locale, expected) => {
+    expect(resolveLanguage(locale)).toBe(expected);
+  });
+
+  it("detects a Chinese system locale on first launch", async () => {
+    Object.defineProperty(navigator, "languages", { value: ["zh-CN"], configurable: true });
+    await initI18n();
+    expect(i18n.resolvedLanguage).toBe("zh-CN");
+    expect(i18n.t("appSettings:language")).toBe("语言");
+    expect(i18n.t("openDialog:newToLichtblick", { brandName: "Private Suite" })).toBe(
+      "初次使用 Private Suite？",
+    );
+  });
+
+  it("uses saved preferences ahead of the system language and caches a changed preference", async () => {
+    mockLocalStorage.getItem.mockReturnValue("zh-CN");
+    await initI18n();
+    expect(i18n.resolvedLanguage).toBe("zh-CN");
+    await i18n.changeLanguage("en");
+    expect(mockLocalStorage.setItem).toHaveBeenCalledWith(SESSION_STORAGE_I18N_LANGUAGE, "en");
+    mockLocalStorage.getItem.mockReturnValue("en");
+    await initI18n();
+    expect(i18n.resolvedLanguage).toBe("en");
+  });
+
+  it("restores an explicit desktop preference and falls back for unsupported languages", async () => {
+    await initI18n({ context: "electron-main", language: "zh-CN" });
+    expect(i18n.t("desktopWindow:file")).toBe("文件");
+    await initI18n({ context: "electron-main", language: "fr-FR" });
+    expect(i18n.resolvedLanguage).toBe("en");
+    expect(i18n.t("desktopWindow:file")).toBe("File");
   });
 });

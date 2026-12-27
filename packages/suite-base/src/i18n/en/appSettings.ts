@@ -6,6 +6,8 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const appSettings = {
+  version: "{{brandName}} version {{version}}",
+
   about: "About",
   advanced: "Advanced",
   askEachTime: "Ask each time",

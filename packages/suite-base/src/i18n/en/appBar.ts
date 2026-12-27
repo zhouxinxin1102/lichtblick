@@ -6,6 +6,11 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const appBar = {
+  menu: "Menu",
+  addPanelButton: "Add panel button",
+  profile: "Profile",
+  userProfileMenu: "User profile menu button",
+
   about: "About",
   addPanel: "Add panel",
   documentation: "Documentation",
@@ -13,6 +18,8 @@ export const appBar = {
   exportLayoutToFile: "Export layout to file…",
   extensions: "Extensions",
   file: "File",
+  fileCount_one: "{{count}} file",
+  fileCount_other: "{{count}} files",
   fileCount: "{{count}} files",
   help: "Help",
   hideLeftSidebar: "Hide left sidebar",

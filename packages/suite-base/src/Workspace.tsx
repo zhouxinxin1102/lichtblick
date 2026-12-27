@@ -14,7 +14,6 @@
 //   You may not use this file except in compliance with the License.
 
 import { Link, Typography } from "@mui/material";
-import { t } from "i18next";
 import { useSnackbar } from "notistack";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -136,6 +135,7 @@ const selectWorkspaceRightSidebarOpen = (store: WorkspaceContextStore) => store.
 const selectWorkspaceRightSidebarSize = (store: WorkspaceContextStore) => store.sidebars.right.size;
 
 function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+  const { t } = useTranslation("workspace");
   const { PerformanceSidebarComponent } = useAppContext();
   const { classes } = useStyles();
   const containerRef = useRef<HTMLDivElement>(ReactNull);
@@ -302,7 +302,7 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
         "connection",
         {
           iconName: "DatabaseSettings",
-          title: "Data source",
+          title: t("dataSource"),
           component: DataSourceSidebarItem,
           badge:
             alertCount > 0
@@ -315,36 +315,36 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
     if (!enableNewTopNav) {
       topItems.set("layouts", {
         iconName: "FiveTileGrid",
-        title: "Layouts",
+        title: t("layouts"),
         component: AppContextLayoutBrowser ?? LayoutBrowser,
       });
       topItems.set("add-panel", {
         iconName: "RectangularClipping",
-        title: "Add panel",
+        title: t("addPanel"),
         component: AddPanel,
       });
     }
     topItems.set("panel-settings", {
       iconName: "PanelSettings",
-      title: "Panel settings",
+      title: t("panelSettings"),
       component: PanelSettings,
     });
     if (!enableNewTopNav) {
       topItems.set("variables", {
         iconName: "Variable2",
-        title: "Variables",
+        title: t("variables"),
         component: VariablesList,
       });
       topItems.set("extensions", {
         iconName: "AddIn",
-        title: "Extensions",
+        title: t("extensions"),
         component: ExtensionsSidebar,
       });
     }
     if (enableStudioLogsSidebar) {
       topItems.set("logs-settings", {
         iconName: "BacklogList",
-        title: "Studio logs settings",
+        title: t("studioLogsSettings"),
         component: StudioLogsSettingsSidebar,
       });
     }
@@ -355,7 +355,8 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
       if (supportsAccountSettings) {
         bottomItems.set("account", {
           iconName: currentUser != undefined ? "BlockheadFilled" : "Blockhead",
-          title: currentUser != undefined ? `Signed in as ${currentUser.email}` : "Account",
+          title:
+            currentUser != undefined ? t("signedInAs", { email: currentUser.email }) : t("account"),
           component: AccountSettings,
         });
       }
@@ -368,7 +369,7 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
 
       bottomItems.set("app-settings", {
         iconName: "Settings",
-        title: "Settings",
+        title: t("settings"),
       });
     }
 
@@ -383,6 +384,7 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
     supportsAccountSettings,
     currentUser,
     appContextSidebarItems,
+    t,
   ]);
 
   const eventsSupported = useEvents(selectEventsSupported);
@@ -390,12 +392,12 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
 
   const leftSidebarItems = useMemo(() => {
     const items = new Map<LeftSidebarItemKey, SidebarItem>([
-      ["panel-settings", { title: "Panel", component: PanelSettingsSidebar }],
-      ["topics", { title: "Topics", component: TopicList }],
+      ["panel-settings", { title: t("panel"), component: PanelSettingsSidebar }],
+      ["topics", { title: t("topics"), component: TopicList }],
       [
         "alerts",
         {
-          title: "Alerts",
+          title: t("alerts"),
           component: AlertsList,
           badge:
             alertCount > 0
@@ -403,17 +405,17 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
               : undefined,
         },
       ],
-      ["layouts", { title: "Layouts", component: LayoutBrowser }],
+      ["layouts", { title: t("layouts"), component: LayoutBrowser }],
     ]);
     return items;
-  }, [PanelSettingsSidebar, alertCount, highestSeverity]);
+  }, [PanelSettingsSidebar, alertCount, highestSeverity, t]);
 
   const rightSidebarItems = useMemo(() => {
     const items = new Map<RightSidebarItemKey, SidebarItem>([
       [
         "variables",
         {
-          title: t("workspace:variables"),
+          title: t("variables"),
           component: VariablesList,
         },
       ],
@@ -421,23 +423,23 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
     if (enableDebugMode) {
       if (PerformanceSidebarComponent) {
         items.set("performance", {
-          title: t("workspace:performance"),
+          title: t("performance"),
           component: PerformanceSidebarComponent,
         });
       }
       items.set("logs-settings", {
-        title: t("workspace:studioLogs"),
+        title: t("studioLogs"),
         component: StudioLogsSettings,
       });
     }
     if (showEventsTab) {
       items.set("events", {
-        title: t("workspace:events"),
+        title: t("events"),
         component: EventsList,
       });
     }
     return items;
-  }, [enableDebugMode, showEventsTab, PerformanceSidebarComponent]);
+  }, [enableDebugMode, showEventsTab, PerformanceSidebarComponent, t]);
 
   const keyboardEventHasModifier = (event: KeyboardEvent) =>
     navigator.userAgent.includes("Mac") ? event.metaKey : event.ctrlKey;

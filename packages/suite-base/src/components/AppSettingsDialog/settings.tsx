@@ -36,7 +36,7 @@ import OsContextSingleton from "@lichtblick/suite-base/OsContextSingleton";
 import Stack from "@lichtblick/suite-base/components/Stack";
 import { useAppTimeFormat } from "@lichtblick/suite-base/hooks";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks/useAppConfigurationValue";
-import { Language } from "@lichtblick/suite-base/i18n";
+import { Language, resolveLanguage } from "@lichtblick/suite-base/i18n";
 import { reportError } from "@lichtblick/suite-base/reportError";
 import { LaunchPreferenceValue } from "@lichtblick/suite-base/types/LaunchPreferenceValue";
 import { TimeDisplayMethod } from "@lichtblick/suite-base/types/panels";
@@ -44,7 +44,10 @@ import { formatTime } from "@lichtblick/suite-base/util/formatTime";
 import { formatTimeRaw } from "@lichtblick/suite-base/util/time";
 
 const MESSAGE_RATES = [1, 3, 5, 10, 15, 20, 30, 60];
-const LANGUAGE_OPTIONS: { key: Language; value: string }[] = [{ key: "en", value: "English" }];
+const LANGUAGE_OPTIONS: { key: Language; value: string }[] = [
+  { key: "en", value: "English" },
+  { key: "zh-CN", value: "简体中文" },
+];
 
 const useStyles = makeStyles()((theme) => ({
   checkbox: {
@@ -395,12 +398,10 @@ export function RosPackagePath(): React.ReactElement {
 
 export function LanguageSettings(): React.ReactElement {
   const { t, i18n } = useTranslation("appSettings");
-  const [selectedLanguage = "en", setSelectedLanguage] = useAppConfigurationValue<Language>(
-    AppSetting.LANGUAGE,
-  );
+  const [, setSelectedLanguage] = useAppConfigurationValue<Language>(AppSetting.LANGUAGE);
   const onChangeLanguage = useCallback(
     (event: SelectChangeEvent<Language>) => {
-      const lang = event.target.value;
+      const lang = resolveLanguage(event.target.value);
       void setSelectedLanguage(lang);
       i18n.changeLanguage(lang).catch((error: unknown) => {
         console.error("Failed to switch languages", error);
@@ -422,7 +423,11 @@ export function LanguageSettings(): React.ReactElement {
   return (
     <Stack>
       <FormLabel>{t("language")}:</FormLabel>
-      <Select<Language> value={selectedLanguage} fullWidth onChange={onChangeLanguage}>
+      <Select<Language>
+        value={resolveLanguage(i18n.resolvedLanguage ?? i18n.language)}
+        fullWidth
+        onChange={onChangeLanguage}
+      >
         {options.map((option) => (
           <MenuItem key={option.key} value={option.key}>
             {option.text}

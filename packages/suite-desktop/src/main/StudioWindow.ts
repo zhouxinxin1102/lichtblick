@@ -219,7 +219,7 @@ function buildMenu(browserWindow: BrowserWindow): Menu {
       role: "appMenu",
       label: app.name,
       submenu: [
-        { role: "about" },
+        { role: "about", label: t("desktopWindow:about") },
         checkForUpdatesItem,
         { type: "separator" },
         {
@@ -229,15 +229,15 @@ function buildMenu(browserWindow: BrowserWindow): Menu {
             sendNativeAppMenuEvent("open-help-general", browserWindow);
           },
         },
-        { role: "services" },
+        { role: "services", label: t("desktopWindow:services") },
         { type: "separator" },
 
         { type: "separator" },
 
-        { role: "hide" },
-        { role: "hideOthers" },
-        { role: "unhide" },
-        { role: "quit" },
+        { role: "hide", label: t("desktopWindow:hide") },
+        { role: "hideOthers", label: t("desktopWindow:hideOthers") },
+        { role: "unhide", label: t("desktopWindow:unhide") },
+        { role: "quit", label: t("desktopWindow:quit") },
       ],
     });
   }
@@ -279,7 +279,7 @@ function buildMenu(browserWindow: BrowserWindow): Menu {
         },
       },
       { type: "separator" },
-      closeMenuItem,
+      { ...closeMenuItem, label: t(isMac ? "desktopWindow:close" : "desktopWindow:quit") },
     ],
   });
 
@@ -287,23 +287,23 @@ function buildMenu(browserWindow: BrowserWindow): Menu {
     role: "editMenu",
     label: t("desktopWindow:edit"),
     submenu: [
-      { role: "undo" },
-      { role: "redo" },
+      { role: "undo", label: t("desktopWindow:undo") },
+      { role: "redo", label: t("desktopWindow:redo") },
       { type: "separator" },
 
-      { role: "cut" },
-      { role: "copy" },
-      { role: "paste" },
+      { role: "cut", label: t("desktopWindow:cut") },
+      { role: "copy", label: t("desktopWindow:copy") },
+      { role: "paste", label: t("desktopWindow:paste") },
       ...(isMac
         ? [
-            { role: "pasteAndMatchStyle" } as const,
-            { role: "delete" } as const,
-            { role: "selectAll" } as const,
+            { role: "pasteAndMatchStyle", label: t("desktopWindow:pasteAndMatchStyle") } as const,
+            { role: "delete", label: t("desktopWindow:delete") } as const,
+            { role: "selectAll", label: t("desktopWindow:selectAll") } as const,
           ]
         : [
-            { role: "delete" } as const,
+            { role: "delete", label: t("desktopWindow:delete") } as const,
             { type: "separator" } as const,
-            { role: "selectAll" } as const,
+            { role: "selectAll", label: t("desktopWindow:selectAll") } as const,
           ]),
     ],
   });
@@ -333,18 +333,18 @@ function buildMenu(browserWindow: BrowserWindow): Menu {
     role: "viewMenu",
     label: t("desktopWindow:view"),
     submenu: [
-      { role: "resetZoom" },
-      { role: "zoomIn" },
-      { role: "zoomOut" },
+      { role: "resetZoom", label: t("desktopWindow:resetZoom") },
+      { role: "zoomIn", label: t("desktopWindow:zoomIn") },
+      { role: "zoomOut", label: t("desktopWindow:zoomOut") },
       { type: "separator" },
-      { role: "togglefullscreen" },
+      { role: "togglefullscreen", label: t("desktopWindow:togglefullscreen") },
       { type: "separator" },
       {
         label: t("desktopWindow:advanced"),
         submenu: [
-          { role: "reload" },
-          { role: "forceReload" },
-          { role: "toggleDevTools" },
+          { role: "reload", label: t("desktopWindow:reload") },
+          { role: "forceReload", label: t("desktopWindow:forceReload") },
+          { role: "toggleDevTools", label: t("desktopWindow:toggleDevTools") },
           {
             label: t("desktopWindow:inspectSharedWorker"),
             click() {
@@ -358,6 +358,7 @@ function buildMenu(browserWindow: BrowserWindow): Menu {
 
   menuTemplate.push({
     role: "help",
+    label: t("appBar:help"),
     submenu: [
       {
         label: t("appBar:about"),
@@ -395,14 +396,6 @@ class StudioWindow {
     const [newWindow, newMenu] = this.#buildBrowserWindow();
     this.#browserWindow = newWindow;
     this.#menu = newMenu;
-
-    i18n.on("languageChanged", () => {
-      const isAppMenu = Menu.getApplicationMenu() === this.#menu;
-      this.#menu = buildMenu(this.#browserWindow);
-      if (isAppMenu) {
-        Menu.setApplicationMenu(this.#menu);
-      }
-    });
   }
 
   public load(): void {
@@ -450,6 +443,20 @@ class StudioWindow {
       this.#reloadMainWindow();
     });
     const newMenu = buildMenu(browserWindow);
+    const updateMenuLanguage = () => {
+      const isAppMenu = Menu.getApplicationMenu() === this.#menu;
+      this.#menu = buildMenu(browserWindow);
+      if (isAppMenu) {
+        Menu.setApplicationMenu(this.#menu);
+      }
+      if (!isMac) {
+        browserWindow.setMenu(this.#menu);
+      }
+    };
+    i18n.on("languageChanged", updateMenuLanguage);
+    browserWindow.once("closed", () => {
+      i18n.off("languageChanged", updateMenuLanguage);
+    });
     const id = browserWindow.webContents.id;
 
     log.info(`New Lichtblick window ${id}`);

@@ -208,7 +208,7 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
                 color="inherit"
                 id="app-menu-button"
                 data-testid="AppMenuButton"
-                title="Menu"
+                title={t("menu")}
                 aria-controls={appMenuOpen ? "app-menu" : undefined}
                 aria-haspopup="true"
                 aria-expanded={appMenuOpen ? "true" : undefined}
@@ -238,7 +238,7 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
                 data-testid="AddPanelButton"
                 data-tourid="add-panel-button"
                 title={t("addPanel")}
-                aria-label="Add panel button"
+                aria-label={t("addPanelButton")}
                 aria-controls={panelMenuOpen ? "add-panel-menu" : undefined}
                 aria-haspopup="true"
                 aria-expanded={panelMenuOpen ? "true" : undefined}
@@ -294,10 +294,10 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
                   {rightSidebarOpen ? <PanelRight24Filled /> : <PanelRight24Regular />}
                 </AppBarIconButton>
               </Stack>
-              <Tooltip classes={{ tooltip: classes.tooltip }} title="Profile" arrow={false}>
+              <Tooltip classes={{ tooltip: classes.tooltip }} title={t("profile")} arrow={false}>
                 <IconButton
                   className={cx(classes.iconButton, { "Mui-selected": userMenuOpen })}
-                  aria-label="User profile menu button"
+                  aria-label={t("userProfileMenu")}
                   color="inherit"
                   id="user-button"
                   data-tourid="user-button"

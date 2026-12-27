@@ -5,10 +5,12 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import CheckIcon from "@mui/icons-material/Check";
 import { ListItemIcon, ListItemText, Menu, MenuItem } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import HoverableIconButton from "@lichtblick/suite-base/components/HoverableIconButton";
 import { useMessagePipeline } from "@lichtblick/suite-base/components/MessagePipeline";
@@ -27,6 +29,7 @@ const configSpeedSelector = (state: LayoutState) =>
   state.selectedLayout?.data?.playbackConfig.speed;
 
 export default function PlaybackSpeedControls(): React.JSX.Element {
+  const { t } = useTranslation("general");
   const { classes } = useStyles();
   const [anchorEl, setAnchorEl] = useState<undefined | HTMLElement>(undefined);
   const open = Boolean(anchorEl);
@@ -73,7 +76,7 @@ export default function PlaybackSpeedControls(): React.JSX.Element {
         onClick={handleClick}
         data-testid="PlaybackSpeedControls-Dropdown"
         disabled={setPlaybackSpeed == undefined}
-        title="Playback speed"
+        title={t("playbackSpeed")}
         color="inherit"
       >
         <span className={classes.speedText}>

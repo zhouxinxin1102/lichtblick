@@ -21,6 +21,7 @@ import * as _ from "lodash-es";
 import moment from "moment";
 import { useSnackbar } from "notistack";
 import { useCallback, useEffect, useLayoutEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import useAsyncFn from "react-use/lib/useAsyncFn";
 
 import Logger from "@lichtblick/log";
@@ -28,7 +29,6 @@ import { AppSetting } from "@lichtblick/suite-base/AppSetting";
 import SignInPrompt from "@lichtblick/suite-base/components/LayoutBrowser/SignInPrompt";
 import { SidebarContent } from "@lichtblick/suite-base/components/SidebarContent";
 import Stack from "@lichtblick/suite-base/components/Stack";
-import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 import { useAnalytics } from "@lichtblick/suite-base/context/AnalyticsContext";
 import {
   LayoutID,
@@ -68,6 +68,7 @@ export default function LayoutBrowser({
   menuClose?: () => void;
   currentDateForStorybook?: Date;
 }>): React.JSX.Element {
+  const { t } = useTranslation("layoutBrowser");
   const { classes } = useStyles();
   const { signIn } = useCurrentUser();
   const { enqueueSnackbar } = useSnackbar();
@@ -311,7 +312,7 @@ export default function LayoutBrowser({
 
   return (
     <SidebarContent
-      title="Layouts"
+      title={t("layouts")}
       disablePadding
       disableToolbar={enableNewTopNav}
       trailingItems={[
@@ -321,7 +322,7 @@ export default function LayoutBrowser({
           </Stack>
         ),
         (!state.online || state.error != undefined) && (
-          <IconButton color="primary" key="offline" disabled title="Offline">
+          <IconButton color="primary" key="offline" disabled title={t("offline")}>
             <CloudOffIcon />
           </IconButton>
         ),
@@ -329,9 +330,9 @@ export default function LayoutBrowser({
           color="primary"
           key="add-layout"
           onClick={createNewLayout}
-          aria-label="Create new layout"
+          aria-label={t("createLayout")}
           data-testid="add-layout"
-          title="Create new layout"
+          title={t("createLayout")}
         >
           <AddIcon />
         </IconButton>,
@@ -339,8 +340,8 @@ export default function LayoutBrowser({
           color="primary"
           key="import-layout"
           onClick={importLayout}
-          aria-label="Import layout"
-          title="Import layout"
+          aria-label={t("importLayout")}
+          title={t("importLayout")}
         >
           <FileOpenOutlinedIcon />
         </IconButton>,
@@ -359,14 +360,14 @@ export default function LayoutBrowser({
               <ListItem disablePadding>
                 <ListItemButton onClick={createNewLayout}>
                   <ListItemText data-testid="create-new-layout" disableTypography>
-                    Create new layout
+                    {t("createLayout")}
                   </ListItemText>
                 </ListItemButton>
               </ListItem>
               <ListItem disablePadding>
                 <ListItemButton onClick={importLayout}>
                   <ListItemText data-testid="import-layout" disableTypography>
-                    Import from file…
+                    {t("importFromFile")}
                   </ListItemText>
                 </ListItemButton>
               </ListItem>
@@ -376,10 +377,10 @@ export default function LayoutBrowser({
         )}
         <LayoutSection
           disablePadding={enableNewTopNav}
-          title={layoutManager.supportsSharing ? "Personal" : undefined}
+          title={layoutManager.supportsSharing ? t("personal") : undefined}
           expanded={personalExpanded}
           onToggleExpanded={togglePersonalExpanded}
-          emptyText={`Add a new layout to get started with ${APP_BRANDING.name}!`}
+          emptyText={t("emptyPersonal")}
           items={sortedLayouts?.personal}
           anySelectedModifiedLayouts={anySelectedModifiedLayouts}
           multiSelectedIds={state.selectedIds}
@@ -397,10 +398,10 @@ export default function LayoutBrowser({
         {layoutManager.supportsSharing && (
           <LayoutSection
             disablePadding={enableNewTopNav}
-            title="Organization"
+            title={t("organization")}
             expanded={sharedExpanded}
             onToggleExpanded={toggleSharedExpanded}
-            emptyText="Your organization doesn’t have any shared layouts yet. Share a layout to collaborate with others."
+            emptyText={t("emptyOrganization")}
             items={sortedLayouts?.shared}
             anySelectedModifiedLayouts={anySelectedModifiedLayouts}
             multiSelectedIds={state.selectedIds}

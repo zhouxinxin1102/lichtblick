@@ -14,6 +14,7 @@ import { createRoot } from "react-dom/client";
 import { Sockets } from "@lichtblick/electron-socket/renderer";
 import Logger from "@lichtblick/log";
 import {
+  AppSetting,
   installDevtoolsFormatters,
   overwriteFetch,
   waitForFonts,
@@ -62,7 +63,8 @@ export async function main(params: MainParams): Promise<void> {
 
   // consider moving waitForFonts into App to display an app loading screen
   await waitForFonts();
-  await initI18n();
+  const language = params.appConfiguration.get(AppSetting.LANGUAGE);
+  await initI18n({ language: typeof language === "string" ? language : undefined });
 
   const cliFlags = await desktopBridge.getCLIFlags();
 

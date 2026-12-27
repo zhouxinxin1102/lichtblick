@@ -5,9 +5,11 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+
 import { Divider, Typography } from "@mui/material";
 import * as _ from "lodash-es";
 import { Fragment } from "react";
+import { useTranslation } from "react-i18next";
 import { makeStyles } from "tss-react/mui";
 
 import { subtract as subtractTimes, toSec, Time } from "@lichtblick/rostime";
@@ -61,6 +63,7 @@ export function PlaybackControlsTooltipContent(params: {
   const { timeFormat, formatTime, formatDate } = useAppTimeFormat();
   const hoveredEvents = useTimelineInteractionState(selectHoveredEvents);
   const startTime = useMessagePipeline(selectStartTime);
+  const { t } = useTranslation("general");
   const { classes } = useStyles();
 
   if (!startTime) {
@@ -75,12 +78,12 @@ export function PlaybackControlsTooltipContent(params: {
     Object.values(hoveredEvents).forEach(({ event }) => {
       tooltipItems.push({
         type: "item",
-        title: "Start",
+        title: t("start"),
         value: formatTime(event.startTime),
       });
       tooltipItems.push({
         type: "item",
-        title: "End",
+        title: t("end"),
         value: formatTime(event.endTime),
       });
       if (!_.isEmpty(event.metadata)) {
@@ -94,8 +97,8 @@ export function PlaybackControlsTooltipContent(params: {
 
   switch (timeFormat) {
     case "TOD":
-      tooltipItems.push({ type: "item", title: "Date", value: formatDate(stamp) });
-      tooltipItems.push({ type: "item", title: "Time", value: formatTime(stamp) });
+      tooltipItems.push({ type: "item", title: t("date"), value: formatDate(stamp) });
+      tooltipItems.push({ type: "item", title: t("time"), value: formatTime(stamp) });
       break;
     case "SEC":
       tooltipItems.push({ type: "item", title: "SEC", value: formatTime(stamp) });
@@ -104,7 +107,7 @@ export function PlaybackControlsTooltipContent(params: {
 
   tooltipItems.push({
     type: "item",
-    title: "Elapsed",
+    title: t("elapsed"),
     value: `${toSec(timeFromStart).toFixed(9)} sec`,
   });
 

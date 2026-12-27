@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+import { t } from "i18next";
 import memoizeWeak from "memoize-weak";
 
 import {
@@ -42,7 +43,7 @@ export function projectLayers(
   const categories = new Map<string, SemanticLayerCategory>();
   const suppressed: string[] = [];
   const root: SettingsTreeNode = {
-    label: "Semantic layers",
+    label: t("threeDee:semanticLayers"),
     enableVisibilityFilter: true,
     defaultExpansionState: "expanded",
   };
@@ -117,7 +118,6 @@ export function projectLayers(
     const parent = groups.get(group.parent)!.node;
     parent.children ??= {};
     parent.children[id] = group.node;
-
   }
   for (const { name, semanticLayer: layer, derivedOrigin, processorOrigin } of layerTopics) {
     const origin = derivedOrigin ?? processorOrigin;
@@ -151,7 +151,7 @@ export function projectLayers(
         ...canonical.fields,
         derivedTopic: {
           input: "string",
-          label: "Derived topic",
+          label: t("threeDee:derivedTopic"),
           value: name,
           help: name,
           disabled: true,
@@ -159,7 +159,7 @@ export function projectLayers(
         ...(derivedOrigin && {
           sourceTopic: {
             input: "string",
-            label: "Source topic",
+            label: t("threeDee:sourceTopic"),
             value: derivedOrigin.sourceTopic,
             help: derivedOrigin.sourceTopic,
             disabled: true,
@@ -168,7 +168,7 @@ export function projectLayers(
         ...(processorOrigin && {
           processorStatus: {
             input: "string",
-            label: "Status",
+            label: t("threeDee:status"),
             value: processorOrigin.status,
             disabled: true,
           },
