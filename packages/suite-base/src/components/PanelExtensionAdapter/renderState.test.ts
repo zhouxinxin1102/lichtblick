@@ -1601,7 +1601,7 @@ describe("renderState", () => {
 it("carries registered demo layers and exact origins through discovery", () => {
   const info = ExtensionBuilder.extensionInfo();
   const { messageConverters } = buildContributionPoints(info, DemoObjects);
-  const source = "/demo/viz/geometry/objects";
+  const source = "/perception/objects";
   const result = initRenderStateBuilder()({
     ...makeInitialState(),
     sortedTopics: [{ name: source, schemaName: "demo.Objects" }],
@@ -1614,7 +1614,7 @@ it("carries registered demo layers and exact origins through discovery", () => {
     extensionId: info.id,
     extensionNamespace: info.namespace,
   };
-  expect(result?.topics?.slice(1)).toMatchObject([
+  expect(result?.topics?.filter((topic) => topic.semanticLayer?.id.startsWith("demo.objects.") === true)).toMatchObject([
     {
       derivedOrigin,
       semanticLayer: { id: "demo.objects.geometry" },

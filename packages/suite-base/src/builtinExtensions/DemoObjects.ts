@@ -10,6 +10,7 @@ import { LineType, SceneEntity, SceneUpdate } from "@foxglove/schemas";
 import { ExtensionModule } from "@lichtblick/suite";
 
 import DemoImageAnnotations from "./DemoImageAnnotations";
+import DemoObjectPairs from "./DemoObjectPairs";
 
 type DemoObject = {
   id: string;
@@ -48,6 +49,7 @@ function makeEntity(object: DemoObject, timestamp: { sec: number; nsec: number }
 const DemoObjects: ExtensionModule = {
   activate(context) {
     DemoImageAnnotations.activate(context);
+    DemoObjectPairs.activate(context);
     for (const source of ["perception", "prediction"]) {
       context.registerMessageConverter<DemoObjectsMessage>({
         fromTopic: `/${source}/objects`,
