@@ -1,3 +1,30 @@
+## Image annotation acceptance with the same demo MCAP
+
+Regenerate the MCAP with the existing command. It now also contains five
+640×360 `foxglove.RawImage` messages on `/demo/camera/image`, with synthetic
+blue objects on a dark grid. The two original object topics include pixel
+bounding boxes, confidence, tracking IDs and nested attributes.
+
+In the Web app, open the file and add an **Image** panel. Select
+`/demo/camera/image` as the image topic. Under Semantic layers enable
+**感知源 / perception → 图片检测 / Image detections**, corresponding to
+`/perception/objects/viz/image`. Enable **Inspect objects** and click a
+green box edge or its label. **Original source** should show the matching
+object from `/perception/objects`, including `bbox`, `confidence`,
+`trackId` and `attributes.notes`. Compare with Raw Messages and try
+**Show exact full message** and **Copy source data**.
+
+Enable the prediction annotation layer independently for orange boxes
+offset ten pixels to the right. Their source must be `/prediction/objects`.
+Output order is deliberately reversed; first-frame C maps to objects[2],
+not objects[0]. At the next frame A changes source index. Re-select boxes
+after advancing and verify IDs, source paths and timestamps.
+The fourth frame is empty and should show no boxes or labels. The fifth
+contains A and D. Pan/zoom the image and verify picking follows annotations.
+These annotations require no camera calibration.
+
+The same recording still supports all 3D demo checks.
+
 ## Search and highlight acceptance in the Web app
 
 Regenerate the two-source MCAP, open it, select frame `map`, and pause at the first
