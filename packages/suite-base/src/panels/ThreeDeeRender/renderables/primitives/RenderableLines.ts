@@ -25,6 +25,7 @@ const tempRgba = makeRgba();
 
 export class RenderableLines extends RenderablePrimitive {
   #lines: LinePrimitiveRenderable[] = [];
+  #searchHighlighted = false;
   public constructor(renderer: IRenderer) {
     super("", renderer);
   }
@@ -44,7 +45,9 @@ export class RenderableLines extends RenderablePrimitive {
         this.#lines.push(lineRenderable);
       }
       lineRenderable.setPrimitive(primitive);
-      lineRenderable.setSettings(this.userData.settings);
+      lineRenderable.setSettings(this.#searchHighlighted
+        ? { ...this.userData.settings, color: "#ffc247" }
+        : this.userData.settings);
 
       lineRenderable.update();
 
@@ -61,6 +64,18 @@ export class RenderableLines extends RenderablePrimitive {
       );
       this.add(lineRenderable);
     }
+  }
+
+  public override setSearchHighlighted({ highlighted }: { highlighted: boolean }): void {
+    if (this.#searchHighlighted !== highlighted) {
+      this.#searchHighlighted = highlighted;
+      this.#updateLines(this.userData.entity?.lines ?? []);
+    }
+  }
+
+  public override prepareForReuse(): void {
+    this.setSearchHighlighted({ highlighted: false });
+    super.prepareForReuse();
   }
 
   public override dispose(): void {

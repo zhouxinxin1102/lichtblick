@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { SceneEntity, SceneUpdate } from "@foxglove/schemas";
+import { LineType, SceneEntity, SceneUpdate } from "@foxglove/schemas";
 
 import { ExtensionModule } from "@lichtblick/suite";
 
@@ -70,7 +70,19 @@ const DemoObjects: ExtensionModule = {
             converterContext?.addEntitySource?.(object.id, ["objects", index]);
             return {
               ...makeEntity(object, event.receiveTime),
-              spheres: [
+              lines: object.id === "B" ? [{
+                type: LineType.LINE_STRIP,
+                pose: { position: { x: object.x, y: object.y, z: object.z }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+                points: [{ x: -0.5, y: 0, z: 0 }, { x: 0, y: 0.4, z: 0 }, { x: 0.5, y: 0, z: 0 }],
+                thickness: 0.06, scale_invariant: false,
+                color: { r: 0.2, g: 0.6, b: 1, a: 1 }, colors: [], indices: [],
+              }] : [],
+              cubes: object.id === "C" ? [{
+                pose: { position: { x: object.x, y: object.y, z: object.z }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+                size: { x: 0.4, y: 0.4, z: 0.4 },
+                color: { r: 0.2, g: 0.6, b: 1, a: 1 },
+              }] : [],
+              spheres: object.id === "B" || object.id === "C" ? [] : [
                 {
                   pose: {
                     position: { x: object.x, y: object.y, z: object.z },

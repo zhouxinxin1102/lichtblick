@@ -20,6 +20,7 @@ const tempRgba = makeRgba();
 export class RenderableTexts extends RenderablePrimitive {
   #labelPool: LabelPool;
   #labels: Label[] = [];
+  #searchHighlighted = false;
 
   public constructor(renderer: IRenderer) {
     super("", renderer);
@@ -45,7 +46,7 @@ export class RenderableTexts extends RenderablePrimitive {
 
     let i = 0;
     for (const text of texts) {
-      const color = overrideColor ?? text.color;
+      const color = this.#searchHighlighted ? { r: 0, g: 0, b: 0, a: 1 } : (overrideColor ?? text.color);
       const label = this.#labels[i];
 
       if (!label) {
@@ -56,7 +57,9 @@ export class RenderableTexts extends RenderablePrimitive {
       label.setColor(SRGBToLinear(color.r), SRGBToLinear(color.g), SRGBToLinear(color.b), color.a);
 
       const foregroundIsDark = getLuminance(color.r, color.g, color.b) < 0.5;
-      if (foregroundIsDark) {
+      if (this.#searchHighlighted) {
+        label.setBackgroundColor(1, 0.55, 0.05, 1);
+      } else if (foregroundIsDark) {
         label.setBackgroundColor(1, 1, 1, color.a);
       } else {
         label.setBackgroundColor(0, 0, 0, color.a);
@@ -84,6 +87,18 @@ export class RenderableTexts extends RenderablePrimitive {
         this.#labelPool.release(label);
       }
     }
+  }
+
+  public override setSearchHighlighted({ highlighted }: { highlighted: boolean }): void {
+    if (this.#searchHighlighted !== highlighted) {
+      this.#searchHighlighted = highlighted;
+      this.#updateTexts(this.userData.entity?.texts ?? []);
+    }
+  }
+
+  public override prepareForReuse(): void {
+    this.setSearchHighlighted({ highlighted: false });
+    super.prepareForReuse();
   }
 
   public override dispose(): void {

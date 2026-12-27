@@ -1,3 +1,24 @@
+## Search and highlight acceptance in the Web app
+
+Regenerate the two-source MCAP, open it, select frame `map`, and pause at the first
+message. Enable Geometry and Labels in the perception source group.
+The initial geometry shows A as a sphere, B as a polyline and C as a cube.
+
+Open **Search scene entities**. Select `target_id`, enter A, B and C on separate
+lines, then click results to toggle their highlights. Results include Topic names
+to distinguish Geometry, Labels and the prediction source.
+
+Select `track_id` and enter `001`, `002`, `003` on separate lines to find the
+same objects. Matching preserves leading zeros: `1` does not match `001`.
+Changing the search field leaves already selected highlights active.
+The current query uses one selected field at a time.
+
+Volumes receive a golden bounding frame. Lines also turn golden.
+Text also changes to black letters on an orange background so it remains
+recognizable with billboard rendering. Clear highlights restores normal
+line and text colors. Playback updates these styles; hidden, deleted and
+reused entities must not retain old emphasis. A seek clears search highlights.
+
 ## Two original topics with the same schema
 
 Generate `demo-objects.mcap` with the command below. It contains two original
