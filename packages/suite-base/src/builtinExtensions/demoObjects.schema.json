@@ -1,12 +1,20 @@
 {
   "type": "object",
-  "required": ["objects"],
+  "required": [
+    "objects"
+  ],
   "properties": {
     "objects": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "x", "y", "z", "label"],
+        "required": [
+          "id",
+          "x",
+          "y",
+          "z",
+          "label"
+        ],
         "properties": {
           "id": {
             "type": "string"
@@ -69,6 +77,29 @@
                 "items": {
                   "type": "string"
                 }
+              }
+            }
+          },
+          "trackId": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number"
+          },
+          "bbox": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
               }
             }
           }

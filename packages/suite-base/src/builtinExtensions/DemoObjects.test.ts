@@ -6,6 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { MessageEvent } from "@lichtblick/suite";
+import { resolveDerivedTopics } from "@lichtblick/suite-base/components/PanelExtensionAdapter/derivedTopics";
 import {
   collateTopicSchemaConversions,
   convertMessage,
@@ -13,14 +14,13 @@ import {
 import { buildContributionPoints } from "@lichtblick/suite-base/providers/helpers/buildContributionPoints";
 import ExtensionBuilder from "@lichtblick/suite-base/testing/builders/ExtensionBuilder";
 
-import { resolveDerivedTopics } from "../components/PanelExtensionAdapter/derivedTopics";
 import DemoObjects from "./DemoObjects";
 
 it("registers two real SceneUpdate outputs for a synthetic objects event", () => {
   const registrations = buildContributionPoints(
     ExtensionBuilder.extensionInfo(),
     DemoObjects,
-  ).messageConverters;
+  ).messageConverters.filter((converter) => converter.toSchemaName === "foxglove.SceneUpdate");
   expect(registrations.map((converter) => converter.outputTopicSuffix)).toEqual([
     "viz/geometry",
     "viz/labels",
@@ -84,7 +84,7 @@ it("isolates two original topics sharing one schema and assigns independent grou
   const converters = buildContributionPoints(
     ExtensionBuilder.extensionInfo(),
     DemoObjects,
-  ).messageConverters;
+  ).messageConverters.filter((converter) => converter.toSchemaName === "foxglove.SceneUpdate");
   const topics = ["/perception/objects", "/prediction/objects", "/unrelated/objects"].map(
     (name) => ({ name, schemaName: "demo.Objects" }),
   );
