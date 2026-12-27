@@ -16,9 +16,13 @@ After installing the repository dependencies, generate a small public recording 
 node packages/suite-base/src/builtinExtensions/generateDemoObjects.mjs ./demo-objects.mcap
 ```
 
-The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, expand **Semantic layers → 示例 / Demo → 对象 / Objects**, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
+The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, expand **Semantic layers → 感知 / Perception → 目标 / Objects** for Geometry and **调试 / Debug → 标签 / Labels** for Labels, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
 
 `outputTopicSuffix` is optional on `registerMessageConverter`. It is a nonempty relative path with no empty, `.` or `..` segments. The output name is the source topic followed by `/` and that suffix. Registrations declare outputs at activation time; message content cannot change their names. Duplicate suffixes for the same input schema are rejected during one extension's activation. A derived name colliding with a real topic or another derived name is omitted and logged as an error. Without this option, existing `convertTo` priority, conversion, and sampling behavior remain in place. Derived topics resolve back to their source for normal and range subscriptions. A preloaded derived branch does not include raw or sibling history unless that branch is also preloaded.
+
+The two demo outputs both use `foxglove.SceneUpdate` but declare independent group paths.
+Enable Perception alone to display spheres, Debug alone to display labels, or both
+to display both. Each group switch controls only its own output.
 
 ### Semantic layers in 3D
 

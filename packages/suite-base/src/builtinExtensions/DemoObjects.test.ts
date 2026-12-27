@@ -24,6 +24,10 @@ it("registers two real SceneUpdate outputs for a synthetic objects event", () =>
     "viz/geometry",
     "viz/labels",
   ]);
+  expect(registrations.map((converter) => converter.semanticLayer?.groupPath.map(({ id }) => id))).toEqual([
+    ["perception", "objects"],
+    ["debug", "labels"],
+  ]);
   const event: MessageEvent = {
     topic: "/demo/objects",
     schemaName: "demo.Objects",
