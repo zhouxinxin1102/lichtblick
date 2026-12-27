@@ -49,11 +49,13 @@ export function resolveBranding(...overrides: unknown[]): Branding {
       }
     }
   }
+  // A single supplied logo can also serve as the browser tab icon.
+  result.faviconUrl ||= result.logoUrl;
   return Object.freeze(result);
 }
 
 /** Configuration is captured once, before the application starts. */
 export const APP_BRANDING = resolveBranding(
   typeof LICHTBLICK_BRANDING === "undefined" ? undefined : LICHTBLICK_BRANDING,
-  (globalThis as { window?: Window }).window?.LICHTBLICK_BRANDING,
+  Reflect.get(globalThis, "LICHTBLICK_BRANDING"),
 );
