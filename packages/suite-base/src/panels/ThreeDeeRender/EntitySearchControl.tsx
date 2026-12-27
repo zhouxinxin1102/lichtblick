@@ -12,7 +12,6 @@ import {
   List,
   ListItemButton,
   ListItemText,
-  MenuItem,
   Paper,
   Popper,
   Stack,
@@ -103,6 +102,7 @@ export function EntitySearchControl({ search }: { search: EntitySearch }): React
               <>
                 <TextField
                   select
+                  slotProps={{ select: { native: true } }}
                   size="small"
                   label="Business ID field"
                   value={effectiveField}
@@ -111,9 +111,9 @@ export function EntitySearchControl({ search }: { search: EntitySearch }): React
                   }}
                 >
                   {fieldOptions.map((name) => (
-                    <MenuItem key={name} value={name}>
+                    <option key={name} value={name}>
                       {name}
-                    </MenuItem>
+                    </option>
                   ))}
                 </TextField>
                 <TextField
