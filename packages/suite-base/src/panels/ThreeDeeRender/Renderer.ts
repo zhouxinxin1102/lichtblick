@@ -46,6 +46,7 @@ import IAnalytics from "@lichtblick/suite-base/services/IAnalytics";
 import { palette, fontMonospace } from "@lichtblick/theme";
 import { LabelMaterial, LabelPool } from "@lichtblick/three-text";
 
+import { EntitySearch } from "./EntitySearch";
 import {
   IRenderer,
   SnapshotTrackingStatus,
@@ -212,6 +213,9 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   // layerId -> { action, handler }
   #customLayerActions = new Map<string, CustomLayerAction>();
   #scene: THREE.Scene;
+  public readonly entitySearch = new EntitySearch(() => {
+    this.queueAnimationFrame();
+  });
   #dirLight: THREE.DirectionalLight;
   /** Camera-attached directional light used when `scene.mainLightMode` is `"headlight"` */
   readonly #headLight: THREE.DirectionalLight;
@@ -239,6 +243,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
   #snapshotTracking: { topic: string; entityId: string; source: string } | undefined;
   #snapshotTrackingStatus: SnapshotTrackingStatus | undefined;
   #seekPending = false;
+  #dataSourceId: string | undefined;
   public colorScheme: "dark" | "light" = "light";
   public modelCache: ModelCache;
 
@@ -465,6 +470,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.#devicePixelRatioMediaQuery?.removeEventListener("change", this.#onDevicePixelRatioChange);
 
     this.#cancelSnapshotTracking();
+    this.entitySearch.reset();
     this.settings.removeAllListeners();
     this.input.removeAllListeners();
 
@@ -509,21 +515,30 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.currentTime = newTimeNs;
   }
 
+  public setDataSource(id: string | undefined): void {
+    if (this.#dataSourceId !== id) {
+      this.#dataSourceId = id;
+      this.#seekPending = false;
+      this.clear({ clearTransforms: true, resetAllFramesCursor: true });
+    }
+  }
+
+  /** Detach immediately on seek acknowledgement, before the backfill arrives. */
+  public beginSeek(): void {
+    this.#seekPending = true;
+    this.entitySearch.reset();
+    this.queueAnimationFrame();
+    if (this.#snapshotTracking) {
+      this.#updateSelection(undefined, { redraw: false });
+      this.#setSnapshotTrackingStatus("waiting");
+    }
+  }
+
   /**
    * Updates renderer state according to seek delta. Handles clearing of future state and resetting of allFrames cursor if seeked backwards
    * Should be called after `setCurrentTime` as been called
    * @param oldTime used to determine if seeked backwards
    */
-  /** Detach immediately on seek acknowledgement, before the backfill arrives. */
-  public beginSeek(): void {
-    this.#seekPending = true;
-    if (this.#snapshotTracking) {
-      this.#updateSelection(undefined, { redraw: false });
-      this.#setSnapshotTrackingStatus("waiting");
-      this.queueAnimationFrame();
-    }
-  }
-
   public handleSeek(oldTimeNs: bigint): void {
     this.beginSeek();
     this.#seekPending = false;
@@ -588,6 +603,7 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     if (!preserveSnapshotTracking) {
       this.#cancelSnapshotTracking();
     }
+    this.entitySearch.reset();
     this.#clearSubscriptionQueues();
     if (clearTransforms === true) {
       this.#clearTransformTree(preserveStaticTransforms);
@@ -1534,6 +1550,17 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     }
 
     camera.layers.set(LAYER_DEFAULT);
+    if (this.interfaceMode === "3d" && !this.#seekPending) {
+      const entities = this.sceneExtensions.get(FoxgloveSceneEntities.extensionId);
+      this.entitySearch.update(
+        this.entitySearch.isActive() && entities instanceof FoxgloveSceneEntities
+          ? entities.searchableEntities()
+          : [],
+      );
+      if (this.entitySearch.scene.children.length > 0) {
+        this.gl.render(this.entitySearch.scene, camera);
+      }
+    }
     this.emit("endFrame", currentTime, this);
 
     this.gl.info.reset();

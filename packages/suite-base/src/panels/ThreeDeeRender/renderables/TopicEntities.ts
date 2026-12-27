@@ -21,6 +21,7 @@ import { RenderableTexts } from "./primitives/RenderableTexts";
 import { RenderableTriangles } from "./primitives/RenderableTriangles";
 import { ALL_PRIMITIVE_TYPES, PrimitiveType } from "./primitives/constants";
 import { missingTransformMessage, MISSING_TRANSFORM } from "./transforms";
+import { businessIds, type SearchableEntity } from "../EntitySearch";
 import type { IRenderer } from "../IRenderer";
 import { BaseUserData, Renderable } from "../Renderable";
 import { LayerSettingsEntity } from "../settings";
@@ -32,6 +33,8 @@ export type EntityTopicUserData = BaseUserData & {
   topic: string;
   settings: LayerSettingsEntity;
 };
+
+let nextSearchIdentity = 0;
 
 type EntityRenderables = {
   [PrimitiveType.CUBES]?: RenderableCubes;
@@ -58,7 +61,7 @@ export const PRIMITIVE_KEYS = {
 export class TopicEntities extends Renderable<EntityTopicUserData> {
   public override pickable = false;
   #hasSnapshot = false;
-  #renderablesById = new Map<string, EntityRenderables>();
+  #renderablesById = new Map<string, { identity: number; primitives: EntityRenderables }>();
 
   public constructor(
     name: string,
@@ -75,7 +78,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
 
   public updateSettings(): void {
     // Updates each individual primitive renderable using the current topic settings
-    for (const renderables of this.#renderablesById.values()) {
+    for (const { primitives: renderables } of this.#renderablesById.values()) {
       for (const renderable of Object.values(renderables)) {
         renderable.updateSettings(this.userData.settings);
       }
@@ -83,7 +86,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
   }
 
   public setColorScheme(colorScheme: "dark" | "light"): void {
-    for (const renderables of this.#renderablesById.values()) {
+    for (const { primitives: renderables } of this.#renderablesById.values()) {
       for (const renderable of Object.values(renderables)) {
         renderable.setColorScheme(colorScheme);
       }
@@ -97,7 +100,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
       return;
     }
 
-    for (const renderables of this.#renderablesById.values()) {
+    for (const { primitives: renderables } of this.#renderablesById.values()) {
       for (const renderable of Object.values(renderables)) {
         const entity = renderable.userData.entity;
         if (!entity) {
@@ -134,11 +137,35 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
     }
   }
 
+  public *searchableEntities(): IterableIterator<SearchableEntity> {
+    if (!this.visible) {
+      return;
+    }
+    for (const [entityId, { identity, primitives }] of this.#renderablesById) {
+      const objects = Object.values(primitives).filter(
+        (primitive) => primitive.visible && primitive.children.some((child) => child.visible),
+      );
+      const metadata = objects[0]?.userData.entity?.metadata;
+      if (metadata) {
+        const ids = businessIds(metadata);
+        if (ids.size > 0) {
+          yield {
+            identity,
+            entityId,
+            topic: this.userData.topic,
+            ids,
+            objects,
+          };
+        }
+      }
+    }
+  }
+
   public snapshotSelection(entityId: string): Renderable | "absent" | "waiting" | "unavailable" {
     if (!this.#hasSnapshot) {
       return "waiting";
     }
-    const primitives = this.#renderablesById.get(entityId);
+    const primitives = this.#renderablesById.get(entityId)?.primitives;
     if (!primitives) {
       return "absent";
     }
@@ -173,11 +200,12 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
     receiveTime: bigint,
     sourceFrame?: EntitySourceFrame,
   ): void {
-    let renderables = this.#renderablesById.get(entity.id);
-    if (!renderables) {
-      renderables = {};
-      this.#renderablesById.set(entity.id, renderables);
+    let entry = this.#renderablesById.get(entity.id);
+    if (!entry) {
+      entry = { identity: nextSearchIdentity++, primitives: {} };
+      this.#renderablesById.set(entity.id, entry);
     }
+    const renderables = entry.primitives;
 
     for (const primitiveType of ALL_PRIMITIVE_TYPES) {
       const hasPrimitives = entity[PRIMITIVE_KEYS[primitiveType]].length > 0;
@@ -240,7 +268,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
   }
 
   #deleteEntity(id: string) {
-    const renderables = this.#renderablesById.get(id);
+    const renderables = this.#renderablesById.get(id)?.primitives;
     if (renderables) {
       this.#removeRenderables(renderables);
     }
@@ -248,7 +276,7 @@ export class TopicEntities extends Renderable<EntityTopicUserData> {
   }
 
   #deleteAllEntities() {
-    for (const renderables of this.#renderablesById.values()) {
+    for (const { primitives: renderables } of this.#renderablesById.values()) {
       this.#removeRenderables(renderables);
     }
     this.#renderablesById.clear();

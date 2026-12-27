@@ -29,7 +29,9 @@ it("registers two real SceneUpdate outputs for a synthetic objects event", () =>
     schemaName: "demo.Objects",
     receiveTime: { sec: 1, nsec: 0 },
     sizeInBytes: 0,
-    message: { objects: [{ id: "one", x: 1, y: 2, z: 0, label: "One" }] },
+    message: {
+      objects: [{ id: "one", x: 1, y: 2, z: 0, label: "One", trackId: "007" }],
+    },
   };
   const subscriptions = [
     { topic: "/demo/objects/viz/geometry" },
@@ -47,7 +49,17 @@ it("registers two real SceneUpdate outputs for a synthetic objects event", () =>
     "foxglove.SceneUpdate",
   ]);
   expect(output[0]?.message).toMatchObject({
-    entities: [{ id: "one", spheres: [expect.any(Object)], texts: [] }],
+    entities: [
+      {
+        id: "one",
+        spheres: [expect.any(Object)],
+        texts: [],
+        metadata: [
+          { key: "business_id/target_id", value: "one" },
+          { key: "business_id/track_id", value: "007" },
+        ],
+      },
+    ],
   });
   expect(output[1]?.message).toMatchObject({
     entities: [{ id: "one", spheres: [], texts: [{ text: "One" }] }],

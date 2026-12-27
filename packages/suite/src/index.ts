@@ -700,6 +700,12 @@ export type RegisterMessageConverterArgs<Src> = {
    * as needing all messages.
    */
   supportsLatestPerRenderTick?: boolean;
+  /**
+   * For 3D business ID search, SceneUpdate converters can add SceneEntity metadata
+   * entries with keys such as `business_id/target_id` and `business_id/track_id`.
+   * Values are matched as case-sensitive strings. Emit numbers in their desired
+   * string form and keep identifiers such as "007" as strings to preserve padding.
+   */
   converter: (
     msg: Src,
     event: Immutable<MessageEvent<Src>>,

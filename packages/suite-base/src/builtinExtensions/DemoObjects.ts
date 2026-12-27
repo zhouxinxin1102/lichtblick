@@ -9,7 +9,14 @@ import { SceneEntity, SceneUpdate } from "@foxglove/schemas";
 
 import { ExtensionModule } from "@lichtblick/suite";
 
-type DemoObject = { id: string; x: number; y: number; z: number; label: string };
+type DemoObject = {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  label: string;
+  trackId?: string | number;
+};
 type DemoObjectsMessage = { objects: DemoObject[] };
 
 function makeEntity(object: DemoObject, timestamp: { sec: number; nsec: number }): SceneEntity {
@@ -19,7 +26,12 @@ function makeEntity(object: DemoObject, timestamp: { sec: number; nsec: number }
     frame_id: "map",
     lifetime: { sec: 0, nsec: 0 },
     frame_locked: true,
-    metadata: [],
+    metadata: [
+      { key: "business_id/target_id", value: object.id },
+      ...(object.trackId == undefined
+        ? []
+        : [{ key: "business_id/track_id", value: String(object.trackId) }]),
+    ],
     arrows: [],
     cubes: [],
     spheres: [],

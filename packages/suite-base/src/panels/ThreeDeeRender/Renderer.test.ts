@@ -384,6 +384,152 @@ describe("3D Renderer", () => {
       };
     }
 
+    function searchableFrame(
+      topic: string,
+      objects: { id: string; target: string; track: string }[],
+    ) {
+      return {
+        ...frame("", 1, topic),
+        message: {
+          entities: objects.map(({ id, target, track }) => ({
+            id,
+            frame_id: "map",
+            cubes: [{ pose: { position: { x: 1 } }, size: { x: 1, y: 1, z: 1 } }],
+            metadata: [
+              { key: "business_id/target_id", value: target },
+              { key: "business_id/track_id", value: track },
+            ],
+          })),
+        },
+      };
+    }
+
+    it("matches exact declared IDs and draws independent highlights across topics", () => {
+      const { renderer, flush, children } = setup();
+      const search = renderer.entitySearch;
+      const render = jest.spyOn(renderer.gl, "render");
+      search.setQuery({ field: "target_id", values: "001\n2" });
+      flush(
+        searchableFrame("geometry", [
+          { id: "A", target: "001", track: "10" },
+          { id: "B", target: "1", track: "20" },
+        ]),
+        searchableFrame("sibling", [
+          { id: "A", target: "001", track: "30" },
+          { id: "C", target: "2", track: "40" },
+        ]),
+        frame("U", 1, "native"),
+      );
+      const { fields, matches } = search.getSnapshot();
+      expect(fields).toEqual(["target_id", "track_id"]);
+      expect(
+        matches.map(({ topic, entityId, values }) => ({
+          topic,
+          entityId,
+          values,
+        })),
+      ).toEqual([
+        { topic: "geometry", entityId: "A", values: ["001"] },
+        { topic: "sibling", entityId: "A", values: ["001"] },
+        { topic: "sibling", entityId: "C", values: ["2"] },
+      ]);
+      search.toggle(matches[0]!);
+      search.toggle(matches[1]!);
+      flush();
+      expect(search.getSnapshot().highlighted).toHaveLength(2);
+      expect(search.scene.children.map((child) => child.visible)).toEqual([true, true]);
+      expect((search.scene.children[0] as THREE.Box3Helper).box.min.x).toBeGreaterThan(0);
+      expect(children("native")[0]?.visible).toBe(true);
+      expect(renderer.getSelectedRenderable()).toBeUndefined();
+
+      const selection = { renderable: children()[1] as Renderable };
+      renderer.setSelectedRenderable(selection);
+      search.setQuery({ field: "track_id", values: "20" });
+      flush();
+      expect(search.getSnapshot().matches).toMatchObject([{ entityId: "B", values: ["20"] }]);
+      expect(search.getSnapshot().highlighted).toHaveLength(2);
+      expect(renderer.getSelectedRenderable() === selection).toBe(true);
+      expect(selection.renderable.details()).toMatchObject({ id: "B" });
+      expect(render.mock.lastCall?.[0] === search.scene).toBe(true);
+      expect(render.mock.lastCall?.[1] === renderer.cameraHandler.getActiveCamera()).toBe(true);
+
+      search.toggle(search.getSnapshot().highlighted[0]!);
+      flush();
+      expect(search.getSnapshot().highlighted).toMatchObject([{ topic: "sibling" }]);
+      expect(search.scene.children).toHaveLength(1);
+      search.clearHighlights();
+      expect(search.scene.children).toHaveLength(0);
+      expect(renderer.getSelectedRenderable() === selection).toBe(true);
+      renderer.dispose();
+    });
+
+    it("reconciles highlights on playback, primitive reuse, hiding, seek and source replacement", () => {
+      const { renderer, flush, children } = setup();
+      renderer.setDataSource("first");
+      const search = renderer.entitySearch;
+      const object = { id: "A", target: "1", track: "10" };
+      const highlight = () => {
+        search.toggle(search.getSnapshot().matches[0]!);
+        flush();
+        expect(search.scene.children).toHaveLength(1);
+      };
+      search.setQuery({ field: "target_id", values: "1" });
+      flush(searchableFrame("geometry", [object]));
+      highlight();
+      flush(searchableFrame("geometry", [{ ...object, track: "11" }]));
+      expect(search.scene.children).toHaveLength(1);
+      flush(searchableFrame("geometry", [{ ...object, target: "2" }]));
+      expect(search.getSnapshot().matches).toHaveLength(0);
+      expect(search.scene.children).toHaveLength(0);
+
+      flush(searchableFrame("geometry", [object]));
+      highlight();
+      const primitive = children()[0];
+      // Both replacements are delivered in one frame, so merely pruning missing
+      // results between animation frames would leave the old highlight attached.
+      flush(searchableFrame("geometry", []), searchableFrame("geometry", [object]));
+      expect(children()[0] === primitive).toBe(true);
+      expect(search.getSnapshot().matches).toHaveLength(1);
+      expect(search.scene.children).toHaveLength(0);
+
+      highlight();
+      renderer.updateConfig((config) => {
+        config.topics.geometry = { visible: false };
+      });
+      flush();
+      expect(search.getSnapshot().matches).toHaveLength(0);
+      expect(search.scene.children).toHaveLength(0);
+
+      // Native SceneUpdates retain their renderables after hiding the layer.
+      const extension = renderer.sceneExtensions.get(
+        FoxgloveSceneEntities.extensionId,
+      ) as FoxgloveSceneEntities;
+      flush(searchableFrame("native", [object]));
+      highlight();
+      extension.setLayerVisibility(["native"], { visible: false });
+      flush();
+      expect(search.getSnapshot().matches).toHaveLength(0);
+      expect(search.scene.children).toHaveLength(0);
+      extension.setLayerVisibility(["native"], { visible: true });
+      flush();
+      highlight();
+      renderer.beginSeek();
+      expect(search.scene.children).toHaveLength(0);
+      flush();
+      expect(search.getSnapshot().matches).toHaveLength(0);
+      renderer.handleSeek(renderer.currentTime);
+      flush(searchableFrame("native", [object]));
+      highlight();
+
+      renderer.setDataSource("second");
+      flush();
+      expect(search.getSnapshot().matches).toHaveLength(0);
+      flush(searchableFrame("native", [object]));
+      expect(search.getSnapshot().matches).toHaveLength(1);
+      expect(search.scene.children).toHaveLength(0);
+      renderer.dispose();
+    });
+
     it("clears a processor scene when the next snapshot is invalid", () => {
       const { renderer, flush, ids } = setup();
       renderer.setTopics(
@@ -1102,7 +1248,7 @@ describe("3D Renderer", () => {
           colorScheme: undefined,
           hoverValue: undefined,
           sharedPanelState: undefined,
-          watchedFields: new Set(["topics", "currentFrame"]),
+          watchedFields: new Set(["topics", "currentFrame", "dataSourceId"]),
           globalVariables: {},
           forceConversion: new Set(),
           currentFrame: [source],
@@ -1125,6 +1271,7 @@ describe("3D Renderer", () => {
             },
           ],
         })!;
+        expect(state.dataSourceId).toBe(playerId);
         return { topics: state.topics!, event: state.currentFrame![1]! };
       };
       const previous = makeState("previous", "A");

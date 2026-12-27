@@ -26,6 +26,7 @@ import { toNanoSec } from "@lichtblick/rostime";
 import { SettingsTreeAction } from "@lichtblick/suite";
 
 import { PRIMITIVE_KEYS, TopicEntities } from "./TopicEntities";
+import type { SearchableEntity } from "../EntitySearch";
 import type { AnyRendererSubscription, IRenderer } from "../IRenderer";
 import { SELECTED_ID_VARIABLE } from "../Renderable";
 import { PartialMessage, PartialMessageEvent, SceneExtension } from "../SceneExtension";
@@ -160,6 +161,14 @@ export class FoxgloveSceneEntities extends SceneExtension<TopicEntities> {
         renderable.visible = false;
       } else {
         renderable.startFrame(currentTime, renderFrameId, fixedFrameId);
+      }
+    }
+  }
+
+  public *searchableEntities(): IterableIterator<SearchableEntity> {
+    if (this.visible) {
+      for (const renderable of this.renderables.values()) {
+        yield* renderable.searchableEntities();
       }
     }
   }

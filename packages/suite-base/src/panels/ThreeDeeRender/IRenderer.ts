@@ -31,6 +31,7 @@ import { ICameraHandler } from "@lichtblick/suite-base/panels/ThreeDeeRender/ren
 import IAnalytics from "@lichtblick/suite-base/services/IAnalytics";
 import { LabelPool } from "@lichtblick/three-text";
 
+import type { EntitySearch } from "./EntitySearch";
 import { Input } from "./Input";
 import { MeshUpAxis, ModelCache } from "./ModelCache";
 import { PickedRenderable } from "./Picker";
@@ -248,6 +249,7 @@ export type AddMessageEventOptions = {
 };
 
 export interface IRenderer extends EventEmitter<RendererEvents> {
+  readonly entitySearch?: EntitySearch;
   readonly interfaceMode: InterfaceMode;
   readonly gl: THREE.WebGLRenderer;
   readonly testOptions: TestOptions;
@@ -339,6 +341,7 @@ export interface IRenderer extends EventEmitter<RendererEvents> {
    * @param {boolean} params.resetAllFramesCursor - whether to reset the cursor for the allFrames array.
    */
   clear(args: { clearTransforms?: boolean; resetAllFramesCursor?: boolean }): void;
+  setDataSource(id: string | undefined): void;
 
   /**
    * Iterates through allFrames and handles messages with a receiveTime <= currentTime
