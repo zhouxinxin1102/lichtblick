@@ -8,6 +8,8 @@
 import * as _ from "lodash-es";
 import * as THREE from "three";
 
+import { Renderable } from "./Renderable";
+
 /** SceneEntity metadata keys use this prefix to opt into business ID search. */
 const BUSINESS_ID_PREFIX = "business_id/";
 
@@ -74,6 +76,8 @@ export class EntitySearch {
   #highlighted = new Map<number, SearchHit>();
   #outlines = new Map<number, THREE.Box3Helper>();
   #listeners = new Set<() => void>();
+  #emphasisOwner = new WeakMap<Renderable, number>();
+  #emphasized = new Map<number, Set<Renderable>>();
 
   public constructor(private readonly redraw: () => void) {}
 
@@ -178,6 +182,13 @@ export class EntitySearch {
   }
 
   #removeOutline(identity: number): void {
+    for (const object of this.#emphasized.get(identity) ?? []) {
+      if (this.#emphasisOwner.get(object) === identity) {
+        object.setSearchHighlighted({ highlighted: false });
+        this.#emphasisOwner.delete(object);
+      }
+    }
+    this.#emphasized.delete(identity);
     const outline = this.#outlines.get(identity);
     if (outline) {
       outline.removeFromParent();
@@ -187,6 +198,17 @@ export class EntitySearch {
   }
 
   #updateOutline(identity: number, objects: readonly THREE.Object3D[]): void {
+    const current = new Set(objects.filter((object): object is Renderable => object instanceof Renderable));
+    for (const previous of this.#emphasized.get(identity) ?? []) {
+      if (!current.has(previous)) {
+        previous.setSearchHighlighted({ highlighted: false });
+      }
+    }
+    for (const object of current) {
+      this.#emphasisOwner.set(object, identity);
+      object.setSearchHighlighted({ highlighted: true });
+    }
+    this.#emphasized.set(identity, current);
     let outline = this.#outlines.get(identity);
     if (!outline) {
       outline = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0xffc247));

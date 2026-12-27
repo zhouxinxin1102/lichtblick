@@ -96,6 +96,11 @@ export class Renderable<
     return undefined;
   }
 
+  /** Independent search emphasis, separate from ordinary object selection. */
+  public setSearchHighlighted({ highlighted }: { highlighted: boolean }): void {
+    void highlighted;
+  }
+
   public details(): Record<string, RosValue> {
     return {};
   }

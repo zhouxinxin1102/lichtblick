@@ -1540,6 +1540,14 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
 
     this.#invalidateImagePicks();
     this.#restoreSnapshotSelection();
+    if (this.interfaceMode === "3d" && !this.#seekPending) {
+      const entities = this.sceneExtensions.get(FoxgloveSceneEntities.extensionId);
+      this.entitySearch.update(
+        this.entitySearch.isActive() && entities instanceof FoxgloveSceneEntities
+          ? entities.searchableEntities()
+          : [],
+      );
+    }
     this.gl.render(this.#scene, camera);
 
     if (this.#selectedRenderable && this.interfaceMode === "3d") {
@@ -1551,12 +1559,6 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
 
     camera.layers.set(LAYER_DEFAULT);
     if (this.interfaceMode === "3d" && !this.#seekPending) {
-      const entities = this.sceneExtensions.get(FoxgloveSceneEntities.extensionId);
-      this.entitySearch.update(
-        this.entitySearch.isActive() && entities instanceof FoxgloveSceneEntities
-          ? entities.searchableEntities()
-          : [],
-      );
       if (this.entitySearch.scene.children.length > 0) {
         this.gl.render(this.entitySearch.scene, camera);
       }

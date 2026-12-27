@@ -34,6 +34,7 @@ import IAnalytics from "@lichtblick/suite-base/services/IAnalytics";
 import ExtensionBuilder from "@lichtblick/suite-base/testing/builders/ExtensionBuilder";
 import PlayerBuilder from "@lichtblick/suite-base/testing/builders/PlayerBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
+import { Label } from "@lichtblick/three-text";
 
 import { RendererConfig } from "./IRenderer";
 import { Renderable } from "./Renderable";
@@ -403,6 +404,36 @@ describe("3D Renderer", () => {
         },
       };
     }
+
+    it("emphasizes searchable lines and text and restores their appearance on clear", () => {
+      const { renderer, flush } = setup();
+      const background = jest.spyOn(Label.prototype, "setBackgroundColor");
+      renderer.entitySearch.setQuery({ field: "track_id", values: "001\n002" });
+      flush({
+        ...frame("", 1),
+        message: { entities: [
+          { id: "line", frame_id: "map", metadata: [{ key: "business_id/track_id", value: "001" }],
+            lines: [{ points: [{ x: 0 }, { x: 1 }], color: { r: 0, g: 0, b: 1, a: 1 } }] },
+          { id: "text", frame_id: "map", metadata: [{ key: "business_id/track_id", value: "002" }],
+            texts: [{ text: "Visible label", font_size: 0.2, billboard: true }] },
+        ] },
+      });
+      const search = renderer.entitySearch;
+      expect(search.getSnapshot().matches).toHaveLength(2);
+      for (const hit of search.getSnapshot().matches) {
+        search.toggle(hit);
+      }
+      flush();
+      expect(search.getSnapshot().highlighted).toHaveLength(2);
+      expect(background).toHaveBeenCalledWith(1, 0.55, 0.05, 1);
+      background.mockClear();
+      search.clearHighlights();
+      expect(search.scene.children).toHaveLength(0);
+      expect(background).toHaveBeenCalled();
+      expect(background).not.toHaveBeenCalledWith(1, 0.55, 0.05, 1);
+      background.mockRestore();
+      renderer.dispose();
+    });
 
     it("matches exact declared IDs and draws independent highlights across topics", () => {
       const { renderer, flush, children } = setup();
