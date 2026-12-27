@@ -1081,6 +1081,12 @@ export class Renderer extends EventEmitter<RendererEvents> implements IRenderer 
     this.settings.setLabel(["layers"], label);
   }
 
+  public returnToOrigin(): void {
+    if (this.cameraHandler instanceof CameraStateSettings) {
+      this.cameraHandler.returnToOrigin();
+    }
+  }
+
   public setCameraState(cameraState: CameraState): void {
     this.cameraHandler.setCameraState(cameraState);
   }

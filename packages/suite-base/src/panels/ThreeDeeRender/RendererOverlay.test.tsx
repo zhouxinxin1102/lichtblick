@@ -5,7 +5,7 @@
 
 import "@testing-library/jest-dom";
 
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import ThemeProvider from "@lichtblick/suite-base/theme/ThemeProvider";
 
@@ -75,6 +75,8 @@ const mockRendererEventCallbacks = new Map<string, (...args: any[]) => void>();
 type MockRenderer = { fixedFrameId: string | undefined } & Record<string, unknown>;
 function createMockRenderer(fixedFrameId?: string): MockRenderer {
   return {
+    config: {},
+    returnToOrigin: jest.fn(),
     setPickingEnabled: jest.fn(),
     setSelectedRenderable: jest.fn(),
     canResetView: jest.fn(() => false),
@@ -120,6 +122,12 @@ describe("<RendererOverlay /> selection", () => {
       </ThemeProvider>,
     );
   }
+
+  it("invokes return to origin from the toolbar", () => {
+    renderOverlay(document.createElement("canvas"));
+    fireEvent.click(screen.getByRole("button", { name: "Return to origin" }));
+    expect(mockRenderer.returnToOrigin).toHaveBeenCalledTimes(1);
+  });
 
   it("refreshes the selected inspector at endFrame only when committed source changes", () => {
     renderOverlay(document.createElement("canvas"));

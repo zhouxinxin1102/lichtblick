@@ -335,6 +335,75 @@ describe("3D Renderer", () => {
     renderer.dispose();
   });
 
+  it.each(["follow-pose", "follow-position", "follow-none"] as const)(
+    "centers on the current ego origin while preserving the view in %s mode",
+    (followMode) => {
+      const renderer = new Renderer({
+        ...defaultRendererProps, canvas,
+        config: { ...defaultRendererConfig, followTf: "map", followMode },
+      });
+      const rotation = { x: 0, y: 0, z: 0, w: 1 };
+      renderer.addTransform("map", "ego", 1n, { x: 5, y: 7, z: 2 }, rotation);
+      renderer.setCurrentTime(1n);
+      renderer.animationFrame();
+      renderer.setCameraState({ ...DEFAULT_CAMERA_STATE, targetOffset: [20, 30, 0] });
+      const before = renderer.getCameraState()!;
+      renderer.returnToOrigin();
+      expect(renderer.getCameraState()?.targetOffset).toEqual([5, 7, 2]);
+      expect(renderer.config.cameraState.targetOffset).toEqual([5, 7, 2]);
+      expect(renderer.getCameraState()?.distance).toBeCloseTo(before.distance);
+      expect(renderer.getCameraState()?.phi).toBeCloseTo(before.phi);
+      expect(renderer.getCameraState()?.thetaOffset).toBeCloseTo(before.thetaOffset);
+      renderer.addTransform("map", "ego", 2n, { x: 8, y: 9, z: 3 }, rotation);
+      renderer.setCurrentTime(2n);
+      renderer.returnToOrigin();
+      expect(renderer.getCameraState()?.targetOffset).toEqual([8, 9, 3]);
+      renderer.settings.handleAction({
+        action: "update",
+        payload: { path: ["general", "followTf"], input: "select", value: "ego" },
+      });
+      renderer.animationFrame();
+      renderer.updateConfig((draft) => { draft.originFrame = "map"; });
+      renderer.returnToOrigin();
+      const localTarget = new THREE.Vector3().fromArray(renderer.getCameraState()!.targetOffset);
+      const renderTarget = renderer.cameraHandler.getActiveCamera().parent!.localToWorld(localTarget);
+      expect(renderTarget.x).toBeCloseTo(-8);
+      expect(renderTarget.y).toBeCloseTo(-9);
+      expect(renderTarget.z).toBeCloseTo(-3);
+
+      renderer.dispose();
+    },
+  );
+
+  it("supports a custom origin frame and reports unavailable transforms without moving", () => {
+    const error = jest.fn();
+    const renderer = new Renderer({
+      ...defaultRendererProps, canvas, displayTemporaryError: error,
+      config: { ...defaultRendererConfig, followTf: "map" },
+    });
+    renderer.addCoordinateFrame("map");
+    renderer.animationFrame();
+    const before = renderer.getCameraState();
+    renderer.returnToOrigin();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("ego"));
+    expect(renderer.getCameraState()).toEqual(before);
+    renderer.settings.handleAction({
+      action: "update",
+      payload: { path: ["general", "originFrame"], input: "string", value: "sensor" },
+    });
+    expect(renderer.config.originFrame).toBe("sensor");
+    renderer.addTransform("map", "sensor", 0n, { x: 3, y: 4, z: 0 }, { x: 0, y: 0, z: 0, w: 1 });
+    renderer.returnToOrigin();
+    expect(renderer.getCameraState()?.targetOffset).toEqual([3, 4, 0]);
+    renderer.addCoordinateFrame("disconnected");
+    renderer.updateConfig((draft) => { draft.originFrame = "disconnected"; });
+    const centered = renderer.getCameraState();
+    renderer.returnToOrigin();
+    expect(renderer.getCameraState()).toEqual(centered);
+    expect(error).toHaveBeenLastCalledWith(expect.stringContaining("disconnected"));
+    renderer.dispose();
+  });
+
   describe("derived SceneUpdate snapshots", () => {
     const schemaName = "foxglove.SceneUpdate";
     const topics = ["geometry", "sibling", "other"].map((name) => ({

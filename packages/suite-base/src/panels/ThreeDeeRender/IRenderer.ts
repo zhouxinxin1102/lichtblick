@@ -124,6 +124,8 @@ export type ImageModeConfig = Partial<ColorModeSettings> & {
 };
 
 export type RendererConfig = {
+  /** Frame whose origin the toolbar action centers on. Defaults to ego. */
+  originFrame?: string;
   semanticLayerOrganization?: SemanticLayerOrganization;
   /** Camera settings for the currently rendering scene */
   cameraState: CameraState;
@@ -376,6 +378,7 @@ export interface IRenderer extends EventEmitter<RendererEvents> {
 
   updateCustomLayersCount(): void;
 
+  returnToOrigin(): void;
   setCameraState(cameraState: CameraState): void;
 
   setCustomCameraModels(newCameraModels: CameraModelsMap): void;

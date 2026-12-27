@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { PointScan20Regular, PointScan20Filled } from "@fluentui/react-icons";
+import { Home20Regular, PointScan20Regular, PointScan20Filled } from "@fluentui/react-icons";
 import {
   Button,
   IconButton,
@@ -449,6 +449,16 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
               </IconButton>
             </Tooltip>
 
+            <Tooltip placement="left" title={`Return to origin (${renderer?.config.originFrame ?? "ego"})`}>
+              <IconButton
+                className={classes.iconButton}
+                size="small"
+                aria-label="Return to origin"
+                onClick={() => { renderer?.returnToOrigin(); }}
+              >
+                <Home20Regular />
+              </IconButton>
+            </Tooltip>
             {renderer?.entitySearch && <EntitySearchControl search={renderer.entitySearch} />}
             {publishControls}
           </Paper>
