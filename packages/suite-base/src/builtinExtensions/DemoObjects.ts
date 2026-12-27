@@ -43,11 +43,6 @@ function makeEntity(object: DemoObject, timestamp: { sec: number; nsec: number }
   };
 }
 
-const groupPath = [
-  { id: "demo", displayName: { zh: "示例", en: "Demo" } },
-  { id: "objects", displayName: { zh: "对象", en: "Objects" } },
-];
-
 const DemoObjects: ExtensionModule = {
   activate(context) {
     context.registerMessageConverter<DemoObjectsMessage>({
@@ -57,7 +52,10 @@ const DemoObjects: ExtensionModule = {
       semanticLayer: {
         id: "demo.objects.geometry",
         displayName: { zh: "几何", en: "Geometry" },
-        groupPath,
+        groupPath: [
+          { id: "perception", displayName: { zh: "感知", en: "Perception" } },
+          { id: "objects", displayName: { zh: "目标", en: "Objects" } },
+        ],
       },
       sceneUpdateMode: "snapshot",
       converter: (message, event, _variables, converterContext): SceneUpdate => ({
@@ -87,7 +85,10 @@ const DemoObjects: ExtensionModule = {
       semanticLayer: {
         id: "demo.objects.labels",
         displayName: { zh: "标签", en: "Labels" },
-        groupPath,
+        groupPath: [
+          { id: "debug", displayName: { zh: "调试", en: "Debug" } },
+          { id: "labels", displayName: { zh: "标签", en: "Labels" } },
+        ],
       },
       converter: (message, event): SceneUpdate => ({
         deletions: [],
