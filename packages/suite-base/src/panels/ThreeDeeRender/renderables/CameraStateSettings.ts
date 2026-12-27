@@ -257,6 +257,12 @@ export class CameraStateSettings extends SceneExtension implements ICameraHandle
             value: followTfValue,
             error: followTfError,
           },
+          originFrame: {
+            label: "Return-to-origin frame",
+            help: "Coordinate frame centered by the toolbar button.",
+            input: "string",
+            value: config.originFrame ?? "ego",
+          },
           followMode: {
             label: t("threeDee:followMode"),
             help: t("threeDee:followModeHelp"),
@@ -305,7 +311,11 @@ export class CameraStateSettings extends SceneExtension implements ICameraHandle
 
     // frame settings
     if (category === "general") {
-      if (path[1] === "followTf") {
+      if (path[1] === "originFrame" && typeof value === "string") {
+        this.renderer.updateConfig((draft) => {
+          draft.originFrame = value.trim() || "ego";
+        });
+      } else if (path[1] === "followTf") {
         const followTf = value as string | undefined;
         // Update the configuration. This is done manually since followTf is at the top level of
         // config, not under `general`
@@ -490,6 +500,49 @@ export class CameraStateSettings extends SceneExtension implements ICameraHandle
   public handleResize(width: number, height: number, _pixelRatio: number): void {
     this.#aspect = width / height;
     this.setCameraState(this.renderer.config.cameraState);
+  }
+
+  public returnToOrigin(): void {
+    const { renderer } = this;
+    const frame = renderer.normalizeFrameId(renderer.config.originFrame ?? "ego");
+    const renderFrame = renderer.followFrameId;
+    const pose = makePose();
+    const available =
+      renderFrame != undefined &&
+      renderer.transformTree.apply(
+        pose,
+        makePose(),
+        renderFrame,
+        renderer.fixedFrameId,
+        frame,
+        renderer.currentTime,
+        renderer.currentTime,
+      );
+    if (available == undefined || available === false) {
+      renderer.displayTemporaryError?.(
+        `Cannot return to origin: transform from "${frame}" to the display frame is unavailable.`,
+      );
+      return;
+    }
+    // Refresh the camera group's transform for stationary and position-only modes.
+    this.startFrame(renderer.currentTime, renderFrame, renderer.fixedFrameId ?? renderFrame);
+    this.#cameraGroup.updateWorldMatrix(true, false);
+    const target = new THREE.Vector3(pose.position.x, pose.position.y, pose.position.z);
+    this.#cameraGroup.worldToLocal(target);
+    if (![target.x, target.y, target.z].every(Number.isFinite)) {
+      renderer.displayTemporaryError?.(`Cannot return to origin: invalid transform for "${frame}".`);
+      return;
+    }
+    const state: CameraState = {
+      ...this.getCameraState(),
+      targetOffset: [target.x, target.y, target.z],
+    };
+    this.setCameraState(state);
+    renderer.updateConfig((draft) => {
+      draft.cameraState = state;
+    });
+    renderer.emit("cameraMove", renderer);
+    renderer.queueAnimationFrame();
   }
 
   public getCameraState(): CameraState {
