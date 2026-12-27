@@ -18,6 +18,9 @@ const electronBuilderConfig = makeElectronBuilderConfig({
   appPath: path.resolve(__dirname, ".webpack"),
 });
 electronBuilderConfig.productName = process.env.BRAND_NAME?.trim() || branding.name;
+if (electronBuilderConfig.appx != undefined) {
+  electronBuilderConfig.appx.displayName = electronBuilderConfig.productName;
+}
 const iconDirectory =
   process.env.BRAND_DESKTOP_ICON_DIRECTORY?.trim() || branding.desktopIconDirectory;
 if (iconDirectory) {
