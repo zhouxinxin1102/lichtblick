@@ -7,17 +7,16 @@
 
 import * as THREE from "three";
 
-import { ICameraModel } from "@lichtblick/suite";
-import { RosObject, RosValue } from "@lichtblick/suite-base/players/types";
+import { ICameraModel, MessageEvent } from "@lichtblick/suite";
+import { RosObject } from "@lichtblick/suite-base/players/types";
 
+import { RenderableImageAnnotation } from "./RenderableImageAnnotation";
 import {
   ANNOTATION_RENDER_ORDER,
   annotationRenderOrderMaterialProps,
 } from "./annotationRenderOrder";
-import { getAnnotationAtPath } from "./normalizeAnnotations";
 import { PointsAnnotation as NormalizedPointsAnnotation } from "./types";
 import { DynamicBufferGeometry } from "../../../DynamicBufferGeometry";
-import { BaseUserData, Renderable } from "../../../Renderable";
 import { SRGBToLinear } from "../../../color";
 
 const tempVec3 = new THREE.Vector3();
@@ -44,7 +43,7 @@ class PickingMaterial extends THREE.ShaderMaterial {
 /**
  * 2D points annotation with style=points (points rendered as dots).
  */
-export class RenderablePointsAnnotation extends Renderable<BaseUserData, /*TRenderer=*/ undefined> {
+export class RenderablePointsAnnotation extends RenderableImageAnnotation {
   #geometry: DynamicBufferGeometry;
   #points: THREE.Points;
   #pointsMaterial: THREE.PointsMaterial;
@@ -54,8 +53,6 @@ export class RenderablePointsAnnotation extends Renderable<BaseUserData, /*TRend
   #pixelRatio = 0;
   #scaleNeedsUpdate = false;
 
-  #originalMessage?: RosObject;
-
   #annotation?: NormalizedPointsAnnotation & { style: "points" };
   #annotationNeedsUpdate = false;
 
@@ -63,15 +60,7 @@ export class RenderablePointsAnnotation extends Renderable<BaseUserData, /*TRend
   #cameraModelNeedsUpdate = false;
 
   public constructor(topicName: string) {
-    super(topicName, undefined, {
-      receiveTime: 0n,
-      messageTime: 0n,
-      frameId: "",
-      pose: { position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 0 } },
-      settingsPath: [],
-      settings: { visible: true },
-      topic: topicName,
-    });
+    super(topicName);
 
     this.#geometry = new DynamicBufferGeometry();
     this.#geometry.createAttribute("position", Float32Array, 3);
@@ -96,16 +85,6 @@ export class RenderablePointsAnnotation extends Renderable<BaseUserData, /*TRend
     super.dispose();
   }
 
-  public override details(): Record<string, RosValue> {
-    if (this.#originalMessage && this.#annotation) {
-      return {
-        annotation: getAnnotationAtPath(this.#originalMessage, this.#annotation.messagePath),
-        originalMessage: this.#originalMessage,
-      };
-    }
-    return {};
-  }
-
   public setScale(
     scale: number,
     _canvasWidth: number,
@@ -125,9 +104,10 @@ export class RenderablePointsAnnotation extends Renderable<BaseUserData, /*TRend
   public setAnnotation(
     annotation: NormalizedPointsAnnotation & { style: "points" },
     originalMessage: RosObject | undefined,
+    event?: MessageEvent,
   ): void {
     this.#annotationNeedsUpdate ||= this.#annotation !== annotation;
-    this.#originalMessage = originalMessage;
+    this.setAnnotationDetails(annotation, originalMessage, event);
     this.#annotation = annotation;
   }
 

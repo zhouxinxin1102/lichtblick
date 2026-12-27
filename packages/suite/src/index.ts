@@ -211,6 +211,8 @@ export type MessageEvent<T = unknown> = {
   originalMessageEvent?: MessageEvent;
   /** Per-entity references relative to originalMessageEvent; only named snapshot outputs. */
   entitySources?: Readonly<Record<string, readonly EntitySourceReference[]>>;
+  /** References keyed by the JSON-encoded path of an ImageAnnotations entry. */
+  annotationSources?: Readonly<Record<string, readonly EntitySourceReference[]>>;
   /** Identity of the source for a derived snapshot event. */
   snapshotSource?: string;
   /** Complete entity set for a named foxglove.SceneUpdate output. Requires a snapshot-aware consumer. */
@@ -670,6 +672,12 @@ export type MessageConverterContext = {
    * An empty path denotes the whole original message. Does not affect geometry validation.
    */
   addEntitySource?: (entityId: string, path: readonly (string | number)[], label?: string) => void;
+  /** Associate an output annotation with an exact object in the input message. */
+  addAnnotationSource?: (
+    annotationPath: readonly ["circles" | "points" | "texts", number],
+    sourcePath: readonly (string | number)[],
+    label?: string,
+  ) => void;
   emitAlert: MessageConverterEmitAlert;
 };
 

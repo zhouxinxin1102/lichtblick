@@ -7,7 +7,7 @@
 
 import * as THREE from "three";
 
-import { ICameraModel } from "@lichtblick/suite";
+import { ICameraModel, MessageEvent } from "@lichtblick/suite";
 import { RosObject } from "@lichtblick/suite-base/players/types";
 import { LabelPool } from "@lichtblick/three-text";
 
@@ -37,7 +37,7 @@ export class RenderableTopicAnnotations extends THREE.Object3D {
   #cameraModel?: ICameraModel;
   #cameraModelNeedsUpdate = false;
 
-  #originalMessage?: RosObject;
+  #event?: MessageEvent<RosObject>;
   #topicName: string;
 
   public constructor(topicName: string, labelPool: LabelPool) {
@@ -52,6 +52,9 @@ export class RenderableTopicAnnotations extends THREE.Object3D {
     }
     for (const lineList of this.#lines) {
       lineList.dispose();
+    }
+    for (const text of this.#texts) {
+      text.dispose();
     }
   }
 
@@ -72,8 +75,9 @@ export class RenderableTopicAnnotations extends THREE.Object3D {
     this.#pixelRatio = pixelRatio;
   }
 
-  public setOriginalMessage(originalMessage: RosObject | undefined): void {
-    this.#originalMessage = originalMessage;
+  public setMessageEvent(event: MessageEvent<RosObject>): void {
+    this.#annotationsNeedsUpdate ||= this.#event !== event;
+    this.#event = event;
   }
 
   public setCameraModel(cameraModel: ICameraModel | undefined): void {
@@ -152,7 +156,7 @@ export class RenderableTopicAnnotations extends THREE.Object3D {
             this.add(line);
           }
           this.#lines.push(line);
-          line.setAnnotationFromCircle(annotation, this.#originalMessage);
+          line.setAnnotationFromCircle(annotation, this.#event?.message, this.#event);
           break;
         }
 
@@ -174,7 +178,8 @@ export class RenderableTopicAnnotations extends THREE.Object3D {
               this.#points.push(points);
               points.setAnnotation(
                 annotation as typeof annotation & { style: typeof annotation.style },
-                this.#originalMessage,
+                this.#event?.message,
+                this.#event,
               );
               break;
             }
@@ -192,7 +197,8 @@ export class RenderableTopicAnnotations extends THREE.Object3D {
               this.#lines.push(line);
               line.setAnnotation(
                 annotation as typeof annotation & { style: typeof annotation.style },
-                this.#originalMessage,
+                this.#event?.message,
+                this.#event,
               );
               break;
             }
@@ -208,7 +214,7 @@ export class RenderableTopicAnnotations extends THREE.Object3D {
             this.add(text);
           }
           this.#texts.push(text);
-          text.setAnnotation(annotation, this.#originalMessage);
+          text.setAnnotation(annotation, this.#event?.message, this.#event);
           break;
         }
       }

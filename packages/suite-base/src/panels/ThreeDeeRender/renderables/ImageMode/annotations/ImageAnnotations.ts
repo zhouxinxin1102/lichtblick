@@ -217,7 +217,7 @@ export class ImageAnnotations extends THREE.Object3D {
       this.add(renderable);
     }
 
-    renderable.setOriginalMessage(messageEvent.message);
+    renderable.setMessageEvent(messageEvent);
     renderable.setAnnotations(annotations);
     renderable.update();
   }

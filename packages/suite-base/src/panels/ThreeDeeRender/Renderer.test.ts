@@ -6,7 +6,12 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { FrameTransform, FrameTransforms, SceneEntityDeletionType } from "@foxglove/schemas";
+import {
+  FrameTransform,
+  FrameTransforms,
+  PointsAnnotationType,
+  SceneEntityDeletionType,
+} from "@foxglove/schemas";
 import { setupJestCanvasMock } from "jest-canvas-mock";
 import * as THREE from "three";
 
@@ -33,6 +38,9 @@ import { BasicBuilder } from "@lichtblick/test-builders";
 import { RendererConfig } from "./IRenderer";
 import { Renderable } from "./Renderable";
 import { buildTopicSubscriptions } from "./buildTopicSubscriptions";
+import { RenderableImageAnnotation } from "./renderables/ImageMode/annotations/RenderableImageAnnotation";
+import { RenderableTopicAnnotations } from "./renderables/ImageMode/annotations/RenderableTopicAnnotations";
+import { normalizeAnnotations } from "./renderables/ImageMode/annotations/normalizeAnnotations";
 import { FoxgloveSceneEntities } from "./renderables/SceneEntities";
 import { PrimitivePool } from "./renderables/primitives/PrimitivePool";
 import { projectLayers } from "./semanticLayers";
@@ -255,6 +263,74 @@ describe("3D Renderer", () => {
     expect(renderer.cameraHandler.getActiveCamera().layers.mask).toBe(1);
     renderer.setSelectedRenderable(undefined);
     expect(line.layers.mask).toBe(1);
+    renderer.dispose();
+  });
+
+  it("inspects the selected image annotation and its exact original object", () => {
+    const renderer = new Renderer({ ...defaultRendererProps, canvas, interfaceMode: "image" });
+    const topic = new RenderableTopicAnnotations("/boxes", renderer.labelPool);
+    const timestamp = { sec: 1, nsec: 0 };
+    const position = { x: 10, y: 20 };
+    const message = {
+      circles: [{ timestamp, position, diameter: 4, thickness: 1 }],
+      points: [
+        { timestamp, type: PointsAnnotationType.LINE_LOOP, points: [position, { x: 20, y: 20 }] },
+        { timestamp, type: PointsAnnotationType.POINTS, points: [position] },
+      ],
+      texts: [{ timestamp, position, text: "B", font_size: 12 }],
+    };
+    const source = {
+      topic: "/objects",
+      schemaName: "demo.Objects",
+      receiveTime: timestamp,
+      sizeInBytes: 1,
+      message: { objects: [{ id: "A" }, { id: "B", confidence: 0.9 }] },
+    };
+    const event = {
+      topic: "/boxes",
+      schemaName: "foxglove.ImageAnnotations",
+      receiveTime: timestamp,
+      sizeInBytes: 1,
+      message,
+      originalMessageEvent: source,
+      annotationSources: {
+        '["points",0]': [{ path: ["objects", 1] }],
+        '["texts",0]': [{ path: ["objects", 1] }],
+        '["circles",0]': [{ path: ["objects", 0] }],
+      },
+    };
+    topic.setMessageEvent(event);
+    const annotations = normalizeAnnotations(message, event.schemaName);
+    topic.setAnnotations(annotations);
+    topic.update();
+    const parts = topic.children.filter((child) => child instanceof RenderableImageAnnotation);
+    const line = parts.find((child) => child.name === "/boxes / points / 0")!;
+    expect(line.details().annotation).toBe(message.points[0]);
+    const inspection = line.sourceInspection()!;
+    expect(inspection.annotationPath).toEqual(["points", 0]);
+    expect(inspection.frame.originalMessageEvent).toBe(source);
+    expect(inspection.frame.entitySources?.[inspection.entityId]?.[0]?.path).toEqual([
+      "objects",
+      1,
+    ]);
+    expect(parts.find((child) => child.name === "/boxes / circles / 0")?.details().annotation).toBe(
+      message.circles[0],
+    );
+    expect(
+      parts.find((child) => child.name === "/boxes / texts / 0")?.sourceInspection()
+        ?.annotationPath,
+    ).toEqual(["texts", 0]);
+    expect(
+      parts.find((child) => child.name === "/boxes / points / 1")?.sourceInspection(),
+    ).toBeUndefined();
+
+    const previousIdentity = line.getAnnotationIdentity();
+    topic.setMessageEvent({ ...event, annotationSources: {} });
+    topic.update();
+    expect(line.getAnnotationIdentity()).not.toBe(previousIdentity);
+    expect(line.sourceInspection()).toBeUndefined();
+    expect(line.details().annotation).toBe(message.points[0]);
+    topic.dispose();
     renderer.dispose();
   });
 

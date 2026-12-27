@@ -15,6 +15,7 @@ import {
   ImageMarkerArray,
   ImageMarkerType,
 } from "@lichtblick/suite-base/types/Messages";
+import { resolveEntitySource } from "@lichtblick/suite-base/util/entitySources";
 import { mightActuallyBePartial } from "@lichtblick/suite-base/util/mightActuallyBePartial";
 
 import type { Annotation, PathKey, PointsAnnotation } from "./types";
@@ -244,13 +245,10 @@ function normalizeAnnotations(message: unknown, datatype: string): Annotation[] 
 
 /** Only used for getting details to display from original message */
 function getAnnotationAtPath(message: unknown, path: PathKey[]): RosObject {
-  let value: unknown = message;
-  for (const key of path) {
-    if (key in (value as Record<PathKey, unknown>)) {
-      value = (value as { [key: string]: unknown })[key];
-    }
-  }
-  return value as RosObject;
+  const { value } = resolveEntitySource(message, path);
+  return value != undefined && typeof value === "object" && !Array.isArray(value)
+    ? (value as RosObject)
+    : {};
 }
 
 export { normalizeAnnotations, getAnnotationAtPath };

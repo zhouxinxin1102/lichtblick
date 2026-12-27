@@ -11,20 +11,19 @@ import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 
-import { ICameraModel } from "@lichtblick/suite";
-import { RosObject, RosValue } from "@lichtblick/suite-base/players/types";
+import { ICameraModel, MessageEvent } from "@lichtblick/suite";
+import { RosObject } from "@lichtblick/suite-base/players/types";
 
+import { RenderableImageAnnotation } from "./RenderableImageAnnotation";
 import {
   ANNOTATION_RENDER_ORDER,
   annotationRenderOrderMaterialProps,
 } from "./annotationRenderOrder";
-import { getAnnotationAtPath } from "./normalizeAnnotations";
 import {
   PointsAnnotation as NormalizedPointsAnnotation,
   CircleAnnotation as NormalizedCircleAnnotation,
 } from "./types";
 import { LineMaterialWithAlphaVertex } from "../../../LineMaterialWithAlphaVertex";
-import { BaseUserData, Renderable } from "../../../Renderable";
 import { SRGBToLinear } from "../../../color";
 import { PickPass, imageLinePickWidth } from "../../../imagePicking";
 
@@ -70,7 +69,7 @@ const FALLBACK_COLOR: Color = { r: 0, g: 0, b: 0, a: 0 };
 /**
  * Handles rendering of 2D annotations (line list, line strip, and line loop/polygon).
  */
-export class RenderableLineAnnotation extends Renderable<BaseUserData, /*TRenderer=*/ undefined> {
+export class RenderableLineAnnotation extends RenderableImageAnnotation {
   #geometry?: LineSegmentsGeometry;
   readonly #linePrepass: LineSegments2;
   readonly #linePrepassMaterial: LineMaterialWithAlphaVertex;
@@ -95,8 +94,6 @@ export class RenderableLineAnnotation extends Renderable<BaseUserData, /*TRender
   #canvasHeight = 0;
   #scaleNeedsUpdate = false;
 
-  #originalMessage?: RosObject;
-
   #annotation?: NormalizedPointsAnnotation & { style: LineStyle };
   #annotationNeedsUpdate = false;
 
@@ -104,15 +101,7 @@ export class RenderableLineAnnotation extends Renderable<BaseUserData, /*TRender
   #cameraModelNeedsUpdate = false;
 
   public constructor(topicName: string) {
-    super(topicName, undefined, {
-      receiveTime: 0n,
-      messageTime: 0n,
-      frameId: "",
-      pose: { position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 0 } },
-      settingsPath: [],
-      settings: { visible: true },
-      topic: topicName,
-    });
+    super(topicName);
 
     this.#geometry = new LineSegmentsGeometry();
 
@@ -162,20 +151,6 @@ export class RenderableLineAnnotation extends Renderable<BaseUserData, /*TRender
     super.dispose();
   }
 
-  public getAnnotationIdentity(): unknown {
-    return this.#annotation;
-  }
-
-  public override details(): Record<string, RosValue> {
-    if (this.#originalMessage && this.#annotation) {
-      return {
-        annotation: getAnnotationAtPath(this.#originalMessage, this.#annotation.messagePath),
-        originalMessage: this.#originalMessage,
-      };
-    }
-    return {};
-  }
-
   public setScale(
     scale: number,
     canvasWidth: number,
@@ -199,19 +174,19 @@ export class RenderableLineAnnotation extends Renderable<BaseUserData, /*TRender
   public setAnnotation(
     annotation: NormalizedPointsAnnotation & { style: LineStyle },
     originalMessage: RosObject | undefined,
+    event?: MessageEvent,
   ): void {
     this.#annotationNeedsUpdate ||= this.#annotation !== annotation;
-    this.#originalMessage = originalMessage;
+    this.setAnnotationDetails(annotation, originalMessage, event);
     this.#annotation = annotation;
-    // Distinguish same-topic candidates in the menu and hover tooltip.
-    this.name = [this.topic, ...annotation.messagePath].join(" / ");
   }
 
   public setAnnotationFromCircle(
     annotation: NormalizedCircleAnnotation,
     originalMessage: RosObject | undefined,
+    event?: MessageEvent,
   ): void {
-    this.setAnnotation(makePointsAnnotationFromCircle(annotation), originalMessage);
+    this.setAnnotation(makePointsAnnotationFromCircle(annotation), originalMessage, event);
   }
 
   public update(): void {

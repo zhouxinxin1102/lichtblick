@@ -12,6 +12,7 @@ export type EntitySourceFrame = Pick<
 export type EntitySourceInspection = {
   frame: EntitySourceFrame;
   entityId: string;
+  annotationPath?: readonly (string | number)[];
 };
 
 export type SourceResolution = { value: unknown; error?: never } | { error: string; value?: never };
