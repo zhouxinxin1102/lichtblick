@@ -3,7 +3,7 @@
 
 import { Topic } from "@lichtblick/suite";
 
-import { SemanticLayerOrganization, projectLayers } from "./semanticLayers";
+import { projectLayers } from "./semanticLayers";
 
 it("scopes stable group IDs by owner and resolves conflicting labels by topic name", () => {
   const descriptor = (name: string, extensionId: string, en: string): Topic => ({
@@ -38,7 +38,16 @@ it("scopes stable group IDs by owner and resolves conflicting labels by topic na
   expect(project([plain]).nodes).toBe(nodes);
   const tree = project([c, b, a, d, plain]);
   expect(Object.keys(tree.nodes.topics!.children!)).toEqual(["/plain/derived"]);
+  expect(tree.nodes.semanticLayers?.actions).toBeUndefined();
   const groups = tree.nodes.semanticLayers!.children!;
+  for (const group of Object.values(groups)) {
+    expect(group?.renamable).toBeUndefined();
+    expect(group?.fields).toBeUndefined();
+    expect(group?.actions).toBeUndefined();
+    for (const leaf of Object.values(group?.children ?? {})) {
+      expect(leaf?.fields?.layerGroup).toBeUndefined();
+    }
+  }
   expect(Object.values(groups).map((group) => group?.label)).toEqual(["Objects", "Objects"]);
   const renamed = project([descriptor("/a", "first", "Updated"), b, c]);
   expect(renamed.focusedPath).toEqual(tree.focusedPath);
@@ -53,111 +62,32 @@ it("scopes stable group IDs by owner and resolves conflicting labels by topic na
   expect(apply).toHaveBeenCalledWith(["/a", "/b", "/d"], { visible: true });
 });
 
-it("persists nested business groups and routes same-schema topics independently after moves", () => {
-  const topics = ["/lanes", "/curbs"].map(
-    (name): Topic => ({
-      name,
-      schemaName: "foxglove.SceneUpdate",
-      derivedOrigin: { sourceTopic: name, sourceSchema: "example", extensionId: "demo" },
-      semanticLayer: {
-        id: "shape",
-        displayName: { en: "Shape" },
-        groupPath: [{ id: "objects", displayName: { en: "Objects" } }],
-      },
-    }),
-  );
-  const nodes = {
-    topics: {
-      children: {
-        "/lanes": { visible: true },
-        "/curbs": { visible: false },
-      },
-    },
-  };
-  const dispatch = jest.fn();
-  const setVisibility = jest.fn();
-  let organization: SemanticLayerOrganization | undefined;
-  const root = ["semanticLayers"];
-  const project = (topic = "/lanes") =>
-    projectLayers(
-      nodes,
-      topics,
-      ["topics", topic],
-      dispatch,
-      setVisibility,
-      organization,
-      (update) => {
-        update((organization ??= {}));
-      },
-    );
-  const createGroup = (path: string[], label: string) => {
-    const before = new Set(Object.keys(organization?.groups ?? {}));
-    project().actionHandler({
-      action: "perform-node-action",
-      payload: { path, id: "add-group" },
-    });
-    const id = Object.keys(organization?.groups ?? {}).find((key) => !before.has(key))!;
-    project().actionHandler({
-      action: "update",
-      payload: { path: [...path, id, "label"], input: "string", value: label },
-    });
-    return id;
-  };
-  const major = createGroup(root, "Perception");
-  const middle = createGroup([...root, major], "Road");
-  const minor = createGroup([...root, major, middle], "Lanes");
-  const other = createGroup(root, "Debug");
-  const moveTopic = (name: string, value: string) => {
-    const tree = project(name);
-    tree.actionHandler({
-      action: "update",
-      payload: { path: [...tree.focusedPath!, "layerGroup"], input: "select", value },
-    });
-  };
-  moveTopic("/lanes", minor);
-  moveTopic("/curbs", middle);
-
-  let tree = project();
-  expect(tree.focusedPath).toEqual([...root, major, middle, minor, "t/lanes"]);
-  expect(tree.nodes.semanticLayers!.children![major]?.groupVisibility).toBe("mixed");
-  expect(
-    tree.nodes.semanticLayers!.children![major]?.children?.[middle]?.children?.[minor]?.label,
-  ).toBe("Lanes");
+it("combines plugin outputs in nested groups and follows updated declarations", () => {
+  const parent = { id: "perception", displayName: { en: "Perception" } };
+  const child = { id: "objects", displayName: { en: "Objects" } };
+  const topics: Topic[] = ["/geometry", "/labels"].map((name) => ({
+    name,
+    schemaName: "foxglove.SceneUpdate",
+    derivedOrigin: { sourceTopic: "/input", sourceSchema: "example", extensionId: "demo" },
+    semanticLayer: { id: name.slice(1), displayName: { en: name }, groupPath: [parent, child] },
+  }));
+  const nodes = { topics: { children: {
+    "/geometry": { visible: true }, "/labels": { visible: false },
+  } } };
+  const apply = jest.fn();
+  const project = (descriptors: Topic[]) =>
+    projectLayers(nodes, descriptors, ["topics", "/geometry"], jest.fn(), apply);
+  const tree = project(topics);
+  expect(tree.focusedPath).toHaveLength(4);
   tree.actionHandler({
     action: "update",
-    payload: { path: [...root, major, "groupParent"], input: "select", value: minor },
+    payload: { path: [...tree.focusedPath!.slice(0, -1), "visible"], input: "boolean", value: true },
   });
-  expect(project().focusedPath).toEqual(tree.focusedPath);
-  tree.actionHandler({
-    action: "update",
-    payload: {
-      path: [...root, major, middle, minor, "groupParent"],
-      input: "select",
-      value: other,
-    },
-  });
-
-  // Exercise the same JSON round trip used by Layout persistence.
-  organization = JSON.parse(JSON.stringify(organization)!) as SemanticLayerOrganization;
-  tree = project();
-  expect(tree.focusedPath).toEqual([...root, other, minor, "t/lanes"]);
-  expect(project("/curbs").focusedPath).toEqual([...root, major, middle, "t/curbs"]);
-  expect(tree.nodes.semanticLayers!.children![other]?.groupVisibility).toBe("all");
-  tree.actionHandler({
-    action: "update",
-    payload: { path: [...root, other, "visible"], input: "boolean", value: false },
-  });
-  expect(setVisibility).toHaveBeenCalledWith(["/lanes"], { visible: false });
-  tree.actionHandler({
-    action: "update",
-    payload: { path: [...tree.focusedPath!, "visible"], input: "boolean", value: false },
-  });
-  expect(dispatch).toHaveBeenCalledWith({
-    action: "update",
-    payload: { path: ["topics", "/lanes", "visible"], input: "boolean", value: false },
-  });
-  moveTopic("/lanes", "default");
-  expect(project().focusedPath).toEqual([...root, 'g[null,"demo","objects"]', "t/lanes"]);
+  expect(apply).toHaveBeenCalledWith(["/geometry", "/labels"], { visible: true });
+  const updated = project(topics.map((topic) => ({
+    ...topic, semanticLayer: { ...topic.semanticLayer!, groupPath: [parent] },
+  })));
+  expect(updated.focusedPath).toHaveLength(3);
 });
 
 it("routes Image annotations and projected layers through their own settings", () => {
@@ -198,8 +128,6 @@ it("routes Image annotations and projected layers through their own settings", (
       focusedPath,
       dispatch,
       setVisibility,
-      undefined,
-      undefined,
       (topic) => {
         if (topic.schemaName === "foxglove.ImageAnnotations") {
           return "imageAnnotations";

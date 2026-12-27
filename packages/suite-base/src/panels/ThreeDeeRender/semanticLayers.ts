@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import memoizeWeak from "memoize-weak";
-import { v4 as uuid } from "uuid";
 
 import {
   SemanticLabel,
@@ -26,9 +25,6 @@ export type SemanticLayerOrganization = {
 };
 
 const ROOT = "root";
-const DEFAULT_GROUP = "default";
-const ADD_GROUP = { type: "action", id: "add-group", label: "Add group" } as const;
-
 export type SemanticLayerCategory = "topics" | "imageAnnotations";
 
 export function projectLayers(
@@ -37,8 +33,6 @@ export function projectLayers(
   focusedPath: readonly string[] | undefined,
   dispatch: (action: SettingsTreeAction) => void,
   setVisibility: (names: readonly string[], options: { visible: boolean }) => void,
-  organization?: SemanticLayerOrganization,
-  updateOrganization?: (update: (draft: SemanticLayerOrganization) => void) => void,
   categoryForTopic: (topic: Topic) => SemanticLayerCategory | undefined = () => "topics",
 ): SettingsTree {
   const childrenByCategory = {
@@ -51,12 +45,10 @@ export function projectLayers(
     label: "Semantic layers",
     enableVisibilityFilter: true,
     defaultExpansionState: "expanded",
-    actions: updateOrganization ? [ADD_GROUP] : undefined,
   };
   const groups = new Map([[ROOT, { node: root, names: [] as string[], on: 0, parent: ROOT }]]);
   const paths = new Map<string, string[]>();
   const siblings = new Map<string, SettingsTreeNode[]>();
-  const topicKeys = new Map<string, string>();
   const defaultGroups = new Map<string, string>();
   // Technical name order breaks ties for conflicting group translations.
   const layerTopics = topics
@@ -105,28 +97,6 @@ export function projectLayers(
     }
     defaultGroups.set(name, parent);
   }
-  for (const [id, override] of Object.entries(organization?.groups ?? {})) {
-    if (id.startsWith("u") && !groups.has(id)) {
-      groups.set(id, {
-        node: { label: "New group", defaultExpansionState: "expanded" },
-        names: [],
-        on: 0,
-        parent: ROOT,
-      });
-    }
-    const group = groups.get(id);
-    if (group && id !== ROOT) {
-      group.node.label = override?.label ?? group.node.label;
-    }
-  }
-
-  for (const [id, group] of groups) {
-    const parent = organization?.groups?.[id]?.parent;
-    if (id !== ROOT && parent != undefined && groups.has(parent)) {
-      group.parent = parent;
-    }
-  }
-
   function ancestors(id: string): string[] {
     const chain = [];
     const visited = new Set<string>();
@@ -139,28 +109,7 @@ export function projectLayers(
     }
     return chain.reverse();
   }
-  // Recover layouts containing invalid parent cycles before projecting or editing them.
-  const cyclic = [...groups.keys()].filter((id) => id !== ROOT && ancestors(id).length === 0);
-  for (const id of cyclic) {
-    groups.get(id)!.parent = ROOT;
-  }
   const groupPaths = new Map([...groups.keys()].map((id) => [id, ancestors(id)]));
-  const options = [...groups].map(([value]) => ({
-    value,
-    label:
-      value === ROOT
-        ? "Top level"
-        : groupPaths
-            .get(value)!
-            .map((id) => {
-              const title = groups.get(id)!.node.label?.trim() ?? "";
-              return title.length === 0 ? "Unnamed group" : title;
-            })
-            .join(" / "),
-  }));
-  function parentOptions(id: string) {
-    return options.filter(({ value }) => !groupPaths.get(value)!.includes(id));
-  }
   for (const [id, group] of groups) {
     if (id === ROOT) {
       continue;
@@ -168,18 +117,7 @@ export function projectLayers(
     const parent = groups.get(group.parent)!.node;
     parent.children ??= {};
     parent.children[id] = group.node;
-    if (updateOrganization) {
-      group.node.renamable = true;
-      group.node.actions = [ADD_GROUP];
-      group.node.fields = {
-        groupParent: {
-          input: "select",
-          label: "Parent group",
-          options: parentOptions(id),
-          value: group.parent,
-        },
-      };
-    }
+
   }
   for (const { name, semanticLayer: layer, derivedOrigin, processorOrigin } of layerTopics) {
     const origin = derivedOrigin ?? processorOrigin;
@@ -189,15 +127,7 @@ export function projectLayers(
     const children = childrenByCategory[categories.get(name)!];
     const canonical = children[name]!;
     delete children[name];
-    const topicKey = JSON.stringify([
-      origin.extensionNamespace,
-      origin.extensionId,
-      layer.id,
-      name,
-    ])!;
-    topicKeys.set(name, topicKey);
-    const override = organization?.topicGroups?.[topicKey];
-    const id = override != undefined && groups.has(override) ? override : defaultGroups.get(name)!;
+    const id = defaultGroups.get(name)!;
     const parents = groupPaths.get(id)!;
     const node = groups.get(id)!.node;
     const path = ["semanticLayers", ...parents];
@@ -219,14 +149,6 @@ export function projectLayers(
       label: title,
       fields: {
         ...canonical.fields,
-        ...(updateOrganization && {
-          layerGroup: {
-            input: "select" as const,
-            label: "Group",
-            value: override != undefined && groups.has(override) ? override : DEFAULT_GROUP,
-            options: [{ label: "Plugin default", value: DEFAULT_GROUP }, ...options],
-          },
-        }),
         derivedTopic: {
           input: "string",
           label: "Derived topic",
@@ -261,7 +183,7 @@ export function projectLayers(
     siblings.set(bucket, matches);
     paths.set(name, [...path, key]);
   }
-  if (suppressed.length === 0 && !updateOrganization && paths.size === 0) {
+  if (suppressed.length === 0 && paths.size === 0) {
     return { nodes, focusedPath, actionHandler: dispatch };
   }
   for (const matches of siblings.values()) {
@@ -296,48 +218,6 @@ export function projectLayers(
     const nodePath = action.action === "update" ? path.slice(0, -1) : path;
     const nodeId = nodePath.length === 1 ? ROOT : nodePath.at(-1)!;
     const group = groups.get(nodeId);
-    if (updateOrganization) {
-      if (group && action.action === "perform-node-action" && action.payload.id === ADD_GROUP.id) {
-        updateOrganization((draft) => {
-          (draft.groups ??= {})["u" + uuid()] = { parent: nodeId };
-        });
-        return;
-      }
-      if (action.action === "update") {
-        const { value } = action.payload;
-        const field = path.at(-1);
-        if (group && nodeId !== ROOT && field === "label" && typeof value === "string") {
-          updateOrganization((draft) => {
-            const overrides = (draft.groups ??= {});
-            (overrides[nodeId] ??= {}).label = value;
-          });
-          return;
-        }
-        if (group && nodeId !== ROOT && field === "groupParent" && typeof value === "string") {
-          if (parentOptions(nodeId).some((option) => option.value === value)) {
-            updateOrganization((draft) => {
-              const overrides = (draft.groups ??= {});
-              (overrides[nodeId] ??= {}).parent = value;
-            });
-          }
-          return;
-        }
-        if (nodeId.startsWith("t") && field === "layerGroup" && typeof value === "string") {
-          const key = topicKeys.get(nodeId.slice(1));
-          if (key && (value === DEFAULT_GROUP || groups.has(value))) {
-            updateOrganization((draft) => {
-              const topicGroups = (draft.topicGroups ??= {});
-              if (value === DEFAULT_GROUP) {
-                delete topicGroups[key];
-              } else {
-                topicGroups[key] = value;
-              }
-            });
-          }
-          return;
-        }
-      }
-    }
     if (
       group &&
       group.names.length > 0 &&

@@ -24,7 +24,11 @@ The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Obje
 
 A named converter output can declare `semanticLayer` as shown in `DemoObjects.ts`. Outputs appear in this tree when the 3D panel supports their schema, and different schemas can share a group. Supply a classification `id`, a `displayName` with required `en` and optional `zh`, and a nonempty `groupPath` of groups with the same ID and label format. IDs use ASCII letters, digits, underscores or hyphens, with optional dots between nonempty segments. Keep IDs stable when translating labels. Group identity includes the extension namespace, extension ID and ancestor IDs. If labels disagree, the first derived topic in lexical order supplies the group label. Siblings with identical labels show their derived topic names.
 
-Use **Add group** in the **Semantic layers** menu or on any group to create a subgroup. Rename a group with its pencil button and move it using **Parent group**. In each layer's settings, use **Group** to move that output independently, or choose **Plugin default** to restore its default placement. The layout stores these choices per panel, including empty custom groups. Moving or renaming groups preserves each topic's visibility and color.
+Group structure and names are declared by plugins through `semanticLayer.groupPath`.
+Reuse a group path across outputs to combine different topics or schemas, and append
+path entries to create nested groups. Each output can choose its own path.
+The panel provides expand/collapse and visibility controls for these declared groups.
+Previously saved custom group arrangements are ignored in favor of plugin declarations.
 
 Each panel saves settings by derived topic. Expand a leaf to check the source and derived names or change its color. A mixed group click shows all descendants, including filtered and collapsed leaves. Click again to hide them. **Topics** actions affect only ungrouped topics. To verify, search for Geometry, click the Objects group, clear the filter and check both leaves. Reload the layout and compare visibility and color with a second 3D panel.
 
