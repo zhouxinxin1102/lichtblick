@@ -3721,6 +3721,7 @@ __metadata:
     chartjs-plugin-annotation: "npm:3.1.0"
     chartjs-plugin-datalabels: "npm:2.2.0"
     chromatic: "npm:18.14.5"
+    copy-webpack-plugin: "npm:14.0.0"
     crypto-browserify: "npm:3.12.1"
     css-loader: "npm:6.8.1"
     cytoscape: "npm:3.35.0"

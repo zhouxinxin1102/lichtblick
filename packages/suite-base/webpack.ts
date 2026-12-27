@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import CopyPlugin from "copy-webpack-plugin";
 import dotenv from "dotenv";
 import { EsbuildPlugin } from "esbuild-loader";
 import ForkTsCheckerWebpackPlugin from "fork-ts-checker-webpack-plugin";
@@ -18,6 +19,7 @@ import webpack, { Configuration } from "webpack";
 import { createTssReactNameTransformer } from "@lichtblick/typescript-transformers";
 
 import { WebpackArgv } from "./WebpackArgv";
+import { getBuildBranding } from "./branding";
 
 // In CJS (ts-node / webpack-cli), __dirname is injected by Node's module wrapper.
 // In ESM (Storybook 10+), __dirname is undefined; callers must provide `packageDir`.
@@ -277,9 +279,18 @@ export function makeConfig(
         process: ["@lichtblick/suite-base/util/process", "default"],
         setImmediate: ["@lichtblick/suite-base/util/setImmediate", "default"],
       }),
+      new CopyPlugin({
+        patterns: [
+          {
+            from: _nodeFileURLToPath(new URL("../../branding-assets", currentDirHref)),
+            to: "brand",
+          },
+        ],
+      }),
       new webpack.DefinePlugin({
         // Should match webpack-defines.d.ts
         ReactNull: null,
+        LICHTBLICK_BRANDING: JSON.stringify(getBuildBranding()),
         LICHTBLICK_SUITE_VERSION: JSON.stringify(version),
         API_URL: JSON.stringify(process.env.API_URL),
         DEV_WORKSPACE: JSON.stringify(process.env.DEV_WORKSPACE),

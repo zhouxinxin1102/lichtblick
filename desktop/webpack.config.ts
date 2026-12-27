@@ -7,6 +7,7 @@
 
 import path from "node:path";
 
+import { getBuildBranding } from "@lichtblick/suite-base/branding";
 import { WebpackConfigParams } from "@lichtblick/suite-desktop/src/WebpackConfigParams";
 import { webpackDevServerConfig } from "@lichtblick/suite-desktop/src/webpackDevServerConfig";
 import { webpackMainConfig } from "@lichtblick/suite-desktop/src/webpackMainConfig";
@@ -17,7 +18,7 @@ import { webpackRendererConfig } from "@lichtblick/suite-desktop/src/webpackRend
 import packageJson from "../package.json";
 
 const params: WebpackConfigParams = {
-  packageJson,
+  packageJson: { ...packageJson, productName: getBuildBranding().name },
   outputPath: path.resolve(__dirname, ".webpack"),
   prodSourceMap: "source-map",
   rendererContext: path.resolve(__dirname, "renderer"),

@@ -17,6 +17,7 @@ import type {
 } from "webpack-dev-server";
 
 import type { WebpackArgv } from "@lichtblick/suite-base/WebpackArgv";
+import { getBuildBranding } from "@lichtblick/suite-base/branding";
 import { makeConfig } from "@lichtblick/suite-base/webpack";
 import * as palette from "@lichtblick/theme/src/palette";
 
@@ -158,6 +159,7 @@ export const mainConfig =
     <head>
       <meta charset="utf-8">
       <meta name="apple-mobile-web-app-capable" content="yes">
+      <script src="branding.js"></script>
       ${htmlWebpackPlugin.options.foxgloveExtraHeadTags}
       <style type="text/css" id="loading-styles">
         body {
@@ -186,7 +188,7 @@ export const mainConfig =
   </html>
   `,
           foxgloveExtraHeadTags: `
-            <title>Lichtblick</title>
+            <title>${getBuildBranding().name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</title>
             <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
             <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png" />
             <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png" />
