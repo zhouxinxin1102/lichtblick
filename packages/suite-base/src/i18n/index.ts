@@ -10,6 +10,7 @@ import LanguageDetector, { DetectorOptions } from "i18next-browser-languagedetec
 import { initReactI18next } from "react-i18next";
 
 import * as en from "./en";
+import { APP_BRANDING } from "../constants/branding";
 import { SESSION_STORAGE_I18N_LANGUAGE } from "../constants/browserStorageKeys";
 
 export const translations = { en };
@@ -37,6 +38,7 @@ export async function initI18n(options?: { context?: "browser" | "electron-main"
     fallbackLng: "en",
     defaultNS,
     interpolation: {
+      defaultVariables: { brandName: APP_BRANDING.name },
       escapeValue: false, // not needed for react as it escapes by default
     },
   });

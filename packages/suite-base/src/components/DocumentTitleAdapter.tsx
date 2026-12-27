@@ -11,6 +11,7 @@ import {
   MessagePipelineContext,
   useMessagePipeline,
 } from "@lichtblick/suite-base/components/MessagePipeline";
+import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 
 const selectPlayerName = (ctx: MessagePipelineContext) => ctx.playerState.name;
 
@@ -21,13 +22,29 @@ export default function DocumentTitleAdapter(): React.JSX.Element {
   const playerName = useMessagePipeline(selectPlayerName);
 
   useEffect(() => {
+    if (!APP_BRANDING.faviconUrl) {
+      return;
+    }
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.href = APP_BRANDING.faviconUrl;
+    link.onerror = () => {
+      link.remove();
+    };
+    document.head.appendChild(link);
+    return () => {
+      link.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!playerName) {
-      window.document.title = "Lichtblick";
+      window.document.title = APP_BRANDING.name;
       return;
     }
     window.document.title = navigator.userAgent.includes("Mac")
       ? playerName
-      : `${playerName} – Lichtblick`;
+      : `${playerName} – ${APP_BRANDING.name}`;
   }, [playerName]);
 
   return <></>;

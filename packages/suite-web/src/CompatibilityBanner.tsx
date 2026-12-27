@@ -18,6 +18,7 @@ import { useState } from "react";
 import { makeStyles } from "tss-react/mui";
 
 import Stack from "@lichtblick/suite-base/components/Stack";
+import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 import { createMuiTheme } from "@lichtblick/theme";
 
 const MINIMUM_CHROME_VERSION = 76;
@@ -103,7 +104,7 @@ function CompatibilityBannerBase({
 
         <div>
           <Typography variant="subtitle2">
-            {prompt} Lichtblick currently requires Chrome v{MINIMUM_CHROME_VERSION}+.
+            {prompt} {APP_BRANDING.name} currently requires Chrome v{MINIMUM_CHROME_VERSION}+.
           </Typography>
 
           {!isChrome && (

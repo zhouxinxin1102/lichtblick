@@ -11,6 +11,7 @@ import Tree from "react-json-tree";
 import { makeStyles } from "tss-react/mui";
 
 import Stack from "@lichtblick/suite-base/components/Stack";
+import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 import { UserScriptLog } from "@lichtblick/suite-base/players/UserScriptPlayer/types";
 import { useJsonTreeTheme } from "@lichtblick/suite-base/util/globalConstants";
 
@@ -72,8 +73,8 @@ const LogsSection = ({ logs }: { logs: readonly UserScriptLog[] }): React.JSX.El
           No logs to display.
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          Invoke <code>log(someValue)</code> in your Lichtblick Suite node code to see data printed
-          here.
+          Invoke <code>log(someValue)</code> in your {APP_BRANDING.name} Suite node code to see data
+          printed here.
         </Typography>
       </Stack>
     );

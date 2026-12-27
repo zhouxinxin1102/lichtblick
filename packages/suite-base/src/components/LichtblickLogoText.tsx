@@ -6,11 +6,48 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { SvgIcon, SvgIconProps } from "@mui/material";
+import { useState } from "react";
+
+import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 
 export default function LichtblickLogoText(props: SvgIconProps): React.JSX.Element {
+  const [failed, setFailed] = useState(false);
+  const customUrl = APP_BRANDING.wordmarkUrl;
+  if (customUrl && !failed) {
+    return (
+      <SvgIcon viewBox="0 0 909 204" {...props}>
+        <title>{APP_BRANDING.name}</title>
+        {/* SVG images emit error events; href references an image resource, not a navigation link. */}
+        {/* eslint-disable @lichtblick/suite/link-target, react/no-unknown-property */}
+        <image
+          href={customUrl}
+          width="909"
+          height="204"
+          onError={() => {
+            setFailed(true);
+          }}
+        />
+        {/* eslint-enable @lichtblick/suite/link-target, react/no-unknown-property */}
+      </SvgIcon>
+    );
+  }
+  if (APP_BRANDING.name !== "Lichtblick") {
+    return (
+      <SvgIcon
+        viewBox={`0 0 ${Math.max(120, Array.from(APP_BRANDING.name).length * 36)} 48`}
+        {...props}
+      >
+        <title>{APP_BRANDING.name}</title>
+        <text x="0" y="36" fontSize="36" fill="currentColor">
+          {APP_BRANDING.name}
+        </text>
+      </SvgIcon>
+    );
+  }
+
   return (
     <SvgIcon viewBox="0 0 909 204" {...props}>
-      <title>Lichtblick</title>
+      <title>{APP_BRANDING.name}</title>
       <g>
         <svg
           id="Layer_2"

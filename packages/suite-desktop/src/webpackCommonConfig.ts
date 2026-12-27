@@ -7,6 +7,8 @@ import ForkTsCheckerWebpackPlugin from "fork-ts-checker-webpack-plugin";
 import path from "path";
 import { DefinePlugin, Configuration } from "webpack";
 
+import { getBuildBranding } from "@lichtblick/suite-base/branding";
+
 import { WebpackConfigParams } from "./WebpackConfigParams";
 
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
@@ -51,6 +53,7 @@ export function createCommonWebpackConfig(
       new DefinePlugin({
         // Should match webpack-defines.d.ts
         ReactNull: null,
+        LICHTBLICK_BRANDING: JSON.stringify(getBuildBranding()),
         LICHTBLICK_PRODUCT_NAME: JSON.stringify(params.packageJson.productName),
         LICHTBLICK_PRODUCT_VERSION: JSON.stringify(params.packageJson.version),
         LICHTBLICK_PRODUCT_HOMEPAGE: JSON.stringify(params.packageJson.homepage),

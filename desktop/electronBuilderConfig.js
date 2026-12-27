@@ -11,6 +11,20 @@ const {
   makeElectronBuilderConfig,
 } = require("@lichtblick/suite-desktop/src/electronBuilderConfig");
 
-module.exports = makeElectronBuilderConfig({
+const branding = require("../branding.json");
+require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+
+const electronBuilderConfig = makeElectronBuilderConfig({
   appPath: path.resolve(__dirname, ".webpack"),
 });
+electronBuilderConfig.productName = process.env.BRAND_NAME?.trim() || branding.name;
+const iconDirectory =
+  process.env.BRAND_DESKTOP_ICON_DIRECTORY?.trim() || branding.desktopIconDirectory;
+if (iconDirectory) {
+  const icons = path.resolve(__dirname, "..", iconDirectory);
+  electronBuilderConfig.icon = path.join(icons, "icon.icns");
+  electronBuilderConfig.mac.icon = path.join(icons, "icon.icns");
+  electronBuilderConfig.win.icon = path.join(icons, "icon.ico");
+  electronBuilderConfig.linux.icon = path.join(icons, "icon.png");
+}
+module.exports = electronBuilderConfig;

@@ -6,11 +6,35 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { SvgIcon, SvgIconProps } from "@mui/material";
+import { useState } from "react";
+
+import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 
 export function LichtblickLogo(props: SvgIconProps): React.JSX.Element {
+  const [failed, setFailed] = useState(false);
+  const customUrl = APP_BRANDING.logoUrl;
+  if (customUrl && !failed) {
+    return (
+      <SvgIcon viewBox="0 0 512 512" {...props}>
+        <title>{APP_BRANDING.name}</title>
+        {/* SVG images emit error events; href references an image resource, not a navigation link. */}
+        {/* eslint-disable @lichtblick/suite/link-target, react/no-unknown-property */}
+        <image
+          href={customUrl}
+          width="512"
+          height="512"
+          onError={() => {
+            setFailed(true);
+          }}
+        />
+        {/* eslint-enable @lichtblick/suite/link-target, react/no-unknown-property */}
+      </SvgIcon>
+    );
+  }
+
   return (
     <SvgIcon viewBox="0 0 512 512" {...props}>
-      <title>Lichtblick</title>
+      <title>{APP_BRANDING.name}</title>
       <svg
         id="Layer_2"
         data-name="Layer 2"

@@ -11,6 +11,7 @@ import { ReactElement, useEffect } from "react";
 import { useSessionStorageValue } from "@lichtblick/hooks";
 import { AppSetting } from "@lichtblick/suite-base/AppSetting";
 import Stack from "@lichtblick/suite-base/components/Stack";
+import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 import { LaunchPreferenceValue } from "@lichtblick/suite-base/types/LaunchPreferenceValue";
 
 export function LaunchingInDesktopScreen(): ReactElement {
@@ -71,7 +72,7 @@ export function LaunchingInDesktopScreen(): ReactElement {
         style={{ maxWidth: 480 }}
       >
         <Typography align="center" variant="h2" fontWeight={600}>
-          Launching Lichtblick…
+          Launching {APP_BRANDING.name}…
         </Typography>
         <Typography align="center" fontWeight={600}>
           We’ve directed you to the desktop app.
@@ -92,7 +93,7 @@ export function LaunchingInDesktopScreen(): ReactElement {
               href="https://github.com/lichtblick-suite/lichtblick/releases"
               target="_blank"
             >
-              Download Lichtblick
+              Download {APP_BRANDING.name}
             </Link>
           </Typography>
         </Stack>
