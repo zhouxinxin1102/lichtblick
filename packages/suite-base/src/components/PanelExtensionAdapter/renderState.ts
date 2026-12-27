@@ -206,6 +206,15 @@ function initRenderStateBuilder(): BuildRenderStateFn {
       }
     }
 
+    if (watchedFields.has("dataSourceId")) {
+      updateRenderStateField(
+        "dataSourceId",
+        playerState?.playerId,
+        renderState.dataSourceId,
+        shouldRender,
+      );
+    }
+
     if (watchedFields.has("seekPending")) {
       updateRenderStateField(
         "seekPending",

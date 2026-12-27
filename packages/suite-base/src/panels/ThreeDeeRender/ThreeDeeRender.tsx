@@ -635,6 +635,12 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     reloadPreloadTrigger,
   ]);
 
+  const [dataSourceId, setDataSourceId] = useState<string>();
+
+  useLayoutEffect(() => {
+    renderer?.setDataSource(dataSourceId);
+  }, [dataSourceId, renderer]);
+
   // Establish a connection to the message pipeline with context.watch and context.onRender
   useLayoutEffect(() => {
     context.onRender = (renderState: Immutable<BuiltinRenderState>, done) => {
@@ -643,6 +649,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
       }
 
       setSeekPending(renderState.seekPending === true);
+      setDataSourceId(renderState.dataSourceId);
 
       // Check if didSeek is set to true to reset the preloadedMessageTime and
       // trigger a state flush in Renderer
@@ -680,6 +687,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     context.watch("didSeek");
     if (interfaceMode === "3d") {
       context.watch("seekPending");
+      context.watch("dataSourceId");
     }
     context.watch("parameters");
     context.watch("sharedPanelState");
@@ -739,7 +747,7 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     if (seekPending) {
       renderer?.beginSeek();
     }
-  }, [renderer, seekPending]);
+  }, [renderer, seekPending, dataSourceId]);
 
   // Keep the renderer currentTime up to date and handle seeking
   useEffect(() => {

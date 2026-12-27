@@ -64,7 +64,10 @@ export type MessagePathDropConfig = {
 };
 
 /** Built-in render signals carried by the existing adapter callback. */
-export type BuiltinRenderState = RenderState & { seekPending?: boolean };
+export type BuiltinRenderState = RenderState & {
+  seekPending?: boolean;
+  dataSourceId?: string;
+};
 
 /**
  * BuiltinPanelExtensionContext adds additional built-in only functionality to the PanelExtensionContext.

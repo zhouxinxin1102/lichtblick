@@ -35,6 +35,7 @@ import { usePanelMousePresence } from "@lichtblick/suite-base/hooks/usePanelMous
 import { HUD } from "@lichtblick/suite-base/panels/ThreeDeeRender/HUD";
 import { customTypography } from "@lichtblick/theme";
 
+import { EntitySearchControl } from "./EntitySearchControl";
 import type { SnapshotTrackingStatus } from "./IRenderer";
 import { InteractionContextMenu, Interactions, SelectionObject, TabType } from "./Interactions";
 import type { PickedRenderable } from "./Picker";
@@ -448,6 +449,7 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
               </IconButton>
             </Tooltip>
 
+            {renderer?.entitySearch && <EntitySearchControl search={renderer.entitySearch} />}
             {publishControls}
           </Paper>
         )}
