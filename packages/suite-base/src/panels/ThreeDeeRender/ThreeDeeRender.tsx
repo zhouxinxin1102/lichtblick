@@ -365,7 +365,6 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     setFocusedSettingsPath(["topics", topic]);
   }, []);
 
-  const semanticLayerOrganization = config.semanticLayerOrganization;
   const calibrationTopic = config.imageMode.calibrationTopic;
   const hasCalibrationTopic = topics?.some(
     (topic) =>
@@ -423,12 +422,6 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
           sceneEntities.setLayerVisibility(sceneTopics, value);
         }
       },
-      semanticLayerOrganization,
-      (update) => {
-        renderer?.updateConfig((draft) => {
-          update((draft.semanticLayerOrganization ??= {}));
-        });
-      },
       layerCategory,
     );
     context.updatePanelSettingsEditor({ ...tree, enableFilter: true });
@@ -439,7 +432,6 @@ export function ThreeDeeRender(props: Readonly<ThreeDeeRenderProps>): React.JSX.
     settingsTree,
     topics,
     renderer,
-    semanticLayerOrganization,
     layerCategory,
   ]);
 
