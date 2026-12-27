@@ -682,6 +682,8 @@ export type MessageConverterContext = {
 };
 
 export type RegisterMessageConverterArgs<Src> = {
+  /** Optional exact input topic name. Omit to match every topic with fromSchemaName. */
+  fromTopic?: string;
   fromSchemaName: string;
   toSchemaName: string;
   /**

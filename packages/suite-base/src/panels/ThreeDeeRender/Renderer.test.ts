@@ -644,7 +644,7 @@ describe("3D Renderer", () => {
 
     it("reopens grouped demo subscriptions with fresh paused backfill after seeking", () => {
       const { renderer, flush, ids } = setup();
-      const source = "/demo/objects";
+      const source = "/perception/objects";
       const geometry = source + "/viz/geometry";
       const labels = source + "/viz/labels";
       const native = "native";

@@ -324,6 +324,7 @@ export function collateTopicSchemaConversions(
       (conv) =>
         conv.outputTopicSuffix == undefined &&
         conv.fromSchemaName === subscriberTopic.schemaName &&
+        (conv.fromTopic == undefined || conv.fromTopic === subscriberTopic.name) &&
         conv.toSchemaName === subscription.convertTo,
     );
     // Prefer 'local' converters over 'org' provided ones

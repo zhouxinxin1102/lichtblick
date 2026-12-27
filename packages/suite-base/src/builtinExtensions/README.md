@@ -1,3 +1,22 @@
+## Two original topics with the same schema
+
+Generate `demo-objects.mcap` with the command below. It contains two original
+channels, `/perception/objects` and `/prediction/objects`, both using
+`demo.Objects`. The plugin declares `fromTopic` on each converter so the
+same schema can use different groups depending on the exact input topic.
+Omitting `fromTopic` preserves schema-wide conversion.
+
+```sh
+node packages/suite-base/src/builtinExtensions/generateDemoObjects.mjs ./demo-objects.mcap
+```
+
+Open the file in the Web app, add a 3D panel and select fixed frame `map`.
+The Semantic layers tree contains 感知源 / perception and 预测源 / prediction.
+Enable Geometry under each source independently. The two sets of spheres are
+separated by five metres along Y. Raw Messages lists both original topics.
+Each source retains its Geometry and Labels output topics.
+Existing recordings must be regenerated to include the second original channel.
+
 # Built-in extensions
 
 Built-in extensions are TypeScript or TSX modules imported by the application and compiled by the existing Web and Desktop webpack pipelines. Add the module and one entry to the typed registry in `index.ts`; both application roots use that registry. No FOXE package or separate extension build is needed. The Hello World example registers a panel through the standard `ExtensionContext`.
@@ -8,7 +27,7 @@ The catalog assigns `source: "builtin"` only for the built-in loader and discard
 
 ## Independent converter outputs
 
-`DemoObjects.ts` is a source-tree example. When a data source exposes a topic with schema `demo.Objects`, it creates two `foxglove.SceneUpdate` topics, `<source>/viz/geometry` and `<source>/viz/labels`. For example, `/demo/objects` produces `/demo/objects/viz/geometry` and `/demo/objects/viz/labels`. The raw `/demo/objects` topic remains `demo.Objects`.
+`DemoObjects.ts` is a source-tree example. When a data source exposes a topic with schema `demo.Objects`, it creates two `foxglove.SceneUpdate` topics, `<source>/viz/geometry` and `<source>/viz/labels`. For example, `/perception/objects` produces `/perception/objects/viz/geometry` and `/perception/objects/viz/labels`. The raw `/perception/objects` topic remains `demo.Objects`.
 
 After installing the repository dependencies, generate a small public recording from the repository root and open it in the application:
 
@@ -16,7 +35,7 @@ After installing the repository dependencies, generate a small public recording 
 node packages/suite-base/src/builtinExtensions/generateDemoObjects.mjs ./demo-objects.mcap
 ```
 
-The MCAP contains five JSON messages on `/demo/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, expand **Semantic layers → 感知 / Perception → 目标 / Objects** for Geometry and **调试 / Debug → 标签 / Labels** for Labels, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
+Each original channel contains five JSON messages. The perception channel is `/perception/objects`, declares the `demo.Objects` JSON schema, and moves synthetic points over five timestamps. The converter emits entities in the `map` frame. In the 3D panel choose `map` as the fixed frame, expand **Semantic layers → 感知 / Perception → 目标 / Objects** for Geometry and **调试 / Debug → 标签 / Labels** for Labels, toggle each subscription, pause, and seek. Check that the raw topic retains its input payload and each derived topic renders only its own entities. Converted events retain the exact source event in `originalMessageEvent`.
 
 `outputTopicSuffix` is optional on `registerMessageConverter`. It is a nonempty relative path with no empty, `.` or `..` segments. The output name is the source topic followed by `/` and that suffix. Registrations declare outputs at activation time; message content cannot change their names. Duplicate suffixes for the same input schema are rejected during one extension's activation. A derived name colliding with a real topic or another derived name is omitted and logged as an error. Without this option, existing `convertTo` priority, conversion, and sampling behavior remain in place. Derived topics resolve back to their source for normal and range subscriptions. A preloaded derived branch does not include raw or sibling history unless that branch is also preloaded.
 
@@ -93,7 +112,7 @@ The demo schema uses the existing JSON Schema parser's numeric `oneOf` constants
 `attributes.state: 2 (ACTIVE)` and `attributes.motion.state: 2 (MOVING)` must have
 different labels in both subtree and full-message modes. `attributes.score` is an
 ordinary number and must have no label. Frame 5 has unknown state `99`, which must stay
-raw. Compare these fields with Raw Messages on `/demo/objects`. Parser-backed regression
+raw. Compare these fields with Raw Messages on `/perception/objects`. Parser-backed regression
 and synthetic datatype fixtures also cover missing metadata, ambiguity, same-named
 replacement definitions, repeated object reorder and precision-preserving copy.
 
