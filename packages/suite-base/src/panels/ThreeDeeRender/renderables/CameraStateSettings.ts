@@ -258,8 +258,8 @@ export class CameraStateSettings extends SceneExtension implements ICameraHandle
             error: followTfError,
           },
           originFrame: {
-            label: "Return-to-origin frame",
-            help: "Coordinate frame centered by the toolbar button.",
+            label: t("threeDee:originFrame"),
+            help: t("threeDee:originFrameHelp"),
             input: "string",
             value: config.originFrame ?? "ego",
           },
@@ -530,7 +530,9 @@ export class CameraStateSettings extends SceneExtension implements ICameraHandle
     const target = new THREE.Vector3(pose.position.x, pose.position.y, pose.position.z);
     this.#cameraGroup.worldToLocal(target);
     if (![target.x, target.y, target.z].every(Number.isFinite)) {
-      renderer.displayTemporaryError?.(`Cannot return to origin: invalid transform for "${frame}".`);
+      renderer.displayTemporaryError?.(
+        `Cannot return to origin: invalid transform for "${frame}".`,
+      );
       return;
     }
     const state: CameraState = {

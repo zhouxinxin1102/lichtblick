@@ -10,23 +10,33 @@ import LanguageDetector, { DetectorOptions } from "i18next-browser-languagedetec
 import { initReactI18next } from "react-i18next";
 
 import * as en from "./en";
+import * as zh from "./zh-CN";
 import { APP_BRANDING } from "../constants/branding";
 import { SESSION_STORAGE_I18N_LANGUAGE } from "../constants/browserStorageKeys";
 
-export const translations = { en };
+export const translations = { en, "zh-CN": zh satisfies typeof en };
 
 export type Language = keyof typeof translations;
 
 export const defaultNS = "general";
+
+/** Normalize browser/system locale tags to the supported interface languages. */
+export function resolveLanguage(language?: string): Language {
+  return /^zh(?:[-_]|$)/i.test(language ?? "") ? "zh-CN" : "en";
+}
 
 const browserContextOptions: DetectorOptions = {
   order: ["localStorage", "navigator"],
   caches: ["localStorage"],
   lookupLocalStorage: SESSION_STORAGE_I18N_LANGUAGE,
   lookupSessionStorage: SESSION_STORAGE_I18N_LANGUAGE,
+  convertDetectedLanguage: resolveLanguage,
 };
 
-export async function initI18n(options?: { context?: "browser" | "electron-main" }): Promise<void> {
+export async function initI18n(options?: {
+  context?: "browser" | "electron-main";
+  language?: string;
+}): Promise<void> {
   const { context = "browser" } = options ?? {};
   if (context === "browser") {
     i18n.use(initReactI18next);
@@ -34,6 +44,15 @@ export async function initI18n(options?: { context?: "browser" | "electron-main"
   }
   await i18n.init({
     resources: translations,
+    supportedLngs: Object.keys(translations),
+    lng:
+      options?.language != undefined
+        ? resolveLanguage(options.language)
+        : context === "browser"
+          ? undefined
+          : "en",
+    returnNull: false,
+    returnEmptyString: false,
     detection: context === "browser" ? browserContextOptions : undefined,
     fallbackLng: "en",
     defaultNS,

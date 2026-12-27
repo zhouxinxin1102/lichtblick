@@ -6,6 +6,25 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const openDialog = {
+  newConnection: "Open a new connection",
+  back: "Back",
+  cancel: "Cancel",
+  open: "Open",
+  remoteFile: "Remote file",
+  remoteDescription: "Open pre-recorded .bag or .mcap files from a remote location.",
+  remoteUrl: "Remote file URL",
+  websocketUrl: "WebSocket URL",
+  foxgloveDescription:
+    "Connect to a ROS 1, ROS 2, or custom system using the Foxglove WebSocket protocol. For ROS systems, be sure to first install the foxglove_bridge ROS package.",
+  rosbridgeDescription:
+    "Connect to a ROS 1 or ROS 2 system using the Rosbridge WebSocket protocol.",
+  invalidUrl: "Enter a valid url",
+  invalidProtocol: "Invalid protocol: {{protocol}}",
+  largeFileWarning: "Loading large files over HTTP can be slow",
+  missingFilename: "URL must end with a filename and extension",
+  supportedExtensions: "Only {{extensions}} files are supported.",
+  sameFileType: "All sources need to be from the same type",
+
   canBeShared: "Share data files, visualization layouts, and custom extensions with teammates",
   collaborateTitle: "Accelerate development with {{brandName}} Data Platform",
   convenientWebInterface:

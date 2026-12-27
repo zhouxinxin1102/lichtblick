@@ -36,7 +36,6 @@ import { ExperimentalFeatureSettings } from "@lichtblick/suite-base/components/E
 import ExtensionsSettings from "@lichtblick/suite-base/components/ExtensionsSettings";
 import LichtblickLogoText from "@lichtblick/suite-base/components/LichtblickLogoText";
 import Stack from "@lichtblick/suite-base/components/Stack";
-import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 import { useAppContext } from "@lichtblick/suite-base/context/AppContext";
 import {
   useWorkspaceStore,
@@ -183,7 +182,7 @@ export function AppSettingsDialog(
               </header>
               <Stack direction="row" alignItems="center" gap={1}>
                 <Typography variant="body2">
-                  {APP_BRANDING.name} version {LICHTBLICK_SUITE_VERSION}
+                  {t("version", { version: LICHTBLICK_SUITE_VERSION })}
                 </Typography>
                 <CopyButton
                   size="small"

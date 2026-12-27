@@ -7,14 +7,15 @@
 
 import { Link, Typography } from "@mui/material";
 import { ReactElement, useEffect } from "react";
+import { Trans, useTranslation } from "react-i18next";
 
 import { useSessionStorageValue } from "@lichtblick/hooks";
 import { AppSetting } from "@lichtblick/suite-base/AppSetting";
 import Stack from "@lichtblick/suite-base/components/Stack";
-import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 import { LaunchPreferenceValue } from "@lichtblick/suite-base/types/LaunchPreferenceValue";
 
 export function LaunchingInDesktopScreen(): ReactElement {
+  const { t } = useTranslation("general");
   const [, setLaunchPreference] = useSessionStorageValue(AppSetting.LAUNCH_PREFERENCE);
 
   const cleanWebURL = new URL(window.location.href);
@@ -72,28 +73,30 @@ export function LaunchingInDesktopScreen(): ReactElement {
         style={{ maxWidth: 480 }}
       >
         <Typography align="center" variant="h2" fontWeight={600}>
-          Launching {APP_BRANDING.name}…
+          {t("launching")}
         </Typography>
         <Typography align="center" fontWeight={600}>
-          We’ve directed you to the desktop app.
+          {t("desktopRedirect")}
         </Typography>
         <Stack gap={0.5}>
           <Typography align="center">
-            You can also{" "}
-            <Link color="primary" underline="hover" onClick={openWeb}>
-              open this link in your browser
-            </Link>
-            .
+            <Trans
+              t={t}
+              i18nKey="alsoOpenInBrowser"
+              components={{
+                browserLink: <Link color="primary" underline="hover" onClick={openWeb} />,
+              }}
+            />
           </Typography>
           <Typography align="center">
-            Don’t have the app installed?&nbsp;
+            {t("notInstalled")}&nbsp;
             <Link
               color="primary"
               underline="hover"
               href="https://github.com/lichtblick-suite/lichtblick/releases"
               target="_blank"
             >
-              Download {APP_BRANDING.name}
+              {t("downloadApp")}
             </Link>
           </Typography>
         </Stack>

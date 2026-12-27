@@ -14,6 +14,7 @@
 //   found at http://www.apache.org/licenses/LICENSE-2.0
 //   You may not use this file except in compliance with the License.
 
+
 import {
   ArrowRepeatAll20Regular,
   ArrowRepeatAllOff20Regular,
@@ -29,6 +30,7 @@ import {
 } from "@fluentui/react-icons";
 import { Tooltip } from "@mui/material";
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Time, compare } from "@lichtblick/rostime";
 import { CreateEventDialog } from "@lichtblick/suite-base/components/CreateEventDialog";
@@ -83,6 +85,7 @@ export default function PlaybackControls({
 }: PlaybackControlsProps): React.JSX.Element {
   const presence = useMessagePipeline(selectPresence);
 
+  const { t } = useTranslation("general");
   const { classes, cx } = useStyles();
   const repeat = useWorkspaceStore(selectPlaybackRepeat);
   const [createEventDialogOpen, setCreateEventDialogOpen] = useState(false);
@@ -160,7 +163,7 @@ export default function PlaybackControls({
             {currentUserType !== "unauthenticated" && eventsSupported && (
               <HoverableIconButton
                 size="small"
-                title="Create event"
+                title={t("createEvent")}
                 icon={<EventOutlinedIcon />}
                 activeIcon={<EventIcon />}
                 onClick={toggleCreateEventDialog}
@@ -195,7 +198,7 @@ export default function PlaybackControls({
             <HoverableIconButton
               disabled={disableControls}
               size="small"
-              title="Seek backward"
+              title={t("seekBackward")}
               icon={<Previous20Regular />}
               activeIcon={<Previous20Filled />}
               onClick={() => {
@@ -206,7 +209,7 @@ export default function PlaybackControls({
             <HoverableIconButton
               disabled={disableControls}
               size="small"
-              title={isPlaying ? "Pause" : "Play"}
+              title={isPlaying ? t("pause") : t("play")}
               onClick={togglePlayPause}
               icon={isPlaying ? <Pause20Regular /> : <Play20Regular />}
               activeIcon={isPlaying ? <Pause20Filled /> : <Play20Filled />}
@@ -215,7 +218,7 @@ export default function PlaybackControls({
             <HoverableIconButton
               disabled={disableControls}
               size="small"
-              title="Seek forward"
+              title={t("seekForward")}
               icon={<Next20Regular />}
               activeIcon={<Next20Filled />}
               onClick={() => {
@@ -228,7 +231,7 @@ export default function PlaybackControls({
             <SyncInstanceToggle />
             <HoverableIconButton
               size="small"
-              title="Loop playback"
+              title={t("loopPlayback")}
               color={repeat ? "primary" : "inherit"}
               onClick={toggleRepeat}
               icon={repeat ? <ArrowRepeatAll20Regular /> : <ArrowRepeatAllOff20Regular />}

@@ -303,7 +303,7 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
     <>
       <Tooltip
         placement="left"
-        title={props.publishActive ? "Click to cancel" : "Click to publish"}
+        title={props.publishActive ? t("clickToCancel") : t("clickToPublish")}
       >
         <IconButton
           {...longPressPublishEvent}
@@ -418,7 +418,7 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
               placement="left"
               title={
                 <>
-                  {`Switch to ${props.perspective ? "2" : "3"}D camera `}
+                  {t("switchCamera", { dimension: props.perspective ? "2" : "3" })}
                   <kbd className={classes.kbd}>3</kbd>
                 </>
               }
@@ -434,7 +434,7 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
             </Tooltip>
             <Tooltip
               placement="left"
-              title={props.measureActive ? "Cancel measuring" : "Measure distance"}
+              title={props.measureActive ? t("cancelMeasuring") : t("measureDistance")}
             >
               <IconButton
                 data-testid="measure-button"
@@ -449,12 +449,17 @@ export const RendererOverlay = memo(function RendererOverlayComponent(
               </IconButton>
             </Tooltip>
 
-            <Tooltip placement="left" title={`Return to origin (${renderer?.config.originFrame ?? "ego"})`}>
+            <Tooltip
+              placement="left"
+              title={t("returnToOriginTooltip", { frame: renderer?.config.originFrame ?? "ego" })}
+            >
               <IconButton
                 className={classes.iconButton}
                 size="small"
-                aria-label="Return to origin"
-                onClick={() => { renderer?.returnToOrigin(); }}
+                aria-label={t("returnToOrigin")}
+                onClick={() => {
+                  renderer?.returnToOrigin();
+                }}
               >
                 <Home20Regular />
               </IconButton>

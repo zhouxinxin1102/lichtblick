@@ -5,6 +5,8 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import { t } from "i18next";
+
 import {
   IDataSourceFactory,
   DataSourceFactoryInitializeArgs,
@@ -17,8 +19,11 @@ export default class FoxgloveWebSocketDataSourceFactory implements IDataSourceFa
   public type: IDataSourceFactory["type"] = "connection";
   public displayName = "Foxglove WebSocket";
   public iconName: IDataSourceFactory["iconName"] = "Flow";
-  public description =
-    "Connect to a ROS 1, ROS 2, or custom system using the Foxglove WebSocket protocol. For ROS systems, be sure to first install the foxglove_bridge ROS package.";
+  // The factory contract exposes properties; keep translations current without recreating the source.
+  // eslint-disable-next-line no-restricted-syntax
+  public get description(): string {
+    return t("openDialog:foxgloveDescription");
+  }
   public docsLinks = [
     {
       label: "ROS 1",
@@ -30,27 +35,31 @@ export default class FoxgloveWebSocketDataSourceFactory implements IDataSourceFa
     },
   ];
 
-  public formConfig = {
-    fields: [
-      {
-        id: "url",
-        label: "WebSocket URL",
-        defaultValue: "ws://localhost:8765",
-        validate: (newValue: string): Error | undefined => {
-          try {
-            const url = new URL(newValue);
-            if (url.protocol !== "ws:" && url.protocol !== "wss:") {
-              return new Error(`Invalid protocol: ${url.protocol}`);
+  // The factory contract exposes properties; keep translations current without recreating the source.
+  // eslint-disable-next-line no-restricted-syntax
+  public get formConfig(): NonNullable<IDataSourceFactory["formConfig"]> {
+    return {
+      fields: [
+        {
+          id: "url",
+          label: t("openDialog:websocketUrl"),
+          defaultValue: "ws://localhost:8765",
+          validate: (newValue: string): Error | undefined => {
+            try {
+              const url = new URL(newValue);
+              if (url.protocol !== "ws:" && url.protocol !== "wss:") {
+                return new Error(t("openDialog:invalidProtocol", { protocol: url.protocol }));
+              }
+              return undefined;
+            } catch (err: unknown) {
+              console.error(err);
+              return new Error(t("openDialog:invalidUrl"));
             }
-            return undefined;
-          } catch (err: unknown) {
-            console.error(err);
-            return new Error("Enter a valid url");
-          }
+          },
         },
-      },
-    ],
-  };
+      ],
+    };
+  }
 
   public initialize(args: DataSourceFactoryInitializeArgs): Player | undefined {
     const url = args.params?.url;

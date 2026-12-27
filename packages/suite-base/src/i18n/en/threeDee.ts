@@ -6,6 +6,21 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const threeDee = {
+  semanticLayers: "Semantic layers",
+  derivedTopic: "Derived topic",
+  sourceTopic: "Source topic",
+  status: "Status",
+
+  returnToOrigin: "Return to origin",
+  returnToOriginTooltip: "Return to origin ({{frame}})",
+  originFrame: "Return-to-origin frame",
+  originFrameHelp: "Coordinate frame centered by the toolbar button.",
+  switchCamera: "Switch to {{dimension}}D camera ",
+  cancelMeasuring: "Cancel measuring",
+  measureDistance: "Measure distance",
+  clickToCancel: "Click to cancel",
+  clickToPublish: "Click to publish",
+
   // Common
   color: "Color",
   colorMode: "Color mode",

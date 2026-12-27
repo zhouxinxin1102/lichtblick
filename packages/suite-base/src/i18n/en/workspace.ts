@@ -6,6 +6,16 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const workspace = {
+  layouts: "Layouts",
+  dataSource: "Data source",
+  addPanel: "Add panel",
+  panelSettings: "Panel settings",
+  extensions: "Extensions",
+  studioLogsSettings: "Studio logs settings",
+  account: "Account",
+  signedInAs: "Signed in as {{email}}",
+  settings: "Settings",
+
   events: "Events",
   panel: "Panel",
   performance: "Performance",

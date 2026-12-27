@@ -17,6 +17,7 @@ import AppParametersProvider from "@lichtblick/suite-base/providers/AppParameter
 import { ColorSchemeThemeProvider } from "./components/ColorSchemeThemeProvider";
 import CssBaseline from "./components/CssBaseline";
 import ErrorBoundary from "./components/ErrorBoundary";
+import LanguageAdapter from "./components/LanguageAdapter";
 import AppConfigurationContext from "./context/AppConfigurationContext";
 
 export function SharedRoot(
@@ -69,6 +70,7 @@ export function SharedRoot(
 
   return (
     <AppConfigurationContext.Provider value={appConfiguration}>
+      <LanguageAdapter />
       <AppParametersProvider appParameters={appParameters}>
         <ColorSchemeThemeProvider>
           {enableGlobalCss && <GlobalCss />}

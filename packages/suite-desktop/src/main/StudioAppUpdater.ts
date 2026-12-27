@@ -11,9 +11,9 @@ import { EventEmitter } from "eventemitter3";
 
 import Logger from "@lichtblick/log";
 import { AppSetting } from "@lichtblick/suite-base/src/AppSetting";
+import { sharedI18nObject as i18n } from "@lichtblick/suite-base/src/i18n";
 
 import { getAppSetting } from "./settings";
-import { LICHTBLICK_PRODUCT_NAME } from "../common/webpackDefines";
 
 const log = Logger.getLogger(__filename);
 
@@ -68,16 +68,16 @@ class StudioAppUpdater extends EventEmitter<EventTypes> {
 
   public async checkNow(): Promise<void> {
     const onDisabled = () => {
-      void dialog.showMessageBox({ message: `Updates are not enabled.` });
+      void dialog.showMessageBox({ message: i18n.t("desktopWindow:updatesDisabled") });
     };
     const onNotAvailable = (info: UpdateInfo) => {
       void dialog.showMessageBox({
-        message: `${LICHTBLICK_PRODUCT_NAME} is up to date (version ${info.version}).`,
+        message: i18n.t("desktopWindow:upToDate", { version: info.version }),
       });
     };
     const onError = (error: Error) => {
       log.error(error);
-      dialog.showErrorBox("An error occurred while checking for updates.", error.message);
+      dialog.showErrorBox(i18n.t("desktopWindow:updateError"), error.message);
     };
 
     if (!autoUpdater.isUpdaterActive()) {
