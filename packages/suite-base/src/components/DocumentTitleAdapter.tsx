@@ -12,6 +12,7 @@ import {
   useMessagePipeline,
 } from "@lichtblick/suite-base/components/MessagePipeline";
 import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
+import applyFavicon from "@lichtblick/suite-base/util/applyFavicon";
 
 const selectPlayerName = (ctx: MessagePipelineContext) => ctx.playerState.name;
 
@@ -21,21 +22,7 @@ const selectPlayerName = (ctx: MessagePipelineContext) => ctx.playerState.name;
 export default function DocumentTitleAdapter(): React.JSX.Element {
   const playerName = useMessagePipeline(selectPlayerName);
 
-  useEffect(() => {
-    if (!APP_BRANDING.faviconUrl) {
-      return;
-    }
-    const link = document.createElement("link");
-    link.rel = "icon";
-    link.href = APP_BRANDING.faviconUrl;
-    link.onerror = () => {
-      link.remove();
-    };
-    document.head.appendChild(link);
-    return () => {
-      link.remove();
-    };
-  }, []);
+  useEffect(() => applyFavicon(APP_BRANDING.faviconUrl), []);
 
   useEffect(() => {
     if (!playerName) {

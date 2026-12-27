@@ -12,7 +12,17 @@ Edit root `branding.json` to configure the public name, logo, wordmark and favic
 }
 ```
 
-A logo should be square. A wordmark should be approximately 4.5:1. Without a custom wordmark, a custom name is displayed as text. Failed logo loads fall back to the built-in symbol; failed wordmarks fall back to the configured name. Empty image URLs select the default. Image URLs can be relative, HTTP(S), or image data URLs. For offline Desktop installations use bundled relative files or image data URLs. CSP and cross-origin isolation rules still apply to remote images.
+A logo should be square. A wordmark should be approximately 4.5:1. Without a custom wordmark, a custom name is displayed as text. Failed logo loads fall back to the built-in symbol; failed wordmarks fall back to the configured name. Empty logo/wordmark URLs select the default; an empty favicon URL reuses the configured logo, or the default favicon when no logo is configured. Image URLs can be relative, HTTP(S), or image data URLs. For offline Desktop installations use bundled relative files or image data URLs. CSP and cross-origin isolation rules still apply to remote images.
+
+## Use one local SVG for the favicon and AppBar logo
+
+1. Copy your SVG to `branding-assets/logo.svg`. Give it a `viewBox`; a square image fits the AppBar and browser tab best.
+2. In root `branding.json`, set `"logoUrl": "brand/logo.svg"`. Leave `faviconUrl` empty to reuse that SVG as the favicon. Set `faviconUrl` only when you want a different browser tab icon.
+3. Restart the dev server or rebuild the Web/Desktop app. The AppBar's top-left menu logo reads `logoUrl`; the SVG is copied into both renderer builds automatically.
+
+For an existing Web deployment, place the SVG at `brand/logo.svg` in the served build directory and set `window.LICHTBLICK_BRANDING = { logoUrl: "brand/logo.svg" };` in `branding.js`. No rebuild is needed. If a separate favicon is already configured at build time, also set `faviconUrl: ""` in the runtime override to select the logo instead.
+
+SVG favicons use `image/svg+xml` and `sizes="any"`. The app removes the original PNG favicon candidates after the custom SVG decodes successfully, so the browser does not keep choosing a default PNG. If the custom file fails to load, the original favicon stays available. Native Desktop application/installer icons still use the platform-specific PNG/ICO/ICNS files described below.
 
 ## Build configuration
 

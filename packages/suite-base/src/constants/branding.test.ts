@@ -27,7 +27,7 @@ it("ignores malformed fields and unsafe image schemes", () => {
       "bad",
       null,
     ),
-  ).toMatchObject({ name: "Example", logoUrl: "brand/logo.svg", faviconUrl: "" });
+  ).toMatchObject({ name: "Example", logoUrl: "brand/logo.svg", faviconUrl: "brand/logo.svg" });
 });
 
 it("allows explicit asset resets and trims names", () => {
@@ -47,4 +47,14 @@ it("loads browser deployment configuration before application startup", async ()
     delete window.LICHTBLICK_BRANDING;
     jest.resetModules();
   }
+});
+
+it("uses the AppBar SVG as favicon when no separate favicon is provided", () => {
+  expect(resolveBranding({ logoUrl: "brand/company.svg" })).toMatchObject({
+    logoUrl: "brand/company.svg",
+    faviconUrl: "brand/company.svg",
+  });
+  expect(
+    resolveBranding({ logoUrl: "brand/company.svg", faviconUrl: "brand/tab.svg" }).faviconUrl,
+  ).toBe("brand/tab.svg");
 });
