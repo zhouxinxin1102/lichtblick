@@ -15,39 +15,42 @@ const schemaId = await writer.registerSchema({
   encoding: "jsonschema",
   data: new Uint8Array(await readFile(new URL("./demoObjects.schema.json", import.meta.url))),
 });
-const channelId = await writer.registerChannel({
-  schemaId,
-  topic: "/demo/objects",
-  messageEncoding: "json",
-  metadata: new Map(),
-});
-const frames = ["ABC", "BA", "BD", "", "AD"];
-for (const [index, ids] of frames.entries()) {
-  const second = index + 1;
-  await writer.addMessage({
-    channelId,
-    sequence: second - 1,
-    logTime: BigInt(second) * 1_000_000_000n,
-    publishTime: BigInt(second) * 1_000_000_000n,
-    data: encoder.encode(
-      JSON.stringify({
-        objects: Array.from(ids, (id) => ({
-          id,
-          x: second * 0.4,
-          y: "ABCD".indexOf(id),
-          z: 0,
-          label: `${id} @ ${second}`,
-          attributes: {
-            state: second === 5 ? 99 : 2,
-            motion: { state: 2 },
-            score: second,
-            notes: [`Unused in geometry: ${id}`, `frame ${second}`],
-            related: [...ids].filter((other) => other !== id),
-          },
-        })),
-      }),
-    ),
+for (const source of ["perception", "prediction"]) {
+  const channelId = await writer.registerChannel({
+    schemaId,
+    topic: `/${source}/objects`,
+    messageEncoding: "json",
+    metadata: new Map(),
   });
+  const frames = ["ABC", "BA", "BD", "", "AD"];
+  for (const [index, ids] of frames.entries()) {
+    const second = index + 1;
+    await writer.addMessage({
+      channelId,
+      sequence: second - 1,
+      logTime: BigInt(second) * 1_000_000_000n,
+      publishTime: BigInt(second) * 1_000_000_000n,
+      data: encoder.encode(
+        JSON.stringify({
+          objects: Array.from(ids, (id) => ({
+            id,
+            trackId: `00${"ABCD".indexOf(id) + 1}`,
+            x: second * 0.4,
+            y: "ABCD".indexOf(id) + (source === "prediction" ? 5 : 0),
+            z: 0,
+            label: `${id} @ ${second}`,
+            attributes: {
+              state: second === 5 ? 99 : 2,
+              motion: { state: 2 },
+              score: second,
+              notes: [`Unused in geometry: ${id}`, `frame ${second}`],
+              related: [...ids].filter((other) => other !== id),
+            },
+          })),
+        }),
+      ),
+    });
+  }
 }
 await writer.end();
 await writeFile(output, buffer.get());

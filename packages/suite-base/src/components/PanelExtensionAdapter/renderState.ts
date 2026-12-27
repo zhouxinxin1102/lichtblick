@@ -282,7 +282,8 @@ function initRenderStateBuilder(): BuildRenderStateFn {
             for (const converter of messageConverters) {
               if (
                 converter.outputTopicSuffix == undefined &&
-                converter.fromSchemaName === topic.schemaName
+                converter.fromSchemaName === topic.schemaName &&
+                (converter.fromTopic == undefined || converter.fromTopic === topic.name)
               ) {
                 if (!convertibleTo.includes(converter.toSchemaName)) {
                   convertibleTo.push(converter.toSchemaName);

@@ -180,6 +180,10 @@ export function buildContributionPoints(
     },
 
     registerMessageConverter: <Src>(messageConverter: RegisterMessageConverterArgs<Src>) => {
+      if (messageConverter.fromTopic != undefined &&
+          (typeof messageConverter.fromTopic !== "string" || messageConverter.fromTopic.length === 0)) {
+        throw new Error("Converter fromTopic must be a nonempty topic name");
+      }
       const suffix = messageConverter.outputTopicSuffix;
       // Extension modules may be plain JavaScript.
       const layer = messageConverter.semanticLayer;
@@ -217,6 +221,7 @@ export function buildContributionPoints(
           messageConverters.some(
             (existing) =>
               existing.fromSchemaName === messageConverter.fromSchemaName &&
+              existing.fromTopic === messageConverter.fromTopic &&
               existing.outputTopicSuffix === suffix,
           )
         ) {

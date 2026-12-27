@@ -61,7 +61,8 @@ export function resolveDerivedTopics(
   for (const sourceTopic of topics) {
     for (const converter of converters ?? []) {
       const suffix = converter.outputTopicSuffix;
-      if (suffix == undefined || converter.fromSchemaName !== sourceTopic.schemaName) {
+      if (suffix == undefined || converter.fromSchemaName !== sourceTopic.schemaName ||
+        (converter.fromTopic != undefined && converter.fromTopic !== sourceTopic.name)) {
         continue;
       }
       const name = derivedTopicName(sourceTopic.name, suffix);

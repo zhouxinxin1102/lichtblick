@@ -45,71 +45,83 @@ function makeEntity(object: DemoObject, timestamp: { sec: number; nsec: number }
 
 const DemoObjects: ExtensionModule = {
   activate(context) {
-    context.registerMessageConverter<DemoObjectsMessage>({
-      fromSchemaName: "demo.Objects",
-      toSchemaName: "foxglove.SceneUpdate",
-      outputTopicSuffix: "viz/geometry",
-      semanticLayer: {
-        id: "demo.objects.geometry",
-        displayName: { zh: "几何", en: "Geometry" },
-        groupPath: [
-          { id: "perception", displayName: { zh: "感知", en: "Perception" } },
-          { id: "objects", displayName: { zh: "目标", en: "Objects" } },
-        ],
-      },
-      sceneUpdateMode: "snapshot",
-      converter: (message, event, _variables, converterContext): SceneUpdate => ({
-        deletions: [],
-        entities: message.objects.map((object, index) => {
-          converterContext?.addEntitySource?.(object.id, ["objects", index]);
-          return {
+    for (const source of ["perception", "prediction"]) {
+      context.registerMessageConverter<DemoObjectsMessage>({
+        fromTopic: `/${source}/objects`,
+        fromSchemaName: "demo.Objects",
+        toSchemaName: "foxglove.SceneUpdate",
+        outputTopicSuffix: "viz/geometry",
+        semanticLayer: {
+          id: "demo.objects.geometry",
+          displayName: { zh: "几何", en: "Geometry" },
+          groupPath: [
+            {
+              id: source,
+              displayName: { en: source, zh: source === "perception" ? "感知源" : "预测源" },
+            },
+            { id: "perception", displayName: { zh: "感知", en: "Perception" } },
+            { id: "objects", displayName: { zh: "目标", en: "Objects" } },
+          ],
+        },
+        sceneUpdateMode: "snapshot",
+        converter: (message, event, _variables, converterContext): SceneUpdate => ({
+          deletions: [],
+          entities: message.objects.map((object, index) => {
+            converterContext?.addEntitySource?.(object.id, ["objects", index]);
+            return {
+              ...makeEntity(object, event.receiveTime),
+              spheres: [
+                {
+                  pose: {
+                    position: { x: object.x, y: object.y, z: object.z },
+                    orientation: { x: 0, y: 0, z: 0, w: 1 },
+                  },
+                  size: { x: 0.3, y: 0.3, z: 0.3 },
+                  color: { r: 0.2, g: 0.6, b: 1, a: 1 },
+                },
+              ],
+            };
+          }),
+        }),
+      });
+      context.registerMessageConverter<DemoObjectsMessage>({
+        fromTopic: `/${source}/objects`,
+        fromSchemaName: "demo.Objects",
+        toSchemaName: "foxglove.SceneUpdate",
+        outputTopicSuffix: "viz/labels",
+        semanticLayer: {
+          id: "demo.objects.labels",
+          displayName: { zh: "标签", en: "Labels" },
+          groupPath: [
+            {
+              id: source,
+              displayName: { en: source, zh: source === "perception" ? "感知源" : "预测源" },
+            },
+            { id: "debug", displayName: { zh: "调试", en: "Debug" } },
+            { id: "labels", displayName: { zh: "标签", en: "Labels" } },
+          ],
+        },
+        converter: (message, event): SceneUpdate => ({
+          deletions: [],
+          entities: message.objects.map((object) => ({
             ...makeEntity(object, event.receiveTime),
-            spheres: [
+            texts: [
               {
                 pose: {
-                  position: { x: object.x, y: object.y, z: object.z },
+                  position: { x: object.x, y: object.y, z: object.z + 0.4 },
                   orientation: { x: 0, y: 0, z: 0, w: 1 },
                 },
-                size: { x: 0.3, y: 0.3, z: 0.3 },
-                color: { r: 0.2, g: 0.6, b: 1, a: 1 },
+                color: { r: 1, g: 1, b: 1, a: 1 },
+                font_size: 0.2,
+                text: object.label,
+                scale_invariant: false,
+                billboard: true,
               },
             ],
-          };
+          })),
         }),
-      }),
-    });
-    context.registerMessageConverter<DemoObjectsMessage>({
-      fromSchemaName: "demo.Objects",
-      toSchemaName: "foxglove.SceneUpdate",
-      outputTopicSuffix: "viz/labels",
-      semanticLayer: {
-        id: "demo.objects.labels",
-        displayName: { zh: "标签", en: "Labels" },
-        groupPath: [
-          { id: "debug", displayName: { zh: "调试", en: "Debug" } },
-          { id: "labels", displayName: { zh: "标签", en: "Labels" } },
-        ],
-      },
-      converter: (message, event): SceneUpdate => ({
-        deletions: [],
-        entities: message.objects.map((object) => ({
-          ...makeEntity(object, event.receiveTime),
-          texts: [
-            {
-              pose: {
-                position: { x: object.x, y: object.y, z: object.z + 0.4 },
-                orientation: { x: 0, y: 0, z: 0, w: 1 },
-              },
-              color: { r: 1, g: 1, b: 1, a: 1 },
-              font_size: 0.2,
-              text: object.label,
-              scale_invariant: false,
-              billboard: true,
-            },
-          ],
-        })),
-      }),
-    });
+      });
+    }
   },
 };
 
