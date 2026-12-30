@@ -138,6 +138,9 @@ export default function MockCurrentLayoutProvider({
       setUserScripts: (payload) => {
         performAction({ type: "SET_USER_NODES", payload });
       },
+      setSemanticLayerVisibility: (payload) => {
+        performAction({ type: "SET_SEMANTIC_LAYER_VISIBILITY", payload });
+      },
       setPlaybackConfig: (payload) => {
         performAction({ type: "SET_PLAYBACK_CONFIG", payload });
       },

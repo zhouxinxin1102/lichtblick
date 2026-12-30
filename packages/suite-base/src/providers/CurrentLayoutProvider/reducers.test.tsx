@@ -34,6 +34,26 @@ const emptyLayout: LayoutData = {
 };
 
 describe("layout reducers", () => {
+  it("round-trips explicit layer overrides without mutating other layouts or panel styles", () => {
+    const initial = {
+      ...emptyLayout,
+      configById: { "3D!a": { topics: { "/car": { color: "red" } } } },
+    };
+    const first = panelsReducer(initial, {
+      type: "SET_SEMANTIC_LAYER_VISIBILITY",
+      payload: { car: true, pedestrian: true },
+    });
+    const updated = panelsReducer(first, {
+      type: "SET_SEMANTIC_LAYER_VISIBILITY",
+      payload: { car: false },
+    });
+    const restored = JSON.parse(JSON.stringify(updated)) as LayoutData;
+    expect(restored.semanticLayerVisibility).toEqual({ car: false, pedestrian: true });
+    expect(restored.configById).toEqual(initial.configById);
+    expect(initial.semanticLayerVisibility).toBeUndefined();
+    expect(first.semanticLayerVisibility?.car).toBe(true);
+  });
+
   describe("adds panel to a layout", () => {
     it("adds panel to main app layout", () => {
       let panels: LayoutData = {

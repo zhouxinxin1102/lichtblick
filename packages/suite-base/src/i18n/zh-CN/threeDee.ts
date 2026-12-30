@@ -6,7 +6,6 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const threeDee = {
-  selectLayerPanel: "选择面板",
   noLayerPanel: "请打开 3D 或图像面板以查看语义图层。",
   noSemanticLayers: "此面板暂无可用的语义图层。",
   semanticLayers: "语义图层",

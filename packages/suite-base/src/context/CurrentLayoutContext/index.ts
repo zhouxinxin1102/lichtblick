@@ -107,6 +107,7 @@ export interface ICurrentLayout {
     overwriteGlobalVariables: (payload: Record<string, VariableValue>) => void;
     setGlobalVariables: (payload: Record<string, VariableValue>) => void;
     setUserScripts: (payload: Partial<UserScripts>) => void;
+    setSemanticLayerVisibility: (payload: Record<string, boolean>) => void;
     setPlaybackConfig: (payload: Partial<PlaybackConfig>) => void;
     closePanel: (payload: ClosePanelPayload) => void;
     splitPanel: (payload: SplitPanelPayload) => void;

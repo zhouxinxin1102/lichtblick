@@ -149,9 +149,6 @@ jest.mock("@lichtblick/suite-base/providers/WorkspaceContextProvider", () => ({
   __esModule: true,
   default: ({ children }: React.PropsWithChildren) => <>{children}</>,
 }));
-jest.mock("@lichtblick/suite-base/providers/PanelStateContextProvider", () => ({
-  PanelStateContextProvider: ({ children }: React.PropsWithChildren) => <>{children}</>,
-}));
 
 // ── hooks ─────────────────────────────────────────────────────────────────────
 jest.mock("@lichtblick/suite-base/components/MessagePipeline", () => ({

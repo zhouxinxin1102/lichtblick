@@ -12,6 +12,10 @@ import {
   SettingsTreeNodes,
   Topic,
 } from "@lichtblick/suite";
+import {
+  LayerBinding,
+  registerLayers,
+} from "@lichtblick/suite-base/components/SemanticLayersSidebar/bindings";
 
 // Keep the mapped path stable for one explicit focus request across settings refreshes.
 const mapFocus = memoizeWeak((_request: readonly string[], ...path: string[]) => path);
@@ -48,6 +52,7 @@ export function projectLayers(
     defaultExpansionState: "expanded",
   };
   const groups = new Map([[ROOT, { node: root, names: [] as string[], on: 0, parent: ROOT }]]);
+  const bindings: LayerBinding[] = [];
   const paths = new Map<string, string[]>();
   const siblings = new Map<string, SettingsTreeNode[]>();
   const defaultGroups = new Map<string, string>();
@@ -181,11 +186,29 @@ export function projectLayers(
     const matches = siblings.get(bucket) ?? [];
     matches.push(leaf);
     siblings.set(bucket, matches);
-    paths.set(name, [...path, key]);
+    const panelPath = [...path, key];
+    paths.set(name, panelPath);
+    // A plugin can reuse one classification under different source groups.
+    bindings.push({
+      key:
+        "l" +
+        JSON.stringify([
+          origin.extensionNamespace,
+          origin.extensionId,
+          ...layer.groupPath.map((part) => part.id),
+          layer.id,
+        ])!,
+      name,
+      panelPath,
+      label: title,
+      visible: canonical.visible === true,
+      groups: parents.map((groupId) => ({ id: groupId, label: groups.get(groupId)!.node.label! })),
+    });
   }
   if (suppressed.length === 0 && paths.size === 0) {
     return { nodes, focusedPath, actionHandler: dispatch };
   }
+  registerLayers(root, { bindings, setVisibility });
   for (const matches of siblings.values()) {
     if (matches.length > 1) {
       for (const leaf of matches) {
