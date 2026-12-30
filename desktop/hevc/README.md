@@ -24,3 +24,28 @@ node desktop/hevc/smoke.cjs dist/linux-unpacked/lichtblick /tmp/desktop-hevc.mca
 ```
 
 The test requires an X display (use xvfb-run -a on a headless host) and forces the unsupported-profile branch in a packaged Electron renderer. It uses the shared ImageRenderable with Image and 3D settings and compares timestamps and pixel hashes before and after seeks. It exercises the real preload, IPC, child process and native libraries. It does not evaluate visual appearance.
+
+## Compare Linux x64 software decoding builds
+
+Install NASM 2.16 or later for x86 assembly acceleration. Without NASM the build
+uses portable code. Rebuild before packaging because packaging reuses existing
+helpers. The decoder uses FFmpeg runtime CPU dispatch. Color conversion keeps
+the portable path for consistent RGBA rounding. The CPU flag override assumes
+a dedicated single-threaded helper and must be revisited before adding threads.
+
+Run from desktop/hevc with Python 3 and a system FFmpeg with libx265.
+Keep each executable with its corresponding shared libraries.
+
+```sh
+baseline=$(mktemp -d)
+HEVC_PORTABLE=1 ./build.sh
+cp -a dist/linux-x64 "$baseline/"
+./build.sh
+python3 benchmark.py "$baseline/linux-x64/decoder" dist/linux-x64/decoder
+```
+
+The benchmark encodes one synthetic 100-frame 1080p I/P stream, compares all
+RGBA hashes and excludes 10 warmup frames from timings. It sets
+LICHTBLICK_HEVC_PROFILE to print mean decode and conversion times on stderr
+at helper exit. Round trips include pipe transport and Python reads, exclude
+hashing, and do not measure Electron IPC, rendering or playback FPS.
