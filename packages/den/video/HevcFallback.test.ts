@@ -15,10 +15,12 @@ const originals = {
 
 class Frame {
   public timestamp: number;
+  public options: VideoFrameBufferInit;
   public codedWidth = 2;
   public codedHeight = 2;
   public constructor(_pixels: Uint8Array, opts: VideoFrameBufferInit) {
     this.timestamp = opts.timestamp;
+    this.options = opts;
   }
   public clone() {
     return this;
@@ -103,5 +105,23 @@ it("retries the first keyframe after an asynchronous WebCodecs error", async () 
   await player.init(config);
   expect((await player.decodeFrames([key])).type).toBe("target");
   expect(bridge.decode).toHaveBeenCalledTimes(1);
+  player.close();
+});
+
+it.each(["I420", "NV12"] as const)("preserves %s color metadata and timestamps", async (format) => {
+  const { player, bridge } = setup();
+  const yuv = { ...pixels, pixels: new Uint8Array(6), format, bt709: true };
+  bridge.decode.mockResolvedValueOnce(yuv);
+  await player.init(config);
+  expect(await player.decodeFrames([key])).toMatchObject({
+    type: "target",
+    frame: {
+      options: {
+        format,
+        colorSpace: { matrix: "bt709", fullRange: false },
+        timestamp: key.timestampMicros,
+      },
+    },
+  });
   player.close();
 });

@@ -86,3 +86,37 @@ requires prior references. Restart playback from a keyframe in CPU mode
 after device loss. The pipe still carries RGBA. The benchmark reports the
 actual backend on stderr and counts GPU download in decode time. Check this
 marker before comparing performance.
+
+## Experimental Linux YUV transport
+
+Rebuild the helper and desktop client together. Set LICHTBLICK_HEVC_TRANSPORT
+before starting the client. This affects FFmpeg sessions only.
+
+- Unset or rgba keeps the original RGBA pipe.
+- yuv sends tightly packed I420 or NV12 through the pipe.
+- shm uses one private unlinked /dev/shm file per session for YUV on Linux.
+  If allocation or mapping fails the helper sends the frame through the pipe.
+
+Even-sized limited-range 8-bit 4:2:0 frames with BT.709 or BT.601 matrices
+are eligible. Unspecified matrix defaults to SMPTE 170M. Other formats,
+including full range and 10-bit frames, retain the RGBA path. The renderer
+constructs a VideoFrame with the original timestamp. Chromium performs color
+conversion, so displayed RGB rounding can differ from libswscale.
+
+The helper writes one frame into inherited fd 3 before publishing the header.
+The main process reads a snapshot asynchronously before allowing the next
+request. The slot grows to the largest YUV frame in that session (13.5 MiB
+maximum) and is released on close. Renderer IPC still copies the snapshot.
+The eight-byte little-endian response contains uint16 width, uint16 flags and
+uint32 height. Flag bits 0–1 select RGBA (0), I420 (1) or NV12 (2). Bit 2
+selects BT.709 and bit 3 indicates the shared slot instead of pipe payload.
+
+Run from the repository root with Node 24, writable /dev/shm and system FFmpeg:
+
+```sh
+node desktop/hevc/transport.cjs desktop/hevc/dist/linux-x64/decoder
+```
+
+This checks independent streams, backpressure, cancellation, slot release
+and I420 bytes against system FFmpeg. Use test_backend.py separately for
+hardware availability. NV12 needs a compatible device for end-to-end testing.
