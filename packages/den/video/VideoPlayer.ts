@@ -38,6 +38,15 @@ export type DecodeFramesResult =
   | { type: "timeout" }
   | { type: "aborted"; frame?: VideoFrame };
 
+export type HevcFallback = {
+  decode: (
+    id: string,
+    data: Uint8Array,
+  ) => Promise<{ width: number; height: number; pixels: Uint8Array }>;
+  close: (id: string) => Promise<void>;
+  status: (description: string | undefined) => void;
+};
+
 type FrameWaiter = {
   promise: Promise<DecodeFramesResult>;
   resolve: (result: DecodeFramesResult) => void;
@@ -64,7 +73,11 @@ export type VideoPlayerEventTypes = {
  */
 export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
   readonly #decoderInit: VideoDecoderInit;
-  #decoder: VideoDecoder;
+  #decoder: VideoDecoder | undefined;
+  readonly #fallback?: HevcFallback;
+  #session?: string;
+  #generation = 0;
+  #webError?: string;
   #decoderConfig: VideoDecoderConfig | undefined;
   readonly #mutex = new Mutex();
   readonly #frameWaiters = new Map<number, FrameWaiter>();
@@ -81,8 +94,9 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
     return self.isSecureContext && "VideoDecoder" in globalThis;
   }
 
-  public constructor() {
+  public constructor(fallback?: HevcFallback) {
     super();
+    this.#fallback = fallback;
     this.#decoderInit = {
       output: (videoFrame: VideoFrame) => {
         const timestampMicros = videoFrame.timestamp;
@@ -119,10 +133,71 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
         }
         this.#frameWaiters.clear();
 
+        if (
+          this.#fallback &&
+          this.#decoderConfig &&
+          /^(hev1|hvc1)/.test(this.#decoderConfig.codec)
+        ) {
+          this.#webError = decodeError.message;
+          return;
+        }
         this.emit("error", decodeError);
       },
     };
-    this.#decoder = new VideoDecoder(this.#decoderInit);
+    if (typeof VideoDecoder !== "undefined") {
+      this.#decoder = new VideoDecoder(this.#decoderInit);
+    }
+  }
+
+  #startSoftware(config: VideoDecoderConfig, reason: string): void {
+    this.#session = crypto.randomUUID();
+    this.#decoderConfig = config;
+    this.#fallback?.status("FFmpeg · " + reason);
+    this.emit("warn", "Using FFmpeg: " + reason);
+  }
+
+  #stopSoftware(): void {
+    this.#generation++;
+    if (this.#session) {
+      void this.#fallback?.close(this.#session).catch(() => undefined);
+      this.#session = undefined;
+    }
+    this.#fallback?.status(undefined);
+  }
+
+  async #decodeSoftware(frames: EncodedVideoFrame[], id: string): Promise<DecodeFramesResult> {
+    const bridge = this.#fallback!;
+    try {
+      for (const [index, frame] of frames.entries()) {
+        if (id !== this.#session) {
+          return { type: "aborted" };
+        }
+        const result = await bridge.decode(id, frame.data);
+        if (id !== this.#session) {
+          return { type: "aborted" };
+        }
+        if (index === frames.length - 1) {
+          const output = new VideoFrame(result.pixels, {
+            format: "RGBA",
+            codedWidth: result.width,
+            codedHeight: result.height,
+            timestamp: frame.timestampMicros,
+          });
+          this.#cacheDisplayFrame(output);
+          this.emit("frame", output);
+          return { type: "target", frame: output };
+        }
+      }
+    } catch (error) {
+      if (id === this.#session) {
+        this.#stopSoftware();
+        const message = "FFmpeg: " + String(error);
+        this.emit("error", new Error(message));
+        this.#fallback?.status(message);
+        throw new Error(message);
+      }
+    }
+    return { type: "aborted" };
   }
 
   /**
@@ -132,7 +207,43 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
    * lack hardware support for the codec.
    */
   public async init(decoderConfig: VideoDecoderConfig): Promise<void> {
+    const generation = this.#generation;
     await this.#mutex.runExclusive(async () => {
+      if (generation !== this.#generation) {
+        return;
+      }
+      const hevc = this.#fallback != undefined && /^(hev1|hvc1)/.test(decoderConfig.codec);
+      if (hevc) {
+        let reason = this.#webError;
+        if (!reason) {
+          try {
+            if (
+              !this.#decoder ||
+              (
+                await VideoDecoder.isConfigSupported({
+                  ...decoderConfig,
+                  hardwareAcceleration: "no-preference",
+                })
+              ).supported !== true
+            ) {
+              reason = "WebCodecs HEVC unavailable";
+            }
+          } catch (error) {
+            reason = String(error);
+          }
+        }
+        if (generation !== this.#generation) {
+          return;
+        }
+        if (reason) {
+          this.#startSoftware(decoderConfig, reason);
+          return;
+        }
+        this.#fallback.status("WebCodecs");
+      }
+      if (!this.#decoder) {
+        throw new Error("WebCodecs unavailable");
+      }
       // optimizeForLatency lets the decoder emit frames as soon as they are ready instead of
       // waiting on a full flush, which means callers do not need to call flush() per chunk.
       // See <https://github.com/w3c/webcodecs/issues/206>.
@@ -165,6 +276,10 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
           this.#decoder.configure(fallbackConfig);
           this.#decoderConfig = fallbackConfig;
         } catch (fallbackError) {
+          if (hevc) {
+            this.#startSoftware(decoderConfig, String(fallbackError));
+            return;
+          }
           const err = new Error(
             `Failed to configure VideoDecoder with ${JSON.stringify(fallbackConfig)}: ${(fallbackError as Error).message}`,
           );
@@ -190,7 +305,7 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
 
   /** Returns true if the VideoDecoder is open and configured, ready for decoding. */
   public isInitialized(): boolean {
-    return this.#decoder.state === "configured";
+    return this.#session != undefined || this.#decoder?.state === "configured";
   }
 
   /** Returns the VideoDecoderConfig given to init(), or undefined if init() has not been called. */
@@ -247,6 +362,13 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
       return { type: "timeout" };
     }
 
+    const session = this.#session;
+    if (session) {
+      return await this.#mutex.runExclusive(
+        async () => await this.#decodeSoftware(frames, session),
+      );
+    }
+    const generation = this.#generation;
     let waiterPromise: Promise<DecodeFramesResult> | undefined;
 
     // Await the exclusive section so the synchronous submit (and waiter registration) has actually
@@ -254,6 +376,10 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
     // the in-order submit
     await this.#mutex
       .runExclusive(() => {
+        if (!this.#decoder || generation !== this.#generation) {
+          waiterPromise = Promise.resolve({ type: "aborted" });
+          return;
+        }
         // check decoder state, submit chunks, register waiters
         if (this.#decoder.state === "closed") {
           this.emit("warn", "VideoDecoder is closed, creating a new one");
@@ -298,7 +424,18 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
         waiterPromise = Promise.resolve({ type: "aborted" });
       });
 
-    return (await waiterPromise) ?? { type: "timeout" };
+    const result = await waiterPromise;
+    // Chromium can report unsupported configurations asynchronously on first submit.
+    if (
+      this.#webError &&
+      generation === this.#generation &&
+      this.#decoderConfig &&
+      frames[0]?.type === "key"
+    ) {
+      this.#startSoftware(this.#decoderConfig, this.#webError);
+      return await this.#decodeSoftware(frames, this.#session!);
+    }
+    return result ?? { type: "timeout" };
   }
 
   #registerFrameWaiter(timestampMicros: number, timeoutMs: number): FrameWaiter {
@@ -346,9 +483,12 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
         type,
         data: chunkData,
         timestamp: timestampMicros,
-        transfer: chunkData.buffer instanceof ArrayBuffer ? [chunkData.buffer] : undefined,
+        transfer:
+          !this.#fallback && chunkData.buffer instanceof ArrayBuffer
+            ? [chunkData.buffer]
+            : undefined,
       };
-      this.#decoder.decode(new EncodedVideoChunk(chunkInit));
+      this.#decoder!.decode(new EncodedVideoChunk(chunkInit));
       this.#lastSubmittedTimestampMicros = timestampMicros;
       return true;
     } catch (unk) {
@@ -369,7 +509,8 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
    *
    */
   public resetForSeek(): void {
-    if (this.#decoder.state === "configured") {
+    this.#stopSoftware();
+    if (this.#decoder?.state === "configured") {
       this.#decoder.reset();
     }
     this.#disposePendingState();
@@ -380,7 +521,8 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
    * configuration; a subsequent `init()` is required before more decoding.
    */
   public close(): void {
-    if (this.#decoder.state !== "closed") {
+    this.#stopSoftware();
+    if (this.#decoder && this.#decoder.state !== "closed") {
       this.#decoder.close();
     }
     this.#disposePendingState();

@@ -19,6 +19,7 @@ import {
 import Logger from "@lichtblick/log";
 import { toNanoSec } from "@lichtblick/rostime";
 import { ICameraModel } from "@lichtblick/suite";
+import { desktopMedia, reportDecoder } from "@lichtblick/suite-base/desktopMedia";
 import { IRenderer } from "@lichtblick/suite-base/panels/ThreeDeeRender/IRenderer";
 import { BaseUserData, Renderable } from "@lichtblick/suite-base/panels/ThreeDeeRender/Renderable";
 import { stringToRgba } from "@lichtblick/suite-base/panels/ThreeDeeRender/color";
@@ -359,6 +360,10 @@ export class ImageRenderable extends Renderable<ImageUserData> {
     nextCodec: VideoCodec | undefined,
     nextVideoFormat: string | undefined,
   ): void {
+    if (desktopMedia && nextCodec !== this.#codec) {
+      this.videoPlayer?.close();
+      this.videoPlayer = undefined;
+    }
     this.#codec = nextCodec;
     this.#videoFormat = nextVideoFormat;
     this.#cachedVideoDecoderConfig = undefined;
@@ -682,10 +687,22 @@ export class ImageRenderable extends Renderable<ImageUserData> {
         }
 
         if (!this.videoPlayer) {
-          if (!VideoPlayer.IsSupported()) {
+          const fallback =
+            desktopMedia && this.#codec === VideoCodec.H265 ? desktopMedia : undefined;
+          if (!VideoPlayer.IsSupported() && !fallback) {
             throw new Error("WebCodecs VideoDecoder is not available in this browser");
           }
-          this.videoPlayer = new VideoPlayer();
+          this.videoPlayer = new VideoPlayer(
+            fallback
+              ? {
+                  decode: fallback.decode,
+                  close: fallback.close,
+                  status: (message) => {
+                    reportDecoder(this.uuid, message);
+                  },
+                }
+              : undefined,
+          );
           this.videoPlayer.on("error", (err) => {
             this.handleVideoPlayerError(err);
           });
