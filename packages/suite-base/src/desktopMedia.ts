@@ -15,7 +15,13 @@ export type DesktopMedia = {
   decode: (
     id: string,
     data: Uint8Array,
-  ) => Promise<{ width: number; height: number; pixels: Uint8Array }>;
+  ) => Promise<{
+    width: number;
+    height: number;
+    pixels: Uint8Array;
+    format?: "I420" | "NV12";
+    bt709?: boolean;
+  }>;
   close: (id: string) => Promise<void>;
 };
 

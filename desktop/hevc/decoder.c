@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // One Annex B access unit per request. Both headers are little endian.
 // Only the existing low-delay (I/P) renderer path is supported.
+#ifdef __linux__
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <sys/mman.h>
+#endif
+#include <libavutil/imgutils.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/intreadwrite.h>
 #include <libswscale/swscale.h>
@@ -65,7 +71,47 @@ static int decode(AVCodecContext *ctx, const AVPacket *pkt, AVFrame *frame, AVFr
   return 0;
 }
 
-int main(void) {
+// One in-flight frame per decoder. The next request acknowledges consumption.
+static int emit_yuv(const AVFrame *frame, int shared) {
+  const int w = frame->width, h = frame->height;
+  if ((w | h) & 1 || frame->color_range == AVCOL_RANGE_JPEG ||
+      (frame->colorspace != AVCOL_SPC_UNSPECIFIED && frame->colorspace != AVCOL_SPC_BT709 &&
+       frame->colorspace != AVCOL_SPC_SMPTE170M && frame->colorspace != AVCOL_SPC_BT470BG) ||
+      (frame->format != AV_PIX_FMT_YUV420P && frame->format != AV_PIX_FMT_NV12)) return 0;
+  unsigned tag = frame->format == AV_PIX_FMT_NV12 ? 2 : 1;
+  if (frame->colorspace == AVCOL_SPC_BT709) tag |= 4;
+  int size = w * h * 3 / 2;
+  uint8_t *data = NULL;
+#ifdef __linux__
+  if (shared && posix_fallocate(3, 0, size) == 0) {
+    void *slot = mmap(NULL, size, PROT_WRITE, MAP_SHARED, 3, 0);
+    if (slot != MAP_FAILED) {
+      data = slot;
+      tag |= 8;
+    }
+  }
+#endif
+  if (!data) data = av_malloc(size);
+  if (!data) return -1;
+  uint8_t header[8];
+  AV_WL32(header, w | (tag << 16));
+  AV_WL32(header + 4, h);
+  int ok = av_image_copy_to_buffer(data, size, (const uint8_t *const *)frame->data,
+                                   frame->linesize, frame->format, w, h, 1) == size;
+#ifdef __linux__
+  if (tag & 8) munmap(data, size);
+#endif
+  ok = ok && fwrite(header, 1, 8, stdout) == 8;
+  if (!(tag & 8)) {
+    ok = ok && fwrite(data, 1, size, stdout) == (size_t)size;
+    av_free(data);
+  }
+  return ok && !fflush(stdout) ? 1 : -1;
+}
+
+int main(int argc, char **argv) {
+  const int shared = argc == 2 && !strcmp(argv[1], "--yuv-shm");
+  const int yuv = shared || (argc == 2 && !strcmp(argv[1], "--yuv"));
 #ifdef _WIN32
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
@@ -113,6 +159,15 @@ int main(void) {
     const int64_t decoded = timed ? av_gettime_relative() : 0;
     int w = frame->width, h = frame->height;
     if (w <= 0 || h <= 0 || w > 4096 || h > 2304) return 6;
+    if (yuv) {
+      int sent = emit_yuv(frame, shared);
+      if (sent < 0) return 8;
+      if (sent) {
+        if (timed) decode_us += decoded - start;
+        av_frame_unref(frame);
+        continue;
+      }
+    }
 #ifdef __x86_64__
     // SIMD YUV-to-RGBA rounding differs from the original portable build.
     // CPU flags are process-wide. This helper owns one single-threaded decoder.

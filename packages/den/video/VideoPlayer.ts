@@ -42,7 +42,13 @@ export type HevcFallback = {
   decode: (
     id: string,
     data: Uint8Array,
-  ) => Promise<{ width: number; height: number; pixels: Uint8Array }>;
+  ) => Promise<{
+    width: number;
+    height: number;
+    pixels: Uint8Array;
+    format?: "I420" | "NV12";
+    bt709?: boolean;
+  }>;
   close: (id: string) => Promise<void>;
   status: (description: string | undefined) => void;
 };
@@ -178,7 +184,15 @@ export class VideoPlayer extends EventEmitter<VideoPlayerEventTypes> {
         }
         if (index === frames.length - 1) {
           const output = new VideoFrame(result.pixels, {
-            format: "RGBA",
+            format: result.format ?? "RGBA",
+            ...(result.format
+              ? {
+                  colorSpace: {
+                    matrix: result.bt709 === true ? ("bt709" as const) : ("smpte170m" as const),
+                    fullRange: false,
+                  },
+                }
+              : {}),
             codedWidth: result.width,
             codedHeight: result.height,
             timestamp: frame.timestampMicros,
