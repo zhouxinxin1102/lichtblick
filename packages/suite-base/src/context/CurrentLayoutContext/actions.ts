@@ -33,6 +33,7 @@ export type LayoutData = {
   layout?: MosaicNode<string>;
   globalVariables: GlobalVariables;
   playbackConfig: PlaybackConfig;
+  semanticLayerVisibility?: Record<string, boolean>;
   userNodes?: UserScripts;
   /** @deprecated renamed to configById */
   savedProps?: SavedProps;
@@ -171,6 +172,7 @@ export type PanelsActions =
   | OVERWRITE_GLOBAL_DATA
   | SET_GLOBAL_DATA
   | SET_STUDIO_NODES
+  | { type: "SET_SEMANTIC_LAYER_VISIBILITY"; payload: Record<string, boolean> }
   | SET_PLAYBACK_CONFIG
   | CLOSE_PANEL
   | SPLIT_PANEL

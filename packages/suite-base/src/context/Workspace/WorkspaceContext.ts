@@ -98,11 +98,7 @@ export const WorkspaceStoreSelectors = {
     return store.layoutBrowser.expandedSections;
   },
   selectPanelSettingsOpen: (store: WorkspaceContextStore): boolean => {
-    return (
-      store.sidebars.left.open &&
-      (store.sidebars.left.item === "panel-settings" ||
-        store.sidebars.left.item === "semantic-layers")
-    );
+    return store.sidebars.left.open && store.sidebars.left.item === "panel-settings";
   },
 };
 

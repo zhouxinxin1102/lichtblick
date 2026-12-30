@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { Divider, Typography } from "@mui/material";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useUnmount } from "react-use";
 
@@ -17,6 +17,7 @@ import { useMessagePipelineGetter } from "@lichtblick/suite-base/components/Mess
 import { ActionMenu } from "@lichtblick/suite-base/components/PanelSettings/ActionMenu";
 import { EmptyWrapper } from "@lichtblick/suite-base/components/PanelSettings/EmptyWrapper";
 import { buildSettingsTree } from "@lichtblick/suite-base/components/PanelSettings/settingsTree";
+import { withLayoutVisibility } from "@lichtblick/suite-base/components/SemanticLayersSidebar/bindings";
 import SettingsTreeEditor from "@lichtblick/suite-base/components/SettingsTreeEditor";
 import { ShareJsonModal } from "@lichtblick/suite-base/components/ShareJsonModal";
 import { SidebarContent } from "@lichtblick/suite-base/components/SidebarContent";
@@ -32,7 +33,6 @@ import {
   PanelStateStore,
   usePanelStateStore,
 } from "@lichtblick/suite-base/context/PanelStateContext";
-import { WorkspaceContext } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks";
 import { PanelConfig } from "@lichtblick/suite-base/types/panels";
 import { TAB_PANEL_TYPE } from "@lichtblick/suite-base/util/constants";
@@ -83,19 +83,18 @@ export default function PanelSettings({
   );
 
   // Automatically deselect the panel we were editing when the settings sidebar closes
-  const workspace = useContext(WorkspaceContext);
   useUnmount(() => {
-    const left = workspace?.getState().sidebars.left;
-    if (left?.open === true && left.item === "semantic-layers") {
-      return;
-    }
     if (selectedPanelId != undefined) {
       setSelectedPanelIds([]);
     }
   });
 
   const panelCatalog = usePanelCatalog();
-  const { getCurrentLayoutState: getCurrentLayout, savePanelConfigs } = useCurrentLayoutActions();
+  const {
+    getCurrentLayoutState: getCurrentLayout,
+    savePanelConfigs,
+    setSemanticLayerVisibility,
+  } = useCurrentLayoutActions();
   const panelType = useMemo(
     () => (selectedPanelId != undefined ? getPanelTypeFromId(selectedPanelId) : undefined),
     [selectedPanelId],
@@ -153,7 +152,7 @@ export default function PanelSettings({
         extensionSettings,
         messagePipelineState,
         panelType,
-        settingsTree: storedSettingsTree,
+        settingsTree: withLayoutVisibility(storedSettingsTree, setSemanticLayerVisibility),
       }),
     [
       config,
@@ -161,6 +160,7 @@ export default function PanelSettings({
       messagePipelineState,
       panelType,
       storedSettingsTree,
+      setSemanticLayerVisibility,
       /**
        * The core issue is that settingsTrees object in the PanelStateStore is being
        * mutated on each render, leading to unnecessary calls to buildSettingsTree

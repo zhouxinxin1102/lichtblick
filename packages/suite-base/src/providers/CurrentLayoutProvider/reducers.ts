@@ -807,6 +807,12 @@ export default function (panelsState: Readonly<LayoutData>, action: PanelsAction
       };
     }
 
+    case "SET_SEMANTIC_LAYER_VISIBILITY":
+      return {
+        ...panelsState,
+        semanticLayerVisibility: { ...panelsState.semanticLayerVisibility, ...action.payload },
+      };
+
     case "SET_PLAYBACK_CONFIG":
       return {
         ...panelsState,

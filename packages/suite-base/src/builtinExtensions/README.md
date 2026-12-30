@@ -128,7 +128,11 @@ path entries to create nested groups. Each output can choose its own path.
 The panel provides expand/collapse and visibility controls for these declared groups.
 Previously saved custom group arrangements are ignored in favor of plugin declarations.
 
-Each panel saves settings by derived topic. Expand a leaf to check the source and derived names or change its color. A mixed group click shows all descendants, including filtered and collapsed leaves. Click again to hide them. **Topics** actions affect only ungrouped topics. To verify, search for Geometry, click the Objects group, clear the filter and check both leaves. Reload the layout and compare visibility and color with a second 3D panel.
+Open **Semantic layers** from the AppBar to see one tree for the mounted 3D and Image panels. The layout stores explicit visibility choices by extension namespace, extension ID, ordered group IDs and layer ID. Reusing that identity links outputs across topics and schemas. Give independent sources different group paths or layer IDs. Switching a layer in the sidebar or panel settings updates all panels that support it. New panels and layers that become available after calibration inherit the saved choice.
+
+Older layouts keep their per-topic visibility until a switch is used. Conflicting values appear as a mixed switch. The first click shows the layer everywhere it is supported and saves that choice for this layout. Panel styles remain independent.
+
+In panel settings, expand a leaf to check the source and derived names or change its color. A mixed group click shows all descendants, including filtered and collapsed leaves. Click again to hide them. **Topics** actions affect only ungrouped topics. To verify, search for Geometry, click the Objects group, clear the filter and check both leaves. Reload the layout and compare visibility and color with a second 3D panel.
 
 ### Complete SceneUpdate frames
 

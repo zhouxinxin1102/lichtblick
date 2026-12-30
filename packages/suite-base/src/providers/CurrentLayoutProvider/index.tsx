@@ -427,6 +427,9 @@ export default function CurrentLayoutProvider({
       setUserScripts: (payload: Partial<UserScripts>) => {
         performAction({ type: "SET_USER_NODES", payload });
       },
+      setSemanticLayerVisibility: (payload) => {
+        performAction({ type: "SET_SEMANTIC_LAYER_VISIBILITY", payload });
+      },
       setPlaybackConfig: (payload: Partial<PlaybackConfig>) => {
         performAction({ type: "SET_PLAYBACK_CONFIG", payload });
       },

@@ -5,77 +5,72 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { MenuItem, TextField, Typography } from "@mui/material";
+import { Typography } from "@mui/material";
+import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 
 import SettingsTreeEditor from "@lichtblick/suite-base/components/SettingsTreeEditor";
 import Stack from "@lichtblick/suite-base/components/Stack";
 import {
+  LayoutState,
+  useCurrentLayoutActions,
   useCurrentLayoutSelector,
-  useSelectedPanels,
 } from "@lichtblick/suite-base/context/CurrentLayoutContext";
 import { usePanelStateStore } from "@lichtblick/suite-base/context/PanelStateContext";
-import { PANEL_TITLE_CONFIG_KEY, getPanelTypeFromId } from "@lichtblick/suite-base/util/layout";
+import { getPanelTypeFromId } from "@lichtblick/suite-base/util/layout";
+
+import { applyVisibility, mergedLayers, panelLayers } from "./bindings";
+
+const selectVisibility = (state: LayoutState) =>
+  state.selectedLayout?.data?.semanticLayerVisibility;
+
+function useLayerPanels() {
+  return usePanelStateStore(
+    useShallow(({ settingsTrees }) =>
+      Object.values(settingsTrees)
+        .map(panelLayers)
+        .filter((panel) => panel != undefined),
+    ),
+  );
+}
+
+// Keep newly mounted and newly supported layers in sync even with the sidebar closed.
+export function SemanticLayerSync(): React.JSX.Element | undefined {
+  const panels = useLayerPanels();
+  const visibility = useCurrentLayoutSelector(selectVisibility);
+  useEffect(() => {
+    if (visibility) {
+      for (const panel of panels) {
+        applyVisibility(panel, visibility);
+      }
+    }
+  }, [panels, visibility]);
+  return undefined;
+}
 
 export default function SemanticLayersSidebar(): React.JSX.Element {
   const { t } = useTranslation("threeDee");
-  const { selectedPanelIds, setSelectedPanelIds } = useSelectedPanels();
-  // Unmounted panels leave an undefined entry in the settings store.
-  const ids = usePanelStateStore(
-    useShallow(({ settingsTrees }) =>
-      Object.keys(settingsTrees).filter((id) => {
-        const type = getPanelTypeFromId(id);
-        return (type === "3D" || type === "Image") && settingsTrees[id] != undefined;
-      }),
+  const panels = useLayerPanels();
+  const hasPanel = usePanelStateStore(({ settingsTrees }) =>
+    Object.keys(settingsTrees).some(
+      (id) => settingsTrees[id] != undefined && ["3D", "Image"].includes(getPanelTypeFromId(id)),
     ),
   );
-  const configs = useCurrentLayoutSelector((state) => state.selectedLayout?.data?.configById);
-  const selected = selectedPanelIds.length === 1 ? selectedPanelIds[0] : undefined;
-  const target = ids.length === 1 ? ids[0] : ids.find((id) => id === selected);
-  const tree = usePanelStateStore((state) =>
-    target == undefined ? undefined : state.settingsTrees[target],
+  const visibility = useCurrentLayoutSelector(selectVisibility);
+  const { setSemanticLayerVisibility } = useCurrentLayoutActions();
+  const settings = useMemo(
+    () => mergedLayers(panels, visibility, setSemanticLayerVisibility, t("semanticLayers")),
+    [panels, visibility, setSemanticLayerVisibility, t],
   );
-  const layers = tree?.nodes.semanticLayers;
-
   return (
     <Stack gap={1} padding={1}>
-      {ids.length > 1 && (
-        <TextField
-          select
-          size="small"
-          label={t("selectLayerPanel")}
-          value={target ?? ""}
-          onChange={(event) => {
-            setSelectedPanelIds([event.target.value]);
-          }}
-        >
-          {ids.map((id, index) => {
-            const title = configs?.[id]?.[PANEL_TITLE_CONFIG_KEY];
-            return (
-              <MenuItem key={id} value={id}>
-                {index + 1}.{" "}
-                {typeof title === "string" && title !== "" ? title : getPanelTypeFromId(id)}
-              </MenuItem>
-            );
-          })}
-        </TextField>
-      )}
-      {target == undefined ? (
-        ids.length === 0 && <Typography variant="body2">{t("noLayerPanel")}</Typography>
-      ) : tree == undefined || layers == undefined ? (
-        <Typography variant="body2">{t("noSemanticLayers")}</Typography>
+      {settings.nodes.semanticLayers?.children == undefined ? (
+        <Typography variant="body2">
+          {hasPanel ? t("noSemanticLayers") : t("noLayerPanel")}
+        </Typography>
       ) : (
-        <SettingsTreeEditor
-          key={target}
-          variant="semantic-layers"
-          settings={{
-            nodes: { semanticLayers: layers },
-            actionHandler: tree.actionHandler,
-            enableFilter: tree.enableFilter,
-            focusedPath: tree.focusedPath?.[0] === "semanticLayers" ? tree.focusedPath : undefined,
-          }}
-        />
+        <SettingsTreeEditor variant="semantic-layers" settings={settings} />
       )}
     </Stack>
   );
