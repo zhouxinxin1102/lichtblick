@@ -15,7 +15,6 @@
 //   You may not use this file except in compliance with the License.
 
 import { useSnackbar } from "notistack";
-import { extname } from "path";
 import { useCallback, useLayoutEffect, useState } from "react";
 
 import Logger from "@lichtblick/log";
@@ -24,6 +23,7 @@ import { NamespaceSelectionModal } from "@lichtblick/suite-base/components/Names
 import { AllowedFileExtensions } from "@lichtblick/suite-base/constants/allowedFileExtensions";
 import { APP_CONFIG } from "@lichtblick/suite-base/constants/config";
 import { Namespace } from "@lichtblick/suite-base/types";
+import { localFileExtension } from "@lichtblick/suite-base/util/localFileExtension";
 
 const log = Logger.getLogger(__filename);
 
@@ -174,10 +174,10 @@ export default function DocumentDropListener(props: DocumentDropListenerProps): 
       }
 
       const filteredFiles = allFiles.filter((file) =>
-        allowedExtensions.includes(extname(file.name)),
+        allowedExtensions.includes(localFileExtension(file.name)),
       );
       const filteredHandles = handles?.filter((handle) =>
-        allowedExtensions.includes(extname(handle.name)),
+        allowedExtensions.includes(localFileExtension(handle.name)),
       );
 
       // Check for no supported files

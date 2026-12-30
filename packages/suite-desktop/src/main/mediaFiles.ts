@@ -31,7 +31,11 @@ export async function listMedia(
 ): Promise<{ name: string; directory: boolean }[]> {
   const entries = await readdir(await resolveMediaPath(root, parts), { withFileTypes: true });
   return entries
-    .filter((entry) => entry.isDirectory() || (entry.isFile() && /\.mcap$/i.test(entry.name)))
+    .filter(
+      (entry) =>
+        entry.isDirectory() ||
+        (entry.isFile() && /\.(?:mcap|record(?:\.\d+(?:\.\d{14})?)?)$/i.test(entry.name)),
+    )
     .map((entry) => ({ name: entry.name, directory: entry.isDirectory() }))
     .sort((a, b) =>
       b.directory !== a.directory
@@ -40,10 +44,10 @@ export async function listMedia(
     );
 }
 
-export async function resolveMcap(root: string, parts: readonly string[]): Promise<string> {
+export async function resolveMediaFile(root: string, parts: readonly string[]): Promise<string> {
   const file = await resolveMediaPath(root, parts);
-  if (!/\.mcap$/i.test(file) || !(await lstat(file)).isFile()) {
-    throw new Error("Only MCAP files can be opened");
+  if (!/\.(?:mcap|record(?:\.\d+(?:\.\d{14})?)?)$/i.test(file) || !(await lstat(file)).isFile()) {
+    throw new Error("Only MCAP or Cyber Record files can be opened");
   }
   await access(file, 4);
   return file;

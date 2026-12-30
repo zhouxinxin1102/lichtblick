@@ -9,7 +9,7 @@ export const appBar = {
   localFiles: "本地文件",
   chooseDirectory: "选择文件夹",
   directoryError: "无法访问文件或目录，请检查权限及文件是否存在，重新选择文件夹。",
-  noMcap: "没有子目录或 MCAP 文件",
+  noMcap: "没有子目录、MCAP 或 Record 文件",
   menu: "菜单",
   addPanelButton: "添加面板按钮",
   profile: "个人资料",

@@ -77,6 +77,28 @@ describe("useOpenFile", () => {
     };
   }
 
+  it("routes numbered Apollo Record segments to the same player", async () => {
+    const { result, fsHandles } = setup({
+      filesOverride: [
+        buildFile("record.00000", FILE_ACCEPT_TYPE),
+        buildFile("record.00001", FILE_ACCEPT_TYPE),
+      ],
+      sourcesOverride: [
+        {
+          id: "apollo-record",
+          type: "file",
+          supportedFileTypes: [".record"],
+          supportsMultiFile: true,
+        } as IDataSourceFactory,
+      ],
+    });
+    await result.current();
+    expect(selectSource).toHaveBeenCalledWith("apollo-record", {
+      type: "file",
+      handles: fsHandles,
+    });
+  });
+
   it("should select a valid file source", async () => {
     const { result, sources, fsHandles } = setup();
 
@@ -90,14 +112,16 @@ describe("useOpenFile", () => {
 
   it("passes all handles to a multi-file extension", async () => {
     const { result, fsHandles } = setup({
-      sourcesOverride: [{
-        id: "apollo",
-        displayName: "Apollo",
-        type: "file",
-        supportedFileTypes: [".record"],
-        supportsMultiFile: true,
-        initialize: jest.fn(),
-      }],
+      sourcesOverride: [
+        {
+          id: "apollo",
+          displayName: "Apollo",
+          type: "file",
+          supportedFileTypes: [".record"],
+          supportsMultiFile: true,
+          initialize: jest.fn(),
+        },
+      ],
       filesOverride: [buildFile("record", FILE_ACCEPT_TYPE), buildFile("record", FILE_ACCEPT_TYPE)],
     });
     await result.current();

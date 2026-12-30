@@ -9,28 +9,34 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 
-import { listMedia, resolveMcap } from "./mediaFiles";
+import { listMedia, resolveMediaFile } from "./mediaFiles";
 
-it("lists directories and MCAPs only and validates again on open", async () => {
+it("lists directories, Record segments and MCAPs and validates again on open", async () => {
   const temp = await mkdtemp(path.join(os.tmpdir(), "media-"));
   try {
     const root = await realpath(temp);
     await mkdir(path.join(root, "logs"));
     await writeFile(path.join(root, "a.mcap"), "data");
+    await writeFile(path.join(root, "b.record.00001"), "data");
+    await writeFile(path.join(root, "b.record.exe"), "data");
     await writeFile(path.join(root, "notes.txt"), "text");
     expect(await listMedia(root, [])).toEqual([
       { name: "logs", directory: true },
       { name: "a.mcap", directory: false },
+      { name: "b.record.00001", directory: false },
     ]);
-    expect(await resolveMcap(root, ["a.mcap"])).toBe(path.join(root, "a.mcap"));
-    await expect(resolveMcap(root, ["notes.txt"])).rejects.toThrow();
+    expect(await resolveMediaFile(root, ["a.mcap"])).toBe(path.join(root, "a.mcap"));
+    expect(await resolveMediaFile(root, ["b.record.00001"])).toBe(
+      path.join(root, "b.record.00001"),
+    );
+    await expect(resolveMediaFile(root, ["notes.txt"])).rejects.toThrow();
     for (const entry of ["..", ".", "/tmp", "a/b", "a\\b", "C:"]) {
       await expect(listMedia(root, [entry])).rejects.toThrow();
     }
     await symlink(path.dirname(root), path.join(root, "link"), "junction");
     await expect(listMedia(root, ["link"])).rejects.toThrow();
     await rm(path.join(root, "a.mcap"));
-    await expect(resolveMcap(root, ["a.mcap"])).rejects.toThrow();
+    await expect(resolveMediaFile(root, ["a.mcap"])).rejects.toThrow();
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
