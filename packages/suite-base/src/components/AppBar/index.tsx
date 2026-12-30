@@ -7,6 +7,7 @@
 
 import {
   ChevronDown12Regular,
+  Folder24Regular,
   Layer24Filled,
   Layer24Regular,
   PanelLeft24Filled,
@@ -16,7 +17,7 @@ import {
   SlideAdd24Regular,
 } from "@fluentui/react-icons";
 import { Avatar, IconButton, Tooltip } from "@mui/material";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import tc from "tinycolor2";
 import { makeStyles } from "tss-react/mui";
@@ -35,6 +36,11 @@ import {
   useWorkspaceStore,
 } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
+import {
+  desktopMedia,
+  decoderStatus,
+  subscribeDecoders,
+} from "@lichtblick/suite-base/desktopMedia";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks";
 import { customTypography } from "@lichtblick/theme";
 
@@ -187,6 +193,10 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
   const hasCurrentLayout = useCurrentLayoutSelector(selectHasCurrentLayout);
 
   const { t: tLayers } = useTranslation("threeDee");
+  const filesOpen = useWorkspaceStore(
+    (state) => state.sidebars.left.open && state.sidebars.left.item === "local-files",
+  );
+  const backend = useSyncExternalStore(subscribeDecoders, decoderStatus);
   const layersOpen = useWorkspaceStore(
     (state) => state.sidebars.left.open && state.sidebars.left.item === "semantic-layers",
   );
@@ -263,10 +273,30 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
 
           <div className={classes.end}>
             <div className={classes.endInner}>
+              {desktopMedia && backend && (
+                <span title={backend}>{backend.includes("FFmpeg") ? "FFmpeg" : "WebCodecs"}</span>
+              )}
               <NetworkStatusIndicator />
               {enableMemoryUseIndicator && <MemoryUseIndicator />}
               {appBarLayoutButton}
               <Stack direction="row" alignItems="center" data-tourid="sidebar-button-group">
+                {desktopMedia && (
+                  <AppBarIconButton
+                    title={t("localFiles")}
+                    aria-label={t("localFiles")}
+                    aria-pressed={filesOpen}
+                    className={filesOpen ? "Mui-selected" : undefined}
+                    onClick={() => {
+                      if (filesOpen) {
+                        sidebarActions.left.setOpen(false);
+                      } else {
+                        sidebarActions.left.selectItem("local-files");
+                      }
+                    }}
+                  >
+                    <Folder24Regular />
+                  </AppBarIconButton>
+                )}
                 <AppBarIconButton
                   title={tLayers("semanticLayers")}
                   aria-label={tLayers("semanticLayers")}

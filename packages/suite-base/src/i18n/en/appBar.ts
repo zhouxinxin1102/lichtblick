@@ -6,6 +6,11 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const appBar = {
+  localFiles: "Local files",
+  chooseDirectory: "Choose folder",
+  directoryError:
+    "Cannot access the folder or file. Check permissions and choose the folder again.",
+  noMcap: "No folders or MCAP files",
   menu: "Menu",
   addPanelButton: "Add panel button",
   profile: "Profile",

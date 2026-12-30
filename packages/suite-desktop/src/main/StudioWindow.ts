@@ -28,6 +28,7 @@ import { sharedI18nObject as i18n } from "@lichtblick/suite-base/src/i18n";
 import { palette } from "@lichtblick/theme";
 
 import StudioAppUpdater from "./StudioAppUpdater";
+import { registerDesktopMedia } from "./desktopMedia";
 import getDevModeIcon from "./getDevModeIcon";
 import { simulateUserClick } from "./simulateUserClick";
 import { getTelemetrySettings } from "./telemetry";
@@ -132,6 +133,7 @@ function newStudioWindow(deepLinks: string[] = [], reloadMainWindow: () => void)
     browserWindow.webContents.send("unmaximize");
   });
 
+  registerDesktopMedia(browserWindow, rendererPath);
   browserWindow.webContents.once("dom-ready", () => {
     if (!isProduction) {
       browserWindow.webContents.openDevTools();

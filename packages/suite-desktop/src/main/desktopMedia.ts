@@ -1,0 +1,109 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import { randomUUID } from "crypto";
+import { BrowserWindow, IpcMainInvokeEvent, app, dialog } from "electron";
+import { realpath } from "fs/promises";
+import path from "path";
+
+import { HevcDecoder } from "./hevcDecoder";
+import injectFilesToOpen from "./injectFilesToOpen";
+import { listMedia, resolveMcap } from "./mediaFiles";
+
+export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
+  const contents = win.webContents;
+  const sessions = new Map<string, HevcDecoder>();
+  let grant: { root: string; id: string } | undefined;
+  function reset() {
+    grant = undefined;
+    for (const decoder of sessions.values()) {
+      decoder.close();
+    }
+    sessions.clear();
+  }
+  contents.on("destroyed", reset);
+  contents.on("render-process-gone", reset);
+  contents.on("did-navigate", reset);
+  function check(event: IpcMainInvokeEvent) {
+    const frame = event.senderFrame;
+    if (
+      !frame ||
+      frame !== contents.mainFrame ||
+      new URL(frame.url).pathname !== new URL(entry).pathname ||
+      new URL(frame.url).origin !== new URL(entry).origin
+    ) {
+      throw new Error("Access denied");
+    }
+  }
+  contents.ipc.handle("media:choose", async (event) => {
+    check(event);
+    const result = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+    if (result.canceled || !result.filePaths[0]) {
+      return undefined;
+    }
+    const root = await realpath(result.filePaths[0]);
+    check(event);
+    grant = { root, id: randomUUID() };
+    return { id: grant.id, name: path.basename(root) || root };
+  });
+  function authorizedRoot(id: string): string {
+    if (typeof id !== "string" || grant?.id !== id) {
+      throw new Error("Directory grant expired");
+    }
+    return grant.root;
+  }
+  contents.ipc.handle("media:list", async (event, id: string, parts: string[]) => {
+    check(event);
+    return await listMedia(authorizedRoot(id), parts);
+  });
+  contents.ipc.handle("media:open", async (event, id: string, parts: string[]) => {
+    check(event);
+    const file = await resolveMcap(authorizedRoot(id), parts);
+    check(event);
+    authorizedRoot(id);
+    await injectFilesToOpen(contents.debugger, [file]);
+  });
+  contents.ipc.handle("media:decode", async (event, id: string, data: Uint8Array) => {
+    check(event);
+    if (
+      typeof id !== "string" ||
+      id.length > 64 ||
+      !(data instanceof Uint8Array) ||
+      data.length === 0 ||
+      data.length > 16 * 1024 * 1024
+    ) {
+      throw new Error("Invalid HEVC request");
+    }
+    let decoder = sessions.get(id);
+    if (!decoder) {
+      if (sessions.size >= 16) {
+        throw new Error("Too many HEVC streams");
+      }
+      const dir = app.isPackaged
+        ? path.join(process.resourcesPath, "hevc")
+        : path.join(app.getAppPath(), "../hevc/dist", process.platform + "-" + process.arch);
+      decoder = new HevcDecoder(
+        path.join(dir, process.platform === "win32" ? "decoder.exe" : "decoder"),
+      );
+      sessions.set(id, decoder);
+    }
+    try {
+      return await decoder.decode(data);
+    } catch (error) {
+      decoder.close();
+      if (sessions.get(id) === decoder) {
+        sessions.delete(id);
+      }
+      throw error;
+    }
+  });
+  contents.ipc.handle("media:close", (event, id: string) => {
+    check(event);
+    sessions.get(id)?.close();
+    sessions.delete(id);
+  });
+}

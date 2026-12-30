@@ -5,6 +5,9 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+const { Arch } = require("builder-util");
+const { execFileSync } = require("child_process");
+const fs = require("fs");
 const path = require("path");
 
 const {
@@ -30,4 +33,24 @@ if (iconDirectory) {
   electronBuilderConfig.win.icon = path.join(icons, "icon.ico");
   electronBuilderConfig.linux.icon = path.join(icons, "icon.png");
 }
+// Build on a matching Linux host. Cross builds can supply the target directory in advance.
+electronBuilderConfig.beforePack = async ({ electronPlatformName, arch }) => {
+  if (electronPlatformName !== "linux") {
+    return;
+  }
+  const target = Arch[arch];
+  const helper = path.join(__dirname, "hevc/dist", "linux-" + target, "decoder");
+  if (!fs.existsSync(helper)) {
+    if (process.platform === "linux" && process.arch === target) {
+      execFileSync("bash", [path.join(__dirname, "hevc/build.sh")], { stdio: "inherit" });
+    } else {
+      console.warn(
+        "No native HEVC helper for linux-" + target + ". Only WebCodecs will be available.",
+      );
+    }
+  }
+};
+electronBuilderConfig.linux.extraResources = [
+  { from: path.join(__dirname, "hevc/dist/linux-${arch}"), to: "hevc" },
+];
 module.exports = electronBuilderConfig;

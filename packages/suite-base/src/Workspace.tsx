@@ -35,6 +35,7 @@ import { EventsList } from "@lichtblick/suite-base/components/EventsList";
 import ExtensionsSettings from "@lichtblick/suite-base/components/ExtensionsSettings";
 import KeyListener from "@lichtblick/suite-base/components/KeyListener";
 import LayoutBrowser from "@lichtblick/suite-base/components/LayoutBrowser";
+import LocalFiles from "@lichtblick/suite-base/components/LocalFiles";
 import {
   MessagePipelineContext,
   useMessagePipeline,
@@ -81,6 +82,7 @@ import {
   WorkspaceContextStore,
   useWorkspaceStore,
 } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
+import { desktopMedia } from "@lichtblick/suite-base/desktopMedia";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks";
 import useAddPanel from "@lichtblick/suite-base/hooks/useAddPanel";
 import useAlertCount from "@lichtblick/suite-base/hooks/useAlertCount";
@@ -394,6 +396,7 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
   const showEventsTab = currentUserType !== "unauthenticated" && eventsSupported;
 
   const { t: tLayers } = useTranslation("threeDee");
+  const { t: tAppBar } = useTranslation("appBar");
   const leftSidebarItems = useMemo(() => {
     const items = new Map<LeftSidebarItemKey, SidebarItem>([
       ["panel-settings", { title: t("panel"), component: PanelSettingsSidebar }],
@@ -412,8 +415,11 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
       ],
       ["layouts", { title: t("layouts"), component: LayoutBrowser }],
     ]);
+    if (desktopMedia) {
+      items.set("local-files", { title: tAppBar("localFiles"), component: LocalFiles });
+    }
     return items;
-  }, [PanelSettingsSidebar, alertCount, highestSeverity, t, tLayers]);
+  }, [PanelSettingsSidebar, alertCount, highestSeverity, t, tLayers, tAppBar]);
 
   const rightSidebarItems = useMemo(() => {
     const items = new Map<RightSidebarItemKey, SidebarItem>([

@@ -12,6 +12,7 @@ import { join as pathJoin } from "path";
 import { PreloaderSockets } from "@lichtblick/electron-socket/preloader";
 import Logger from "@lichtblick/log";
 import { NetworkInterface, OsContext } from "@lichtblick/suite-base/src/OsContext";
+import type { DesktopMedia } from "@lichtblick/suite-base/src/desktopMedia";
 
 import { ExtensionsHandler } from "./ExtensionHandler";
 import LocalFileStorage from "./LocalFileStorage";
@@ -231,6 +232,14 @@ export function main(): void {
   contextBridge.exposeInMainWorld("menuBridge", menuBridge);
   contextBridge.exposeInMainWorld("storageBridge", storageBridge);
   contextBridge.exposeInMainWorld("desktopBridge", desktopBridge);
+  const media: DesktopMedia = {
+    choose: async () => await ipcRenderer.invoke("media:choose"),
+    list: async (id, parts) => await ipcRenderer.invoke("media:list", id, parts),
+    open: async (id, parts) => await ipcRenderer.invoke("media:open", id, parts),
+    decode: async (id, data) => await ipcRenderer.invoke("media:decode", id, data),
+    close: async (id) => await ipcRenderer.invoke("media:close", id),
+  };
+  contextBridge.exposeInMainWorld("desktopMedia", media);
 
   log.debug(`End Preload`);
 }
