@@ -6,12 +6,64 @@
 #include <libswscale/swscale.h>
 #include <libavutil/time.h>
 #include <libavutil/cpu.h>
+#include <libavutil/hwcontext.h>
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
 #endif
+
+typedef struct {
+  const char *name;
+  enum AVHWDeviceType device;
+  enum AVPixelFormat format;
+} Backend;
+
+static const Backend backends[] = {
+  {"nvdec", AV_HWDEVICE_TYPE_CUDA, AV_PIX_FMT_CUDA},
+  {"vaapi", AV_HWDEVICE_TYPE_VAAPI, AV_PIX_FMT_VAAPI},
+  {"cpu", AV_HWDEVICE_TYPE_NONE, AV_PIX_FMT_NONE},
+};
+
+static enum AVPixelFormat choose_format(AVCodecContext *ctx, const enum AVPixelFormat *formats) {
+  const Backend *backend = ctx->opaque;
+  for (; *formats != AV_PIX_FMT_NONE; ++formats) {
+    if (*formats == backend->format) return *formats;
+  }
+  return AV_PIX_FMT_NONE;
+}
+
+static AVCodecContext *open_backend(const AVCodec *codec, const Backend *backend) {
+  AVCodecContext *ctx = avcodec_alloc_context3(codec);
+  if (!ctx) return NULL;
+  ctx->thread_count = 1;
+  ctx->max_pixels = 4096 * 2304;
+  ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+  ctx->err_recognition = AV_EF_EXPLODE;
+  if (backend->device != AV_HWDEVICE_TYPE_NONE) {
+    ctx->opaque = (void *)backend;
+    ctx->get_format = choose_format;
+    if (av_hwdevice_ctx_create(&ctx->hw_device_ctx, backend->device, NULL, NULL, 0) < 0)
+      goto fail;
+  }
+  if (avcodec_open2(ctx, codec, NULL) >= 0) return ctx;
+fail:
+  avcodec_free_context(&ctx);
+  return NULL;
+}
+
+static int decode(AVCodecContext *ctx, const AVPacket *pkt, AVFrame *frame, AVFrame *surface) {
+  AVFrame *output = ctx->hw_device_ctx ? surface : frame;
+  if (avcodec_send_packet(ctx, pkt) < 0 || avcodec_receive_frame(ctx, output) < 0 ||
+      output->pts != pkt->pts || (output == surface && output->decode_error_flags)) return -1;
+  if (output == surface) {
+    if (!surface->hw_frames_ctx || av_hwframe_transfer_data(frame, surface, 0) < 0) return -1;
+    av_frame_unref(surface);
+  }
+  return 0;
+}
 
 int main(void) {
 #ifdef _WIN32
@@ -19,16 +71,14 @@ int main(void) {
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
   const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_HEVC);
-  AVCodecContext *ctx = avcodec_alloc_context3(codec);
+  const char *mode = getenv("LICHTBLICK_HEVC_BACKEND");
+  if (!mode) mode = "cpu";
+  AVCodecContext *ctx = NULL;
+  AVFrame *surface = av_frame_alloc();
   AVFrame *frame = av_frame_alloc();
   AVPacket *pkt = av_packet_alloc();
   struct SwsContext *scale = NULL;
-  if (!codec || !ctx || !frame || !pkt) return 1;
-  ctx->thread_count = 1;
-  ctx->max_pixels = 4096 * 2304;
-  ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-  ctx->err_recognition = AV_EF_EXPLODE;
-  if (avcodec_open2(ctx, codec, NULL) < 0) return 2;
+  if (!codec || !surface || !frame || !pkt) return 1;
   uint8_t header[8];
   int64_t serial = 0;
   const int profile = getenv("LICHTBLICK_HEVC_PROFILE") != NULL;
@@ -40,9 +90,26 @@ int main(void) {
     pkt->pts = ++serial;
     const int timed = profile && serial > 10;
     const int64_t start = timed ? av_gettime_relative() : 0;
-    if (avcodec_send_packet(ctx, pkt) < 0) return 4;
+    if (!ctx) {
+      // Retry the same initial access unit before publishing any output.
+      for (const Backend *backend = backends; ; ++backend) {
+        const int cpu = backend->device == AV_HWDEVICE_TYPE_NONE;
+        if (!cpu && strcmp(mode, "auto") && strcmp(mode, backend->name)) continue;
+        ctx = open_backend(codec, backend);
+        if (ctx && decode(ctx, pkt, frame, surface) == 0) {
+          if (profile) fprintf(stderr, "HEVC backend=%s\n", backend->name);
+          break;
+        }
+        av_frame_unref(surface);
+        av_frame_unref(frame);
+        avcodec_free_context(&ctx);
+        if (cpu) return 5;
+      }
+    } else if (decode(ctx, pkt, frame, surface) < 0) {
+      // A predicted frame cannot start a new decoder without its references.
+      return 5;
+    }
     av_packet_unref(pkt);
-    if (avcodec_receive_frame(ctx, frame) < 0 || frame->pts != serial) return 5;
     const int64_t decoded = timed ? av_gettime_relative() : 0;
     int w = frame->width, h = frame->height;
     if (w <= 0 || h <= 0 || w > 4096 || h > 2304) return 6;
@@ -78,6 +145,7 @@ int main(void) {
   }
   sws_freeContext(scale);
   av_packet_free(&pkt);
+  av_frame_free(&surface);
   av_frame_free(&frame);
   avcodec_free_context(&ctx);
   return 0;

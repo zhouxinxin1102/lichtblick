@@ -4,13 +4,13 @@ Use the folder button in the desktop AppBar to select a directory. Expand a subd
 
 ## HEVC software fallback
 
-For H.265 the desktop player probes WebCodecs and tries FFmpeg if the profile is unavailable or configuration fails. The AppBar shows the active backend. Hover for details. Each software stream uses one child process. The helper accepts one normalized Annex B access unit at a time and returns RGBA pixels over pipes. The player supplies the original relative microsecond timestamp. Seeking discards the session and replays dependencies from the keyframe. The supported input matches the existing low-delay I/P path. B frames are unsupported. Limits are 16 streams per window, 16 MiB per access unit, 4096 × 2304 output and a five-second timeout per request. There is no hardware acceleration in the helper.
+For H.265 the desktop player probes WebCodecs and tries FFmpeg if the profile is unavailable or configuration fails. The AppBar shows the active backend. Hover for details. Each FFmpeg stream uses one child process. The helper accepts one normalized Annex B access unit at a time and returns RGBA pixels over pipes. The player supplies the original relative microsecond timestamp. Seeking discards the session and replays dependencies from the keyframe. The supported input matches the existing low-delay I/P path. B frames are unsupported. Limits are 16 streams per window, 16 MiB per access unit, 4096 × 2304 output and a five-second timeout per request. Hardware acceleration is experimental and disabled by default.
 
 ## Build and distribution
 
 The reference build targets Linux x64. Linux arm64 uses the same native build script and requires testing on that target. Build on a system with a glibc version no newer than the oldest supported client. Install a C toolchain, make, curl, xz, tar and sha256sum. Run `desktop/hevc/build.sh` from the repository root before desktop development. Native Linux packaging builds the helper if absent. For a cross-build, prepare `desktop/hevc/dist/linux-<arch>` on a matching machine and copy the directory before packaging. Rebuild after changing source or FFmpeg versions. Windows and macOS packages do not ship this Linux helper.
 
-The script verifies the pinned Debian FFmpeg 7.1.5 upstream archive and builds shared libavcodec, libavutil and libswscale. Only the HEVC decoder is enabled. Programs, networking, external library autodetection, GPL and nonfree components are disabled. The test encoder is separate. The package includes the unmodified source archive, configuration, helper source, build scripts and LGPL notices in resources/hevc. The libraries are replaceable alongside the executable. Review FFmpeg LGPL obligations and HEVC patent licensing for the intended markets before redistribution. No patent license is supplied.
+The script verifies the pinned Debian FFmpeg 7.1.5 upstream archive and builds shared libavcodec, libavutil and libswscale. Only HEVC decoding is enabled. Programs, networking, external library autodetection, GPL and nonfree components are disabled. The test encoder is separate. The package includes the unmodified source archive, configuration, helper source, build scripts and LGPL notices in resources/hevc. The libraries are replaceable alongside the executable. Review FFmpeg LGPL obligations and HEVC patent licensing for the intended markets before redistribution. No patent license is supplied.
 
 ## Reproduce the packaged test
 
@@ -49,3 +49,40 @@ RGBA hashes and excludes 10 warmup frames from timings. It sets
 LICHTBLICK_HEVC_PROFILE to print mean decode and conversion times on stderr
 at helper exit. Round trips include pipe transport and Python reads, exclude
 hashing, and do not measure Electron IPC, rendering or playback FPS.
+
+## Experimental Linux hardware decoding
+
+Both build and runtime selection are opt-in. The default package keeps its
+existing dependencies and CPU path. WebCodecs still has priority. On a Linux
+x64 build host with pkg-config, enable one or both options:
+
+- HEVC_NVDEC=1 requires ffnvcodec headers (tested with nv-codec-headers
+  n12.1.14.0). The target needs a compatible NVIDIA driver for CUDA/NVDEC.
+- HEVC_VAAPI=1 requires libva-dev including libva-drm. Install the linked
+  libva runtime libraries on the target even when running CPU mode. Missing
+  linked libraries prevent startup and cannot be handled by decoder fallback.
+  Decoding requires a working VA driver and access to a render node.
+
+Run from desktop/hevc. Retain the output directory including the libraries.
+Review driver and dependency licensing before distributing a custom build.
+
+```sh
+HEVC_NVDEC=1 HEVC_VAAPI=1 ./build.sh
+helper=dist/linux-x64/decoder
+# On a host without GPU devices, require all modes to fall back to CPU.
+python3 test_backend.py "$helper"
+# On the target, require actual hardware use and compare against CPU.
+python3 test_backend.py "$helper" --expect nvdec
+# Use vaapi instead for a VA-API target.
+LICHTBLICK_HEVC_BACKEND=nvdec python3 benchmark.py "$helper"
+```
+
+Set LICHTBLICK_HEVC_BACKEND when starting the desktop client or helper.
+The default is cpu. auto tries NVDEC, then VA-API, then CPU. Selecting nvdec
+or vaapi tries only that accelerator before CPU. Device creation, decoder
+initialization, and first-frame decode/download failures retry the same
+compressed access unit. A later failure ends the session because a P frame
+requires prior references. Restart playback from a keyframe in CPU mode
+after device loss. The pipe still carries RGBA. The benchmark reports the
+actual backend on stderr and counts GPU download in decode time. Check this
+marker before comparing performance.
