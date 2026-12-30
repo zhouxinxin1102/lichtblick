@@ -10,7 +10,7 @@ export const appBar = {
   chooseDirectory: "Choose folder",
   directoryError:
     "Cannot access the folder or file. Check permissions and choose the folder again.",
-  noMcap: "No folders or MCAP files",
+  noMcap: "No folders, MCAP files or Cyber Records",
   menu: "Menu",
   addPanelButton: "Add panel button",
   profile: "Profile",

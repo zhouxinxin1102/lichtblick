@@ -12,7 +12,7 @@ import path from "path";
 
 import { HevcDecoder } from "./hevcDecoder";
 import injectFilesToOpen from "./injectFilesToOpen";
-import { listMedia, resolveMcap } from "./mediaFiles";
+import { listMedia, resolveMediaFile } from "./mediaFiles";
 
 export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
   const contents = win.webContents;
@@ -62,7 +62,7 @@ export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
   });
   contents.ipc.handle("media:open", async (event, id: string, parts: string[]) => {
     check(event);
-    const file = await resolveMcap(authorizedRoot(id), parts);
+    const file = await resolveMediaFile(authorizedRoot(id), parts);
     check(event);
     authorizedRoot(id);
     await injectFilesToOpen(contents.debugger, [file]);

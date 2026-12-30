@@ -16,6 +16,7 @@ import {
   IdbExtensionLoader,
   createBuiltinExtensionLoader,
   McapLocalDataSourceFactory,
+  RecordDataSourceFactory,
   RemoteDataSourceFactory,
   RemoteExtensionLoader,
   Ros1LocalBagDataSourceFactory,
@@ -79,6 +80,7 @@ export function WebRoot(props: {
       new UlogLocalDataSourceFactory(),
       new SampleNuscenesDataSourceFactory(),
       new McapLocalDataSourceFactory(),
+      new RecordDataSourceFactory(),
       new RemoteDataSourceFactory(),
     ];
 
