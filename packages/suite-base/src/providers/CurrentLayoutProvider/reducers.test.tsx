@@ -47,7 +47,7 @@ describe("layout reducers", () => {
       type: "SET_SEMANTIC_LAYER_VISIBILITY",
       payload: { car: false },
     });
-    const restored = JSON.parse(JSON.stringify(updated)) as LayoutData;
+    const restored = JSON.parse(JSON.stringify(updated)!) as LayoutData;
     expect(restored.semanticLayerVisibility).toEqual({ car: false, pedestrian: true });
     expect(restored.configById).toEqual(initial.configById);
     expect(initial.semanticLayerVisibility).toBeUndefined();

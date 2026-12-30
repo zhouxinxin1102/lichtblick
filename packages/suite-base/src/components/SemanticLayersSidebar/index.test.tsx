@@ -149,7 +149,7 @@ describe("SemanticLayersSidebar", () => {
 
   it("restores saved visibility when a supported panel mounts without an open sidebar", () => {
     const a = projection("/new");
-    const saved = JSON.parse(JSON.stringify({ [a.key]: true })) as Record<string, boolean>;
+    const saved = JSON.parse(JSON.stringify({ [a.key]: true })!) as Record<string, boolean>;
     render(
       <MockCurrentLayoutProvider initialState={{ semanticLayerVisibility: saved }}>
         <PanelStateContextProvider initialState={{ settingsTrees: { "Image!2": a.tree } }}>
