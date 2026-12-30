@@ -6,6 +6,9 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const threeDee = {
+  selectLayerPanel: "Select a panel",
+  noLayerPanel: "Open a 3D or Image panel to view semantic layers.",
+  noSemanticLayers: "No semantic layers available for this panel.",
   semanticLayers: "Semantic layers",
   derivedTopic: "Derived topic",
   sourceTopic: "Source topic",

@@ -33,7 +33,7 @@ export type FieldEditorProps = {
 };
 
 export type SettingsTreeEditorProps = {
-  variant: "panel" | "log";
+  variant: "panel" | "log" | "semantic-layers";
   settings: Immutable<SettingsTree>;
 };
 

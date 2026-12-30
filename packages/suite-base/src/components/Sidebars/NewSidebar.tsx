@@ -77,6 +77,7 @@ export function NewSidebar<K extends string>({
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Tabs
           className={classes.tabs}
+          variant={anchor === "left" ? "scrollable" : "standard"}
           textColor="inherit"
           value={activeTab ?? false}
           onChange={handleTabChange}

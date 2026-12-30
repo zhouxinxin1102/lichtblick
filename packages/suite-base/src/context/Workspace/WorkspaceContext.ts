@@ -28,7 +28,13 @@ export const SidebarItemKeys = [
 ] as const;
 export type SidebarItemKey = (typeof SidebarItemKeys)[number];
 
-export const LeftSidebarItemKeys = ["panel-settings", "topics", "alerts", "layouts"] as const;
+export const LeftSidebarItemKeys = [
+  "panel-settings",
+  "semantic-layers",
+  "topics",
+  "alerts",
+  "layouts",
+] as const;
 export type LeftSidebarItemKey = (typeof LeftSidebarItemKeys)[number];
 
 export const RightSidebarItemKeys = [
@@ -92,7 +98,11 @@ export const WorkspaceStoreSelectors = {
     return store.layoutBrowser.expandedSections;
   },
   selectPanelSettingsOpen: (store: WorkspaceContextStore): boolean => {
-    return store.sidebars.left.open && store.sidebars.left.item === "panel-settings";
+    return (
+      store.sidebars.left.open &&
+      (store.sidebars.left.item === "panel-settings" ||
+        store.sidebars.left.item === "semantic-layers")
+    );
   },
 };
 

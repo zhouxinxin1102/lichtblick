@@ -6,7 +6,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 
 import MockMessagePipelineProvider from "@lichtblick/suite-base/components/MessagePipeline/MockMessagePipelineProvider";
 import MultiProvider from "@lichtblick/suite-base/components/MultiProvider";
@@ -40,6 +40,18 @@ function Wrapper({ children }: React.PropsWithChildren): React.JSX.Element {
 }
 
 describe("<AppBar />", () => {
+  it("opens semantic layers directly, closes them and reopens them", () => {
+    const root = render(
+      <Wrapper>
+        <AppBar />
+      </Wrapper>,
+    );
+    const button = root.getByRole("button", { name: /semanticLayers|Semantic layers/i });
+    for (const pressed of ["true", "false", "true"]) {
+      fireEvent.click(button);
+      expect(button.getAttribute("aria-pressed")).toBe(pressed);
+    }
+  });
   it("calls functions for custom window controls", async () => {
     const mockMinimize = jest.fn();
     const mockMaximize = jest.fn();

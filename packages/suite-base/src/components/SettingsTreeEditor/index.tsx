@@ -98,7 +98,7 @@ export default function SettingsTreeEditor({
   );
 
   const showTitleField =
-    filterText.length === 0 && panelInfo?.hasCustomToolbar !== true && variant !== "log";
+    filterText.length === 0 && panelInfo?.hasCustomToolbar !== true && variant === "panel";
 
   const handleFilterChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     setFilterText(event.target.value);

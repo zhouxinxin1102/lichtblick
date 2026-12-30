@@ -69,6 +69,7 @@ const createMockRenderer = (overrides?: Record<string, any>) => {
         listener(...args);
       });
     },
+    sceneExtensions: new Map(),
     topicSubscriptions: new Map(),
     schemaSubscriptions: new Map(),
     settings: {
