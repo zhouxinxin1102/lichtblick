@@ -7,6 +7,8 @@
 
 import {
   ChevronDown12Regular,
+  Layer24Filled,
+  Layer24Regular,
   PanelLeft24Filled,
   PanelLeft24Regular,
   PanelRight24Filled,
@@ -184,6 +186,10 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
 
   const hasCurrentLayout = useCurrentLayoutSelector(selectHasCurrentLayout);
 
+  const { t: tLayers } = useTranslation("threeDee");
+  const layersOpen = useWorkspaceStore(
+    (state) => state.sidebars.left.open && state.sidebars.left.item === "semantic-layers",
+  );
   const leftSidebarOpen = useWorkspaceStore(selectLeftSidebarOpen);
   const rightSidebarOpen = useWorkspaceStore(selectRightSidebarOpen);
 
@@ -261,6 +267,21 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
               {enableMemoryUseIndicator && <MemoryUseIndicator />}
               {appBarLayoutButton}
               <Stack direction="row" alignItems="center" data-tourid="sidebar-button-group">
+                <AppBarIconButton
+                  title={tLayers("semanticLayers")}
+                  aria-label={tLayers("semanticLayers")}
+                  aria-pressed={layersOpen}
+                  className={layersOpen ? "Mui-selected" : undefined}
+                  onClick={() => {
+                    if (layersOpen) {
+                      sidebarActions.left.setOpen(false);
+                    } else {
+                      sidebarActions.left.selectItem("semantic-layers");
+                    }
+                  }}
+                >
+                  {layersOpen ? <Layer24Filled /> : <Layer24Regular />}
+                </AppBarIconButton>
                 <AppBarIconButton
                   title={
                     <>

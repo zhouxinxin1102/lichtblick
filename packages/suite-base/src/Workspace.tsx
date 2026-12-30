@@ -45,6 +45,7 @@ import PanelLayout from "@lichtblick/suite-base/components/PanelLayout";
 import PanelSettings from "@lichtblick/suite-base/components/PanelSettings";
 import PlaybackControls from "@lichtblick/suite-base/components/PlaybackControls";
 import RemountOnValueChange from "@lichtblick/suite-base/components/RemountOnValueChange";
+import SemanticLayersSidebar from "@lichtblick/suite-base/components/SemanticLayersSidebar";
 import { SidebarContent } from "@lichtblick/suite-base/components/SidebarContent";
 import Sidebars from "@lichtblick/suite-base/components/Sidebars";
 import { SidebarItem } from "@lichtblick/suite-base/components/Sidebars/types";
@@ -390,9 +391,11 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
   const eventsSupported = useEvents(selectEventsSupported);
   const showEventsTab = currentUserType !== "unauthenticated" && eventsSupported;
 
+  const { t: tLayers } = useTranslation("threeDee");
   const leftSidebarItems = useMemo(() => {
     const items = new Map<LeftSidebarItemKey, SidebarItem>([
       ["panel-settings", { title: t("panel"), component: PanelSettingsSidebar }],
+      ["semantic-layers", { title: tLayers("semanticLayers"), component: SemanticLayersSidebar }],
       ["topics", { title: t("topics"), component: TopicList }],
       [
         "alerts",
@@ -408,7 +411,7 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
       ["layouts", { title: t("layouts"), component: LayoutBrowser }],
     ]);
     return items;
-  }, [PanelSettingsSidebar, alertCount, highestSeverity, t]);
+  }, [PanelSettingsSidebar, alertCount, highestSeverity, t, tLayers]);
 
   const rightSidebarItems = useMemo(() => {
     const items = new Map<RightSidebarItemKey, SidebarItem>([
