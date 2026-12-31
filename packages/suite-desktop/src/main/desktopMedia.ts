@@ -7,11 +7,13 @@
 
 import { randomUUID } from "crypto";
 import { BrowserWindow, IpcMainInvokeEvent, WebContents, app, dialog } from "electron";
+import { existsSync } from "fs";
 import { realpath, stat } from "fs/promises";
 import path from "path";
 
 import { IterableJpegDecoder } from "./IterableJpegDecoder";
 import { NativeRecordProcess } from "./NativeRecordProcess";
+import { PersistentJpegDecoder } from "./PersistentJpegDecoder";
 import { HevcDecoder } from "./hevcDecoder";
 import injectFilesToOpen from "./injectFilesToOpen";
 import { listMedia, resolveMediaFile } from "./mediaFiles";
@@ -25,7 +27,13 @@ export function registerDesktopMedia(
   const jpegDirectory = app.isPackaged
     ? path.join(process.resourcesPath, "jpeg")
     : path.join(app.getAppPath(), "../jpeg/dist", process.platform + "-" + process.arch);
-  const jpeg = new IterableJpegDecoder(jpegDirectory);
+  // Prefer the persistent native service when it is packaged next to the FFmpeg tools; fall
+  // back to the per-GOP CLI decoder otherwise. Both share the same strict decode contract.
+  const jpeg: Pick<IterableJpegDecoder, "decode" | "cancel" | "close"> = existsSync(
+    PersistentJpegDecoder.executable(jpegDirectory),
+  )
+    ? new PersistentJpegDecoder(jpegDirectory)
+    : new IterableJpegDecoder(jpegDirectory);
   const sessions = new Map<string, HevcDecoder>();
   const records = new Map<string, NativeRecordProcess>();
   let generation = 0;
