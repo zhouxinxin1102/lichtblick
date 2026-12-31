@@ -7,9 +7,10 @@ import { parseChannel } from "@lichtblick/mcap-support";
 import { Time, fromNanoSec, toNanoSec } from "@lichtblick/rostime";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
 
-import type { DesktopMedia } from "../desktopMedia";
+import { type DesktopMedia, rememberRecordBytes } from "../desktopMedia";
 import type { GetBackfillMessagesArgs, IteratorResult } from "./IterablePlayer/IIterableSource";
 import { PLAYER_CAPABILITIES } from "./constants";
+import { receiveRecord } from "./recordTransfer";
 import {
   Player,
   PlayerPresence,
@@ -18,12 +19,20 @@ import {
   SubscribePayload,
 } from "./types";
 
-type Bridge = Pick<DesktopMedia, "startRecord" | "requestRecord" | "closeRecord">;
+type Bridge = Pick<
+  DesktopMedia,
+  "startRecord" | "requestRecord" | "requestPlayback" | "closeRecord"
+>;
 type Header = {
   start: string;
   end: string;
   warnings: string[];
-  channels: { name: string; schemaName: string; schema: Uint8Array; count: number }[];
+  channels: {
+    name: string;
+    schemaName: string;
+    schema: Uint8Array;
+    count: number;
+  }[];
 };
 type Batch = {
   time: string;
@@ -41,8 +50,11 @@ type Control = {
   speed?: number;
 };
 
-function unpack<T>(packet: Uint8Array): T {
+function unpack<T>(packet: Uint8Array, session?: string, token?: string): T {
   const end = 4 + new DataView(packet.buffer, packet.byteOffset, packet.length).getUint32(0, true);
+  if (end > packet.length) {
+    throw new Error("Truncated native metadata");
+  }
   const value = JSON.parse(
     new TextDecoder().decode(packet.subarray(4, end)),
     (_key, v: unknown) => {
@@ -51,7 +63,25 @@ function unpack<T>(packet: Uint8Array): T {
       }
       if ("$bytes" in v) {
         const [offset, len] = v.$bytes as [number, number];
-        return packet.slice(end + offset, end + offset + len);
+        if (
+          !Number.isSafeInteger(offset) ||
+          !Number.isSafeInteger(len) ||
+          offset < 0 ||
+          len < 0 ||
+          offset + len > packet.length - end
+        ) {
+          throw new Error("Invalid native byte range");
+        }
+        // A sole large payload can own the packet. Never share a detachable
+        // backing buffer across sibling messages or retain it for a tiny field.
+        const bytes =
+          len >= 65536 && offset === 0 && len === packet.length - end
+            ? packet.subarray(end)
+            : packet.slice(end + offset, end + offset + len);
+        if (session && token && len >= 4096) {
+          rememberRecordBytes(bytes, { session, token, offset: end + offset, length: len });
+        }
+        return bytes;
       }
       if ("$int" in v) {
         return BigInt(v.$int as string);
@@ -84,6 +114,8 @@ export class NativePlayer implements Player {
   #revision = 0;
   #ready = false;
   #busy = false;
+  #restarted = false;
+  #until?: string;
   #data?: PlayerStateActiveData;
   #warnings: string[] = [];
   #progress: PlayerState["progress"] = {};
@@ -160,7 +192,11 @@ export class NativePlayer implements Player {
       try {
         const { datatypes } = parseChannel({
           messageEncoding: "protobuf",
-          schema: { name: ch.schemaName, encoding: "protobuf", data: ch.schema },
+          schema: {
+            name: ch.schemaName,
+            encoding: "protobuf",
+            data: ch.schema,
+          },
         });
         for (const [key, val] of datatypes) {
           data.datatypes.set(key, val);
@@ -191,7 +227,11 @@ export class NativePlayer implements Player {
     }, delay);
   }
   async #request(command: object): Promise<Batch> {
-    return unpack<Batch>(await this.#bridge.requestRecord(this.#id, JSON.stringify(command) ?? "{}"));
+    const wire = JSON.stringify(command) ?? "{}";
+    const { packet } = await receiveRecord(async (channel, secret) => ({
+      packet: await this.#bridge.requestRecord(this.#id, wire, channel, secret),
+    }));
+    return unpack<Batch>(packet);
   }
   #events(reply: Batch): MessageEvent[] {
     return reply.messages.map((m) => {
@@ -214,37 +254,77 @@ export class NativePlayer implements Player {
     const revision = this.#revision;
     const command = this.#pending;
     this.#pending = {};
-    const reply = await this.#request(command);
+    let response: { packet: Uint8Array; token?: string };
+    try {
+      const wire = JSON.stringify(command) ?? "{}";
+      response = await receiveRecord(async (channel, secret) =>
+        this.#bridge.requestPlayback
+          ? await this.#bridge.requestPlayback(this.#id, wire, channel, secret)
+          : { packet: await this.#bridge.requestRecord(this.#id, wire, channel, secret) },
+      );
+    } catch (error) {
+      // Only retry a lost transport once. Decoder errors in valid replies
+      // still reach the caller, including corrupt or unsupported records.
+      if (this.#cancelled() || this.#restarted) {
+        throw error;
+      }
+      this.#restarted = true;
+      this.#ready = false;
+      const previous = this.#data;
+      await this.#emit(PlayerPresence.RECONNECTING);
+      await this.#bridge.closeRecord(this.#id);
+      if (this.#cancelled()) {
+        return;
+      }
+      this.#pending = {
+        seek: String(toNanoSec(previous.currentTime)),
+        speed: previous.speed,
+        playing: previous.isPlaying,
+        ...command,
+        ...this.#pending,
+        topics: this.#subscriptions,
+        until: this.#until,
+      };
+      this.#names.clear();
+      this.#progress = {};
+      this.#busy = false;
+      await this.#open();
+      return;
+    }
+    const { packet, token } = response;
     if (this.#cancelled()) {
       return;
     }
-    if (revision === this.#revision) {
-      const old = this.#data;
-      const messages = this.#events(reply);
-      const start = toNanoSec(old.startTime);
-      const fraction = (ns: string) =>
-        Number(BigInt(ns) - start) / Math.max(1, Number(toNanoSec(old.endTime) - start));
-      this.#progress = {
-        memoryInfo: { "Native Record cache": reply.bytes },
-        fullyLoadedFractionRanges: reply.ranges
-          .map(([a, b]) => ({ start: fraction(a), end: fraction(b) }))
-          .sort((a, b) => a.start - b.start),
-      };
-      this.#data = {
-        ...old,
-        currentTime: fromNanoSec(BigInt(reply.time)),
-        isPlaying: reply.playing,
-        speed: reply.speed,
-        messages,
-        lastSeekTime:
-          command.seek != undefined || command.topics != undefined
-            ? Math.max(Date.now(), old.lastSeekTime + 1)
-            : old.lastSeekTime,
-        totalBytesReceived:
-          old.totalBytesReceived + messages.reduce((n, m) => n + m.sizeInBytes, 0),
-      };
-      await this.#emit(PlayerPresence.PRESENT);
+    if (revision !== this.#revision) {
+      this.#busy = false;
+      this.#schedule(0);
+      return;
     }
+    const reply = unpack<Batch>(packet, this.#id, token);
+    const old = this.#data;
+    const messages = this.#events(reply);
+    const start = toNanoSec(old.startTime);
+    const fraction = (ns: string) =>
+      Number(BigInt(ns) - start) / Math.max(1, Number(toNanoSec(old.endTime) - start));
+    this.#progress = {
+      memoryInfo: { "Native Record cache": reply.bytes },
+      fullyLoadedFractionRanges: reply.ranges
+        .map(([a, b]) => ({ start: fraction(a), end: fraction(b) }))
+        .sort((a, b) => a.start - b.start),
+    };
+    this.#data = {
+      ...old,
+      currentTime: fromNanoSec(BigInt(reply.time)),
+      isPlaying: reply.playing,
+      speed: reply.speed,
+      messages,
+      lastSeekTime:
+        command.seek != undefined || command.topics != undefined
+          ? Math.max(Date.now(), old.lastSeekTime + 1)
+          : old.lastSeekTime,
+      totalBytesReceived: old.totalBytesReceived + messages.reduce((n, m) => n + m.sizeInBytes, 0),
+    };
+    await this.#emit(PlayerPresence.PRESENT);
     this.#busy = false;
     if (Object.keys(this.#pending).length > 0) {
       this.#schedule(0);
@@ -264,20 +344,25 @@ export class NativePlayer implements Player {
   }
   public startPlayback(): void {
     this.#pending.playing = true;
+    this.#until = undefined;
     delete this.#pending.until;
     this.#schedule(0);
   }
   public pausePlayback(): void {
     this.#pending.playing = false;
+    this.#until = undefined;
     delete this.#pending.until;
     this.#schedule(0);
   }
   public playUntil(t: Time): void {
     this.#pending.playing = true;
-    this.#pending.until = String(toNanoSec(t));
+    this.#until = String(toNanoSec(t));
+    this.#pending.until = this.#until;
     this.#schedule(0);
   }
   public seekPlayback(t: Time): void {
+    this.#until = undefined;
+    delete this.#pending.until;
     this.#pending.seek = String(toNanoSec(t));
     ++this.#revision;
     this.#schedule(0);
@@ -287,7 +372,7 @@ export class NativePlayer implements Player {
     this.#schedule(0);
   }
   public async getBackfillMessages(args: GetBackfillMessagesArgs): Promise<MessageEvent[]> {
-    if (!this.#ready || this.#closed) {
+    if (!this.#ready || this.#cancelled(args.abortSignal)) {
       return [];
     }
     const batch = await this.#request({
@@ -297,8 +382,21 @@ export class NativePlayer implements Player {
     });
     return this.#cancelled(args.abortSignal) ? [] : this.#events(batch);
   }
-  public async *getBatchIterator(
+  public getRawBatchIterator(
     topic: string,
+    opt?: { start?: Time; end?: Time; abort?: AbortSignal },
+  ): AsyncIterableIterator<IteratorResult> {
+    return this.#iterate(topic, "protobuf", opt);
+  }
+  public getBatchIterator(
+    topic: string,
+    opt?: { start?: Time; end?: Time; abort?: AbortSignal },
+  ): AsyncIterableIterator<IteratorResult> {
+    return this.#iterate(topic, "decoded", opt);
+  }
+  async *#iterate(
+    topic: string,
+    format: "protobuf" | "decoded",
     opt?: { start?: Time; end?: Time; abort?: AbortSignal },
   ): AsyncIterableIterator<IteratorResult> {
     if (!this.#data) {
@@ -316,6 +414,7 @@ export class NativePlayer implements Player {
       const last = start + 99999999n;
       const batch = await this.#request({
         op: "range",
+        format,
         topics: [topic],
         start: String(start),
         end: String(last > end ? end : last),

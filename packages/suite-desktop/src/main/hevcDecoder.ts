@@ -6,25 +6,9 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { spawn } from "child_process";
-import { randomUUID } from "crypto";
-import { openSync, unlinkSync, closeSync, read } from "fs";
+import { closeSync, read } from "fs";
 
-// Each session owns a private, immediately unlinked tmpfs file. Only the helper
-// inherits the fd. Renderer IPC gets a snapshot, never a path or descriptor.
-function createSlot(): number | undefined {
-  const name = `/dev/shm/lichtblick-${randomUUID()}`;
-  let fd;
-  try {
-    fd = openSync(name, "wx+", 0o600);
-    unlinkSync(name);
-    return fd;
-  } catch {
-    if (fd != undefined) {
-      closeSync(fd);
-    }
-    return undefined;
-  }
-}
+import { createSlot } from "./sharedSlot";
 
 type Frame = {
   width: number;

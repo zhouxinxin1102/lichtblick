@@ -86,6 +86,11 @@ export interface Player {
     topic: string,
     options?: { start?: Time; end?: Time; abort?: AbortSignal },
   ) => AsyncIterableIterator<Readonly<IteratorResult>> | undefined;
+  // Original wire payloads as Uint8Array, without re-encoding decoded objects.
+  getRawBatchIterator?: (
+    topic: string,
+    options?: { start?: Time; end?: Time; abort?: AbortSignal },
+  ) => AsyncIterableIterator<Readonly<IteratorResult>>;
   // Read the most recent message per topic at or before a given time, independent of the current
   // playback position. Not available for live/real-time data sources.
   getBackfillMessages?(args: GetBackfillMessagesArgs): Promise<MessageEvent[]>;

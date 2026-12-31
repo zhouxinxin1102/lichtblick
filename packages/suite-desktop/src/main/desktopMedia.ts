@@ -14,6 +14,7 @@ import { NativeRecordProcess } from "./NativeRecordProcess";
 import { HevcDecoder } from "./hevcDecoder";
 import injectFilesToOpen from "./injectFilesToOpen";
 import { listMedia, resolveMediaFile } from "./mediaFiles";
+import type { RecordSlot } from "../common/recordSlot";
 
 export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
   const contents = win.webContents;
@@ -85,19 +86,49 @@ export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
     records.set(id, session);
     return await session.request();
   });
-  contents.ipc.handle("record:request", async (event, id: string, command: string) => {
-    check(event);
-    const session = records.get(id);
-    if (
-      !session ||
-      typeof command !== "string" ||
-      command.length > 1024 * 1024 ||
-      /[\r\n]/.test(command)
-    ) {
-      throw new Error("Invalid Record request");
-    }
-    return await session.request(command);
-  });
+  contents.ipc.handle(
+    "record:request",
+    async (event, id: string, command: string, mode?: "playback" | "range") => {
+      check(event);
+      const session = records.get(id);
+      if (
+        !session ||
+        typeof command !== "string" ||
+        command.length > 1024 * 1024 ||
+        /[\r\n]/.test(command)
+      ) {
+        throw new Error("Invalid Record request");
+      }
+      // Linux FFmpeg sessions retain a main-process snapshot to reuse compressed input.
+      const direct =
+        mode === "range" ||
+        (mode === "playback" && (process.platform !== "linux" || sessions.size === 0));
+      let lease: { slot: RecordSlot; size: number; token: string } | undefined;
+      const packet = await session.request(
+        command,
+        direct
+          ? (slot, size, token) => {
+              lease = { slot, size, token };
+            }
+          : undefined,
+      );
+      if (lease) {
+        return lease;
+      }
+      return mode === "playback" ? { packet, token: session.retain(packet) } : packet;
+    },
+  );
+  contents.ipc.handle(
+    "record:release",
+    async (event, id: string, token: string, result: "read" | "fallback") => {
+      check(event);
+      const session = records.get(id);
+      if (!session) {
+        throw new Error("Closed Record session");
+      }
+      return await session.release(token, result);
+    },
+  );
   contents.ipc.handle("record:close", (event, id: string) => {
     check(event);
     records.get(id)?.close();
@@ -133,6 +164,17 @@ export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
   });
   contents.ipc.handle("media:decode", async (event, id: string, data: Uint8Array) => {
     check(event);
+    return await decode(id, data);
+  });
+  contents.ipc.handle(
+    "media:decodeRecord",
+    async (event, id: string, session: string, token: string, offset: number, length: number) => {
+      check(event);
+      const data = records.get(session)?.resolve(token, offset, length);
+      return data ? await decode(id, data) : undefined;
+    },
+  );
+  async function decode(id: string, data: Uint8Array) {
     if (
       typeof id !== "string" ||
       id.length > 64 ||
@@ -164,7 +206,7 @@ export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
       }
       throw error;
     }
-  });
+  }
   contents.ipc.handle("media:close", (event, id: string) => {
     check(event);
     sessions.get(id)?.close();

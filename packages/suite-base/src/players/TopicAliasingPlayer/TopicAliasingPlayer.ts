@@ -41,6 +41,7 @@ export type { TopicAliasFunctions };
  */
 export class TopicAliasingPlayer implements Player {
   readonly #player: Player;
+  public readonly getRawBatchIterator?: Player["getRawBatchIterator"];
 
   #inputs: Immutable<StateFactoryInput>;
   #aliasedSubscriptions: undefined | SubscribePayload[];
@@ -62,6 +63,7 @@ export class TopicAliasingPlayer implements Player {
 
   public constructor(player: Player) {
     this.#player = player;
+    this.getRawBatchIterator = player.getRawBatchIterator?.bind(player);
     this.#skipAliasing = true;
     this.#inputs = {
       aliasFunctions: [],

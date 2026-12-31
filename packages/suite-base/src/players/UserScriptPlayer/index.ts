@@ -124,6 +124,7 @@ type BatchIteratorCacheEntry = {
 
 export default class UserScriptPlayer implements Player {
   #player: Player;
+  public readonly getRawBatchIterator?: Player["getRawBatchIterator"];
   #perfRegistry?: IPerformanceRegistry;
   #totalTimeMetric?: PerformanceMetricID;
 
@@ -206,6 +207,7 @@ export default class UserScriptPlayer implements Player {
     perfRegistry?: IPerformanceRegistry,
   ) {
     this.#player = player;
+    this.getRawBatchIterator = player.getRawBatchIterator?.bind(player);
     this.#userScriptActions = userScriptActions;
     this.#perfRegistry = perfRegistry;
     const { setUserScriptDiagnostics, addUserScriptLogs } = userScriptActions;

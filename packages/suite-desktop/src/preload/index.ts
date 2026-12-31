@@ -17,6 +17,7 @@ import type { DesktopMedia } from "@lichtblick/suite-base/src/desktopMedia";
 import { ExtensionsHandler } from "./ExtensionHandler";
 import LocalFileStorage from "./LocalFileStorage";
 import { fetchLayouts } from "./layouts";
+import { requestPacket } from "./recordTransfer";
 import { decodeRendererArg } from "../common/rendererArgs";
 import {
   CLIFlags,
@@ -239,7 +240,19 @@ export function main(): void {
         id,
         files.map((file) => webUtils.getPathForFile(file)),
       ),
-    requestRecord: async (id, command) => await ipcRenderer.invoke("record:request", id, command),
+    requestRecord: async (id, command, channel, secret) =>
+      (await requestPacket(id, command, "range", channel, secret)).packet,
+    requestPlayback: async (id, command, channel, secret) =>
+      await requestPacket(id, command, "playback", channel, secret),
+    decodeRecord: async (id, ref) =>
+      await ipcRenderer.invoke(
+        "media:decodeRecord",
+        id,
+        ref.session,
+        ref.token,
+        ref.offset,
+        ref.length,
+      ),
     closeRecord: async (id) => await ipcRenderer.invoke("record:close", id),
     choose: async () => await ipcRenderer.invoke("media:choose"),
     list: async (id, parts) => await ipcRenderer.invoke("media:list", id, parts),
