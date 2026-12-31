@@ -7,9 +7,10 @@ import { parseChannel } from "@lichtblick/mcap-support";
 import { Time, fromNanoSec, toNanoSec } from "@lichtblick/rostime";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
 
-import { type DesktopMedia, rememberRecordBytes } from "../desktopMedia";
+import type { DesktopMedia } from "../desktopMedia";
 import type { GetBackfillMessagesArgs, IteratorResult } from "./IterablePlayer/IIterableSource";
 import { PLAYER_CAPABILITIES } from "./constants";
+import { unpack } from "./nativePacket";
 import { receiveRecord } from "./recordTransfer";
 import {
   Player,
@@ -49,57 +50,6 @@ type Control = {
   speed?: number;
 };
 
-function unpack<T>(packet: Uint8Array, session?: string, token?: string): T {
-  const end = 4 + new DataView(packet.buffer, packet.byteOffset, packet.length).getUint32(0, true);
-  if (end > packet.length) {
-    throw new Error("Truncated native metadata");
-  }
-  const value = JSON.parse(
-    new TextDecoder().decode(packet.subarray(4, end)),
-    (_key, v: unknown) => {
-      if (v == null || typeof v !== "object") {
-        return v;
-      }
-      if ("$bytes" in v) {
-        const [offset, len] = v.$bytes as [number, number];
-        if (
-          !Number.isSafeInteger(offset) ||
-          !Number.isSafeInteger(len) ||
-          offset < 0 ||
-          len < 0 ||
-          offset + len > packet.length - end
-        ) {
-          throw new Error("Invalid native byte range");
-        }
-        // A sole large payload can own the packet. Never share a detachable
-        // backing buffer across sibling messages or retain it for a tiny field.
-        const bytes =
-          len >= 65536 && offset === 0 && len === packet.length - end
-            ? packet.subarray(end)
-            : packet.slice(end + offset, end + offset + len);
-        if (session && token && len >= 4096) {
-          rememberRecordBytes(bytes, { session, token, offset: end + offset, length: len });
-        }
-        return bytes;
-      }
-      if ("$int" in v) {
-        return BigInt(v.$int as string);
-      }
-      if ("$map" in v) {
-        return Object.fromEntries(v.$map as [string, unknown][]);
-      }
-      if ("$float" in v) {
-        return v.$float === "inf" ? Infinity : v.$float === "-inf" ? -Infinity : NaN;
-      }
-      return v;
-    },
-  ) as T & { error?: string };
-  if (value.error != undefined) {
-    throw new Error(value.error);
-  }
-  return value;
-}
-
 export class NativePlayer implements Player {
   readonly #id = uuid();
   readonly #files: File[];
@@ -113,6 +63,8 @@ export class NativePlayer implements Player {
   #revision = 0;
   #ready = false;
   #busy = false;
+  // At most one packet may arrive while the previous listener is running.
+  #delivery: Promise<void> = Promise.resolve();
   #restarted = false;
   #until?: string;
   #data?: PlayerStateActiveData;
@@ -250,6 +202,7 @@ export class NativePlayer implements Player {
       return;
     }
     this.#busy = true;
+    const started = performance.now();
     const revision = this.#revision;
     const command = this.#pending;
     this.#pending = {};
@@ -262,6 +215,7 @@ export class NativePlayer implements Player {
           : { packet: await this.#bridge.requestRecord(this.#id, wire, channel, secret) },
       );
     } catch (error) {
+      await this.#delivery;
       // Only retry a lost transport once. Decoder errors in valid replies
       // still reach the caller, including corrupt or unsupported records.
       if (this.#cancelled() || this.#restarted) {
@@ -290,6 +244,8 @@ export class NativePlayer implements Player {
       await this.#open();
       return;
     }
+    const received = performance.now();
+    await this.#delivery;
     const { packet, token } = response;
     if (this.#cancelled()) {
       return;
@@ -299,6 +255,7 @@ export class NativePlayer implements Player {
       this.#schedule(0);
       return;
     }
+    const parseStart = performance.now();
     const reply = unpack<Batch>(packet, this.#id, token);
     const old = this.#data;
     const messages = this.#events(reply);
@@ -316,12 +273,40 @@ export class NativePlayer implements Player {
           : old.lastSeekTime,
       totalBytesReceived: old.totalBytesReceived + messages.reduce((n, m) => n + m.sizeInBytes, 0),
     };
-    await this.#emit(PlayerPresence.PRESENT);
+    const delivering = performance.now();
+    // Set window.lichtblickRecordTimings = [] in DevTools for a bounded trace.
+    // Only numeric metrics are retained, never message payloads.
+    const timings = (
+      globalThis as typeof globalThis & { lichtblickRecordTimings?: Record<string, number>[] }
+    ).lichtblickRecordTimings;
+    const bytes = packet.byteLength;
+    const messageCount = messages.length;
+    const previousTime = old.currentTime;
+    const currentTime = this.#data.currentTime;
+    this.#delivery = this.#emit(PlayerPresence.PRESENT)
+      .then(() => {
+        if (Array.isArray(timings) && timings.length < 300 && Object.isExtensible(timings)) {
+          timings.push({
+            started,
+            advanceMs: Number(toNanoSec(currentTime) - toNanoSec(previousTime)) / 1e6,
+            request: received - started,
+            wait: parseStart - received,
+            unpack: delivering - parseStart,
+            listener: performance.now() - delivering,
+            bytes,
+            messages: messageCount,
+          });
+        }
+      })
+      .catch((err: unknown) => {
+        this.#fail(err);
+      });
     this.#busy = false;
     if (Object.keys(this.#pending).length > 0) {
       this.#schedule(0);
     } else if (reply.playing) {
-      this.#schedule(16);
+      // Target a 16 ms period including IPC, listener backpressure and unpacking.
+      this.#schedule(Math.max(0, 16 - (performance.now() - started)));
     }
   }
   public setSubscriptions(subs: Immutable<SubscribePayload[]>): void {
