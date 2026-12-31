@@ -86,7 +86,7 @@ function rememberFile(sourceId: string, paths: string[]): void {
   ].slice(0, 10);
   try {
     const file = recentFile();
-    writeFileSync(file + ".tmp", JSON.stringify(storedRecents), { mode: 0o600 });
+    writeFileSync(file + ".tmp", JSON.stringify(storedRecents)!, { mode: 0o600 });
     renameSync(file + ".tmp", file);
   } catch (error) {
     console.error("Could not save workbench recent sources", error);
