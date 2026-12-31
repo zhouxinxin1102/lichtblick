@@ -8,8 +8,6 @@ name: E2E Benchmark
 # (see benchmark/README.md, "CI").
 
 on:
-  push:
-    branches: [develop, main]
   workflow_dispatch:
     inputs:
       suite:
