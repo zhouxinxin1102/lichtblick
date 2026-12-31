@@ -1,5 +1,29 @@
 # Apollo Record NativePlayer
 
+## Windows x64
+
+Open **Actions → Windows NativePlayer** and select a successful develop run,
+or use **Run workflow** on the desired branch. Download the
+`lichtblick-windows-x64` artifact within 14 days and extract the unsigned NSIS
+installer. The workflow silently installs it on a Windows runner and tests
+Apollo playback and shutdown before upload. This does not publish a release.
+
+For local builds use Git, Node.js 24, Visual Studio 2022 Build Tools with
+Desktop development with C++ and Windows SDK, and stable Rust MSVC (1.89+).
+Run in PowerShell from the repository root on x64 Windows.
+
+```powershell
+rustup default stable-x86_64-pc-windows-msvc
+corepack enable yarn
+yarn install --immutable
+yarn desktop:build:prod
+yarn package:win --x64
+```
+
+The installer is under `dist`. Windows video decoding still uses WebCodecs.
+Release and prerelease jobs obtain per-architecture players from
+`native-release.yml` before packaging on macOS.
+
 ## Linux x64 build
 
 Use Node.js 24 with Corepack, Rust 1.89 or newer with Cargo, Git, Bash,
