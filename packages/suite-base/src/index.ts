@@ -53,6 +53,7 @@ export { default as RemoteDataSourceFactory } from "./dataSources/RemoteDataSour
 export { default as VelodyneDataSourceFactory } from "./dataSources/VelodyneDataSourceFactory";
 export { default as McapLocalDataSourceFactory } from "./dataSources/McapLocalDataSourceFactory";
 export { RecordDataSourceFactory } from "./dataSources/RecordDataSourceFactory";
+export { NativeRecordDataSourceFactory } from "./dataSources/NativeRecordDataSourceFactory";
 export { default as SampleNuscenesDataSourceFactory } from "./dataSources/SampleNuscenesDataSourceFactory";
 export { LaunchPreferenceValue } from "@lichtblick/suite-base/types/LaunchPreferenceValue";
 export { reportError, setReportErrorHandler } from "./reportError";

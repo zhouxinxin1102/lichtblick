@@ -1,0 +1,11 @@
+[package]
+name = "lichtblick-record"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+cyberrecord = { git = "https://github.com/zhouxinxin1102/foxglove-cyber_record-extension.git", rev = "caa231e00d2674c4a4c5666d981cc018e2b33f21" }
+prost-reflect = "0.16"
+serde_json = "1"

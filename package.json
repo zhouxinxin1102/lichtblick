@@ -22,9 +22,10 @@
   "scripts": {
     "clean": "bash ci/clean-build.sh",
     "build:packages": "tsc --build --verbose packages/*/tsconfig.json packages/*/src/*/tsconfig.json",
-    "desktop:build:dev": "webpack --mode development --progress --config desktop/webpack.config.ts",
-    "desktop:build:prod": "webpack --mode production --progress --config desktop/webpack.config.ts",
-    "desktop:serve": "webpack serve --mode development --progress --config desktop/webpack.config.ts",
+    "desktop:build:native": "node desktop/native/build.cjs",
+    "desktop:build:dev": "node desktop/native/build.cjs && webpack --mode development --progress --config desktop/webpack.config.ts",
+    "desktop:build:prod": "node desktop/native/build.cjs && webpack --mode production --progress --config desktop/webpack.config.ts",
+    "desktop:serve": "node desktop/native/build.cjs && webpack serve --mode development --progress --config desktop/webpack.config.ts",
     "desktop:serve:quicklook": "webpack serve --mode development --progress --config desktop/webpack.quicklook.config.ts",
     "desktop:start": "electron desktop/.webpack",
     "web:build:dev": "webpack --mode development --progress --config web/webpack.config.ts",
