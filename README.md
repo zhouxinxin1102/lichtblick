@@ -114,6 +114,10 @@ $ LIBGL_ALWAYS_SOFTWARE=1 yarn desktop:start
 
 ## :hammer_and_wrench: Building Lichtblick
 
+Desktop builds automatically fetch and verify [versioned native modules](desktop/native/README.md).
+Editing built-in panels and extensions requires no local Rust toolchain.
+Run `yarn desktop:installer:win` to build and package a Windows x64 installer in one step.
+
 Build the application for production using these commands:
 
 ```sh

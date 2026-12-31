@@ -6,8 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 const { Arch } = require("builder-util");
-const { execFileSync } = require("child_process");
-const fs = require("fs");
+const { prepare } = require("./native/prepare.cjs");
 const path = require("path");
 
 const {
@@ -33,35 +32,9 @@ if (iconDirectory) {
   electronBuilderConfig.win.icon = path.join(icons, "icon.ico");
   electronBuilderConfig.linux.icon = path.join(icons, "icon.png");
 }
-// Build on a matching Linux host. Cross builds can supply the target directory in advance.
+// Resolve the target here as well, including cross-compilation and universal macOS builds.
 electronBuilderConfig.beforePack = async ({ electronPlatformName, arch }) => {
-  const nativeDir = path.join(__dirname, "native/dist", electronPlatformName + "-" + Arch[arch]);
-  const nativeFile = path.join(
-    nativeDir,
-    electronPlatformName === "win32" ? "lichtblick-record.exe" : "lichtblick-record",
-  );
-  if (process.platform === electronPlatformName && process.arch === Arch[arch]) {
-    execFileSync(process.execPath, [path.join(__dirname, "native/build.cjs")], {
-      stdio: "inherit",
-    });
-  }
-  if (!fs.existsSync(nativeFile)) {
-    throw new Error("Missing target NativePlayer: " + nativeFile);
-  }
-  if (electronPlatformName !== "linux") {
-    return;
-  }
-  const target = Arch[arch];
-  const helper = path.join(__dirname, "hevc/dist", "linux-" + target, "decoder");
-  if (!fs.existsSync(helper)) {
-    if (process.platform === "linux" && process.arch === target) {
-      execFileSync("bash", [path.join(__dirname, "hevc/build.sh")], { stdio: "inherit" });
-    } else {
-      console.warn(
-        "No native HEVC helper for linux-" + target + ". Only WebCodecs will be available.",
-      );
-    }
-  }
+  prepare(electronPlatformName + "-" + Arch[arch]);
 };
 electronBuilderConfig.linux.extraResources = [
   { from: path.join(__dirname, "hevc/dist/linux-${arch}"), to: "hevc" },

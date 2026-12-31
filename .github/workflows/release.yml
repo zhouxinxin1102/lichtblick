@@ -19,18 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  players:
-    if: |
-      github.event.pull_request.merged == true &&
-      (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
-    permissions:
-      contents: read
-    uses: ./.github/workflows/native-release.yml
-    with:
-      ref: ${{ github.event.pull_request.merge_commit_sha }}
-
   release:
-    needs: players
     if: |
       github.event.pull_request.merged == true &&
       (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
@@ -127,8 +116,6 @@ jobs:
         run: |
           yarn run desktop:build:prod
           yarn run web:build:prod
-
-      - uses: ./.github/actions/collect-players
 
       - name: Build Windows
         run: yarn run package:win

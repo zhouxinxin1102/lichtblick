@@ -38,15 +38,7 @@ permissions:
   contents: write
 
 jobs:
-  players:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/native-release.yml
-    with:
-      ref: ${{ inputs.branch }}
-
   prerelease:
-    needs: players
     runs-on: macos-latest
 
     steps:
@@ -116,8 +108,6 @@ jobs:
         run: |
           yarn run desktop:build:prod
           yarn run web:build:prod
-
-      - uses: ./.github/actions/collect-players
 
       - name: Build Windows
         run: yarn run package:win --config.extraMetadata.version=${{ env.version }}
