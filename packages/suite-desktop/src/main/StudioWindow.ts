@@ -28,6 +28,7 @@ import { sharedI18nObject as i18n } from "@lichtblick/suite-base/src/i18n";
 import { palette } from "@lichtblick/theme";
 
 import StudioAppUpdater from "./StudioAppUpdater";
+import { WorkbenchTabs } from "./WorkbenchTabs";
 import { registerDesktopMedia } from "./desktopMedia";
 import getDevModeIcon from "./getDevModeIcon";
 import { simulateUserClick } from "./simulateUserClick";
@@ -63,7 +64,7 @@ function getTitleBarOverlayOptions(): TitleBarOverlayOptions {
   return {};
 }
 
-function newStudioWindow(deepLinks: string[] = [], reloadMainWindow: () => void): BrowserWindow {
+function newStudioWindow(reloadMainWindow: () => void): BrowserWindow {
   const { crashReportingEnabled, telemetryEnabled } = getTelemetrySettings();
   const preloadPath = path.join(app.getAppPath(), "main", "preload.js");
 
@@ -90,7 +91,7 @@ function newStudioWindow(deepLinks: string[] = [], reloadMainWindow: () => void)
       additionalArguments: [
         `--allowCrashReporting=${crashReportingEnabled ? "1" : "0"}`,
         `--allowTelemetry=${telemetryEnabled ? "1" : "0"}`,
-        encodeRendererArg("deepLinks", deepLinks),
+        encodeRendererArg("deepLinks", []),
       ],
       // Disable webSecurity in development so we can make XML-RPC calls, load
       // remote data, etc. In production, the app is served from file:// URLs so
@@ -134,6 +135,9 @@ function newStudioWindow(deepLinks: string[] = [], reloadMainWindow: () => void)
   });
 
   registerDesktopMedia(browserWindow, rendererPath);
+  if (windowOptions.webPreferences) {
+    new WorkbenchTabs(browserWindow, rendererPath, windowOptions.webPreferences);
+  }
   browserWindow.webContents.once("dom-ready", () => {
     if (!isProduction) {
       browserWindow.webContents.openDevTools();
@@ -204,7 +208,7 @@ function newStudioWindow(deepLinks: string[] = [], reloadMainWindow: () => void)
 }
 
 function sendNativeAppMenuEvent(event: NativeAppMenuEvent, browserWindow: BrowserWindow) {
-  browserWindow.webContents.send(event);
+  (WorkbenchTabs.forHost(browserWindow)?.activeContents ?? browserWindow.webContents).send(event);
 }
 
 function buildMenu(browserWindow: BrowserWindow): Menu {
@@ -407,6 +411,10 @@ class StudioWindow {
       .loadURL(rendererPath)
       .then(() => {
         log.info("window URL loaded");
+        if (this.#deepLinks.length > 0) {
+          return WorkbenchTabs.forHost(this.#browserWindow)?.open(undefined, this.#deepLinks);
+        }
+        return undefined;
       })
       .catch((err: unknown) => {
         log.error("loadURL error", err);
@@ -441,7 +449,7 @@ class StudioWindow {
   }
 
   #buildBrowserWindow(): [BrowserWindow, Menu] {
-    const browserWindow = newStudioWindow(this.#deepLinks, () => {
+    const browserWindow = newStudioWindow(() => {
       this.#reloadMainWindow();
     });
     const newMenu = buildMenu(browserWindow);

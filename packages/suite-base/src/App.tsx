@@ -24,6 +24,7 @@ import UserProfileLocalStorageProvider from "@lichtblick/suite-base/providers/Us
 import { LayoutLoader } from "@lichtblick/suite-base/services/ILayoutLoader";
 
 import Workspace from "./Workspace";
+import type { WorkbenchOptions } from "./workbench/types";
 import { CustomWindowControlsProps } from "./components/AppBar/CustomWindowControls";
 import { ColorSchemeThemeProvider } from "./components/ColorSchemeThemeProvider";
 import CssBaseline from "./components/CssBaseline";
@@ -45,6 +46,7 @@ import { LaunchPreference } from "./screens/LaunchPreference";
 import { IExtensionLoader } from "./services/extension/IExtensionLoader";
 
 export type AppProps = CustomWindowControlsProps & {
+  workbench?: WorkbenchOptions;
   appConfiguration: IAppConfiguration;
   appParameters: AppParametersInput;
   dataSources: IDataSourceFactory[];
@@ -91,7 +93,7 @@ export function App(props: AppProps): React.JSX.Element {
     <UserScriptStateProvider />,
     <ExtensionMarketplaceProvider />,
     <ExtensionCatalogProvider loaders={extensionLoaders} />,
-    <PlayerManager playerSources={dataSources} />,
+    <PlayerManager playerSources={dataSources} workbench={props.workbench} />,
     <EventsProvider />,
     /* eslint-enable react/jsx-key */
   ];
@@ -148,6 +150,7 @@ export function App(props: AppProps): React.JSX.Element {
                     <Suspense fallback={<></>}>
                       <PanelCatalogProvider>
                         <Workspace
+                          {...(props.workbench ? { workbench: props.workbench } : {})}
                           deepLinks={deepLinks}
                           appBarLeftInset={props.appBarLeftInset}
                           onAppBarDoubleClick={props.onAppBarDoubleClick}

@@ -5,6 +5,25 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import type { ViewerRequest } from "@lichtblick/suite-base/src/workbench/types";
+
+export type WorkbenchTab = { id: number; title: string };
+export type WorkbenchTabsState = { activeId: number; tabs: WorkbenchTab[] };
+export type DesktopViewerRequest = {
+  sourceId: string;
+  args?: Exclude<ViewerRequest["args"], { type: "file" }>;
+  paths?: string[];
+};
+export type DesktopWorkbench = {
+  isViewer: boolean;
+  openViewer: (request: ViewerRequest) => Promise<void>;
+  receiveViewer: () => Promise<ViewerRequest | undefined>;
+  getTabs: () => Promise<WorkbenchTabsState>;
+  activateTab: (id: number) => Promise<void>;
+  closeTab: (id: number) => Promise<void>;
+  onTabsChanged: (handler: (state: WorkbenchTabsState) => void) => UnregisterFn;
+};
+
 // Events that are forwarded from the main process
 export type ForwardedMenuEvent =
   | "open"
@@ -85,6 +104,7 @@ export type LoadedExtension = {
 };
 
 interface Desktop {
+  workbench?: DesktopWorkbench;
   /** https://www.electronjs.org/docs/tutorial/represented-file */
   setRepresentedFilename(path: string | undefined): Promise<void>;
 

@@ -18,6 +18,7 @@ import { IExtensionLoader } from "@lichtblick/suite-base/services/extension/IExt
 
 interface ISharedRootContext {
   deepLinks: readonly string[];
+  enableWorkbench?: boolean;
   appConfiguration?: IAppConfiguration;
   appParameters?: AppParametersInput;
   dataSources: IDataSourceFactory[];

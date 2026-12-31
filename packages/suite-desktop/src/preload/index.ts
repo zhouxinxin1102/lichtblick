@@ -118,7 +118,35 @@ export function main(): void {
     return extensionHandler;
   };
 
+  let viewerRequest:
+    | Promise<import("@lichtblick/suite-base/src/workbench/types").ViewerRequest | undefined>
+    | undefined;
   const desktopBridge: Desktop = {
+    workbench: {
+      isViewer: window.process.argv.includes("--workbenchViewer=1"),
+      async openViewer(request) {
+        if (request.args?.type === "file") {
+          const paths = (request.args.files ?? []).map((file) => webUtils.getPathForFile(file));
+          await ipcRenderer.invoke("workbench:open", { sourceId: request.sourceId, paths });
+        } else {
+          await ipcRenderer.invoke("workbench:open", request);
+        }
+      },
+      receiveViewer: async () => await (viewerRequest ??= ipcRenderer.invoke("workbench:receive")),
+      getTabs: async () => await ipcRenderer.invoke("workbench:get"),
+      activateTab: async (id) => await ipcRenderer.invoke("workbench:activate", id),
+      closeTab: async (id) => await ipcRenderer.invoke("workbench:close", id),
+      onTabsChanged(handler) {
+        const listener = (
+          _event: Electron.IpcRendererEvent,
+          state: import("../common/types").WorkbenchTabsState,
+        ) => handler(state);
+        ipcRenderer.on("workbench:changed", listener);
+        return () => {
+          ipcRenderer.off("workbench:changed", listener);
+        };
+      },
+    },
     addIpcEventListener(eventName: ForwardedWindowEvent, handler: () => void) {
       ipcRenderer.on(eventName, handler);
       return () => {

@@ -28,6 +28,9 @@ import {
   VelodyneDataSourceFactory,
 } from "@lichtblick/suite-base";
 
+import { DesktopTabBar } from "./DesktopTabBar";
+import type { WorkbenchOptions } from "@lichtblick/suite-base/src/workbench/types";
+
 import { DesktopExtensionLoader } from "./services/DesktopExtensionLoader";
 import { DesktopLayoutLoader } from "./services/DesktopLayoutLoader";
 import { NativeAppMenu } from "./services/NativeAppMenu";
@@ -154,8 +157,42 @@ export default function Root(props: RootProps): React.JSX.Element {
     };
   }, []);
 
+  const desktopWorkbench = desktopBridge.workbench;
+  const leftInset = ctxbridge?.platform === "darwin" && !isFullScreen ? 72 : undefined;
+  const workbench = useMemo<WorkbenchOptions | undefined>(
+    () =>
+      desktopWorkbench
+        ? {
+            desktopViewer: desktopWorkbench.isViewer,
+            openViewer: async (request) => {
+              if (request.args?.type === "file" && request.args.handles) {
+                const files = await Promise.all(
+                  request.args.handles.map(async (handle) => await handle.getFile()),
+                );
+                await desktopWorkbench.openViewer({
+                  sourceId: request.sourceId,
+                  args: { type: "file", files },
+                });
+              } else {
+                await desktopWorkbench.openViewer(request);
+              }
+            },
+            receiveViewer: desktopWorkbench.isViewer ? desktopWorkbench.receiveViewer : undefined,
+            tabBar: desktopWorkbench.isViewer ? undefined : (
+              <DesktopTabBar
+                bridge={desktopWorkbench}
+                leftInset={leftInset}
+                onDoubleClick={() => nativeWindow.handleTitleBarDoubleClick()}
+              />
+            ),
+          }
+        : undefined,
+    [desktopWorkbench, leftInset, nativeWindow],
+  );
+
   return (
     <App
+      workbench={workbench}
       appParameters={appParameters}
       deepLinks={deepLinks}
       dataSources={dataSources}
@@ -165,7 +202,7 @@ export default function Root(props: RootProps): React.JSX.Element {
       nativeAppMenu={nativeAppMenu}
       nativeWindow={nativeWindow}
       enableGlobalCss
-      appBarLeftInset={ctxbridge?.platform === "darwin" && !isFullScreen ? 72 : undefined}
+      appBarLeftInset={desktopWorkbench?.isViewer ? undefined : leftInset}
       onAppBarDoubleClick={() => {
         nativeWindow.handleTitleBarDoubleClick();
       }}

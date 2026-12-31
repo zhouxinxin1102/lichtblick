@@ -35,6 +35,7 @@ export function SharedRoot(
     deepLinks,
     enableGlobalCss = false,
     enableLaunchPreferenceScreen,
+    enableWorkbench,
     extensionLoaders,
     extraProviders,
   } = props;
@@ -49,6 +50,7 @@ export function SharedRoot(
       dataSources,
       deepLinks,
       enableLaunchPreferenceScreen,
+      enableWorkbench,
       extensionLoaders,
       extraProviders,
       onAppBarDoubleClick,
@@ -62,6 +64,7 @@ export function SharedRoot(
       dataSources,
       deepLinks,
       enableLaunchPreferenceScreen,
+      enableWorkbench,
       extensionLoaders,
       extraProviders,
       onAppBarDoubleClick,

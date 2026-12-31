@@ -11,7 +11,11 @@ import { CurrentLayoutLocalStorageSyncAdapter } from "@lichtblick/suite-base/com
 import { URLStateSyncAdapter } from "@lichtblick/suite-base/components/URLStateSyncAdapter";
 import { useAppContext } from "@lichtblick/suite-base/context/AppContext";
 
-export function SyncAdapters(): React.JSX.Element {
+export function SyncAdapters({
+  isolatedLayout = false,
+}: {
+  isolatedLayout?: boolean;
+} = {}): React.JSX.Element {
   // Sync adapters from app context override any local sync adapters
   const { syncAdapters } = useAppContext();
 
@@ -23,8 +27,8 @@ export function SyncAdapters(): React.JSX.Element {
     return (
       <>
         <URLStateSyncAdapter />
-        <CurrentLayoutLocalStorageSyncAdapter />
+        {!isolatedLayout && <CurrentLayoutLocalStorageSyncAdapter />}
       </>
     );
-  }, [syncAdapters]);
+  }, [syncAdapters, isolatedLayout]);
 }

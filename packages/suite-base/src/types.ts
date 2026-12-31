@@ -8,7 +8,10 @@ import { SidebarItemKey } from "@lichtblick/suite-base/context/Workspace/Workspa
 
 export type InjectedSidebarItem = [SidebarItemKey, SidebarItem];
 
+import type { WorkbenchOptions } from "./workbench/types";
+
 export type WorkspaceProps = CustomWindowControlsProps & {
+  workbench?: WorkbenchOptions;
   deepLinks?: readonly string[];
   appBarLeftInset?: number;
   onAppBarDoubleClick?: () => void;

@@ -102,6 +102,9 @@ import useBroadcast from "@lichtblick/suite-base/util/broadcast/useBroadcast";
 import isDesktopApp from "@lichtblick/suite-base/util/isDesktopApp";
 
 import { useWorkspaceActions } from "./context/Workspace/useWorkspaceActions";
+import { isViewerPage } from "./workbench/routes";
+import { WorkbenchConsole } from "./workbench/WorkbenchConsole";
+import { ViewerLayoutSave } from "./workbench/ViewerLayoutSave";
 import { severityToBadgeColor } from "./utils";
 
 const log = Logger.getLogger(__filename);
@@ -139,12 +142,12 @@ const selectWorkspaceRightSidebarItem = (store: WorkspaceContextStore) => store.
 const selectWorkspaceRightSidebarOpen = (store: WorkspaceContextStore) => store.sidebars.right.open;
 const selectWorkspaceRightSidebarSize = (store: WorkspaceContextStore) => store.sidebars.right.size;
 
-function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
+function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): React.JSX.Element {
   const { t } = useTranslation("workspace");
   const { PerformanceSidebarComponent } = useAppContext();
   const { classes } = useStyles();
   const containerRef = useRef<HTMLDivElement>(ReactNull);
-  const { availableSources, selectSource } = usePlayerSelection();
+  const { availableSources, selectSource, selectSourceInCurrentPage } = usePlayerSelection();
   const playerPresence = useMessagePipeline(selectPlayerPresence);
   const { alertCount, highestSeverity } = useAlertCount();
 
@@ -180,11 +183,21 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
     playerEvents: { play, pause },
   });
 
-  // Store stable reference to avoid re-running effects unnecessarily
-  const handleFilesRef = useRef<typeof handleFiles>(handleFiles);
+  const { handleFiles: handleNativeFiles } = useHandleFiles({
+    availableSources,
+    selectSource: props.workbench?.desktopViewer
+      ? (selectSourceInCurrentPage ?? selectSource)
+      : selectSource,
+    isPlaying,
+    playerEvents: { play, pause },
+  });
+  const nativeFilesRef = useRef(handleNativeFiles);
+  const consumedNativeStartup = useRef(false);
+  const handleFilesRef = useRef(handleFiles);
   useLayoutEffect(() => {
+    nativeFilesRef.current = handleNativeFiles;
     handleFilesRef.current = handleFiles;
-  }, [handleFiles]);
+  }, [handleNativeFiles, handleFiles]);
 
   // file types we support for drag/drop
   const allowedDropExtensions = useMemo(() => {
@@ -249,12 +262,12 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
   const filesToOpen = useElectronFilesToOpen();
 
   useEffect(() => {
-    handleFilesRef.current = handleFiles;
-  }, [handleFiles]);
-
-  useEffect(() => {
     if (filesToOpen && filesToOpen.length > 0) {
-      void handleFilesRef.current(Array.from(filesToOpen));
+      const handler = consumedNativeStartup.current
+        ? handleFilesRef.current
+        : nativeFilesRef.current;
+      consumedNativeStartup.current = true;
+      void handler(Array.from(filesToOpen));
     }
   }, [filesToOpen]);
 
@@ -724,15 +737,31 @@ function WorkspaceContent(props: WorkspaceProps): React.JSX.Element {
     playUntil,
   });
 
+  if (!props.viewerPage) {
+    return (
+      <PanelStateContextProvider>
+        {dataSourceDialog.open && <DataSourceDialog />}
+        <DocumentDropListener onDrop={dropHandler} allowedExtensions={allowedDropExtensions} />
+        <KeyListener global keyDownHandlers={keyDownHandlers} />
+        <div className={classes.container} ref={containerRef} tabIndex={0}>
+          {props.workbench?.tabBar ?? appBar}
+          <WorkbenchConsole />
+        </div>
+        <WorkspaceDialogs />
+      </PanelStateContextProvider>
+    );
+  }
+
   return (
     <PanelStateContextProvider>
       {dataSourceDialog.open && <DataSourceDialog />}
       <DocumentDropListener onDrop={dropHandler} allowedExtensions={allowedDropExtensions} />
-      <SyncAdapters />
+      <SyncAdapters isolatedLayout={props.workbench != undefined} />
       <SemanticLayerSync />
       <KeyListener global keyDownHandlers={keyDownHandlers} />
       <div className={classes.container} ref={containerRef} tabIndex={0}>
         {appBar}
+        {props.workbench && <ViewerLayoutSave />}
         <Sidebars
           selectedKey=""
           onSelectKey={() => {}}
@@ -783,8 +812,13 @@ export default function Workspace(props: WorkspaceProps): React.JSX.Element {
 
   const isPlayerPresent = useMessagePipeline(selectPlayerIsPresent);
 
+  const [viewerPage] = useState(
+    () => !props.workbench || isViewerPage(new URL(window.location.href), props.deepLinks),
+  );
   const initialItem: undefined | DataSourceDialogItem =
-    isPlayerPresent || !showOpenDialogOnStartup ? undefined : "start";
+    isPlayerPresent || !showOpenDialogOnStartup || props.workbench != undefined
+      ? undefined
+      : "start";
 
   const initialState: Pick<WorkspaceContextStore, "dialogs"> = {
     dialogs: {
@@ -806,7 +840,7 @@ export default function Workspace(props: WorkspaceProps): React.JSX.Element {
       workspaceStoreCreator={workspaceStoreCreator}
       disablePersistenceForStorybook={props.disablePersistenceForStorybook}
     >
-      <WorkspaceContent {...props} />
+      <WorkspaceContent {...props} viewerPage={viewerPage} />
     </WorkspaceContextProvider>
   );
 }

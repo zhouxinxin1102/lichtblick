@@ -27,6 +27,7 @@ import TimelineInteractionStateProvider from "@lichtblick/suite-base/providers/T
 import UserProfileLocalStorageProvider from "@lichtblick/suite-base/providers/UserProfileLocalStorageProvider";
 
 import Workspace from "./Workspace";
+import { webWorkbench } from "./workbench/webViewer";
 import DocumentTitleAdapter from "./components/DocumentTitleAdapter";
 import MultiProvider from "./components/MultiProvider";
 import PlayerManager from "./components/PlayerManager";
@@ -57,6 +58,7 @@ export function StudioApp(): React.JSX.Element {
     nativeWindow,
     deepLinks,
     enableLaunchPreferenceScreen,
+    enableWorkbench,
     extraProviders,
     appBarLeftInset,
     customWindowControlProps,
@@ -70,7 +72,10 @@ export function StudioApp(): React.JSX.Element {
     <ExtensionMarketplaceProvider />,
     <ExtensionCatalogProvider loaders={extensionLoaders} />,
     <UserScriptStateProvider />,
-    <PlayerManager playerSources={dataSources} />,
+    <PlayerManager
+      playerSources={dataSources}
+      workbench={enableWorkbench ? webWorkbench : undefined}
+    />,
     <EventsProvider />,
     /* eslint-enable react/jsx-key */
   ];
@@ -146,6 +151,7 @@ export function StudioApp(): React.JSX.Element {
           <Suspense fallback={<></>}>
             <PanelCatalogProvider>
               <Workspace
+                {...(enableWorkbench ? { workbench: webWorkbench } : {})}
                 deepLinks={deepLinks}
                 appBarLeftInset={appBarLeftInset}
                 onAppBarDoubleClick={onAppBarDoubleClick}

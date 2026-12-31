@@ -14,6 +14,7 @@
 //   found at http://www.apache.org/licenses/LICENSE-2.0
 //   You may not use this file except in compliance with the License.
 
+import { Button } from "@mui/material";
 import { useSnackbar } from "notistack";
 import {
   PropsWithChildren,
@@ -26,6 +27,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { useLatest, useMountedState } from "react-use";
 
 import { useWarnImmediateReRender } from "@lichtblick/hooks";
@@ -64,10 +66,14 @@ import { Player } from "@lichtblick/suite-base/players/types";
 import { UserScripts } from "@lichtblick/suite-base/types/panels";
 import { mergeMultipleFileNames } from "@lichtblick/suite-base/util/mergeMultipleFileName";
 
+import type { WorkbenchOptions } from "@lichtblick/suite-base/workbench/types";
+import { ViewerPopupBlockedError } from "@lichtblick/suite-base/workbench/webViewer";
+
 const log = Logger.getLogger(__filename);
 
 type PlayerManagerProps = {
   playerSources: readonly IDataSourceFactory[];
+  workbench?: WorkbenchOptions;
 };
 
 const EMPTY_USER_NODES: UserScripts = Object.freeze({});
@@ -344,12 +350,84 @@ export default function PlayerManager(
     ],
   );
 
+  const { t } = useTranslation("workspace");
+  const openViewer = props.workbench?.openViewer;
+  const receiveViewer = props.workbench?.receiveViewer;
+  const openSource = useCallback(
+    async (sourceId: string, args?: DataSourceArgs) => {
+      if (!openViewer || (args?.type === "connection" && args.fromUrl === true)) {
+        await selectSource(sourceId, args);
+        return;
+      }
+      const request = { sourceId, args };
+      const launch = async () => {
+        await openViewer(request);
+        if (args?.type === "file" && args.handles?.length) {
+          addRecent({
+            type: "file",
+            sourceId,
+            title: mergeMultipleFileNames(args.handles.map((handle) => handle.name)),
+            handles: args.handles,
+          });
+        }
+      };
+      try {
+        await launch();
+      } catch (error) {
+        if (error instanceof ViewerPopupBlockedError) {
+          enqueueSnackbar(t("viewerPopupBlocked"), {
+            variant: "warning",
+            action: (
+              <Button
+                color="inherit"
+                onClick={() => {
+                  void launch().catch(() => {
+                    enqueueSnackbar(t("viewerOpenFailed"), { variant: "error" });
+                  });
+                }}
+              >
+                {t("retryViewer")}
+              </Button>
+            ),
+          });
+        } else {
+          enqueueSnackbar(t("viewerOpenFailed"), { variant: "error" });
+        }
+      }
+    },
+    [addRecent, enqueueSnackbar, openViewer, selectSource, t],
+  );
+
+  const selectSourceRef = useLatest(selectSource);
+  const receivedViewer = useRef(false);
+  useEffect(() => {
+    if (!receiveViewer) {
+      return;
+    }
+    let active = true;
+    void receiveViewer()
+      .then((request) => {
+        if (active && request && !receivedViewer.current) {
+          receivedViewer.current = true;
+          void selectSourceRef.current(request.sourceId, request.args);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          enqueueSnackbar(t("viewerOpenFailed"), { variant: "error" });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [receiveViewer, selectSourceRef, enqueueSnackbar, t]);
+
   // Select a recent entry by id
   // necessary to pull out callback creation to avoid capturing the initial player in closure context
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const selectRecent = useCallback(
-    createSelectRecentCallback(recents, selectSource, enqueueSnackbar),
-    [recents, enqueueSnackbar, selectSource],
+    createSelectRecentCallback(recents, openSource, enqueueSnackbar),
+    [recents, enqueueSnackbar, openSource],
   );
 
   // Make a RecentSources array for the PlayerSelectionContext
@@ -360,7 +438,8 @@ export default function PlayerManager(
   }, [recents]);
 
   const value: PlayerSelection = {
-    selectSource,
+    selectSource: openSource,
+    selectSourceInCurrentPage: selectSource,
     selectRecent,
     selectedSource,
     availableSources: playerSources,
