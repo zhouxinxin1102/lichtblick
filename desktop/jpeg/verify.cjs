@@ -5,7 +5,7 @@ const path = require("node:path");
 const fixture = require("./fixture.json");
 
 const target = process.argv[2] ?? process.platform + "-" + process.arch;
-const dir = path.join(__dirname, "dist", target);
+const dir = process.argv[3] ?? path.join(__dirname, "dist", target);
 const extension = target.startsWith("win32-") ? ".exe" : "";
 const run = (binary, args, input) =>
   execFileSync(path.join(dir, binary + extension), args, {
