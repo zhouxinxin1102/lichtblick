@@ -78,13 +78,30 @@ transport, the renderer attempts one restart per player, restoring subscriptions
 time and speed. In-flight reads finish before the next request. Superseded
 seek replies are discarded before unpacking.
 
-On Linux, Electron passes a private unlinked tmpfs file as fd 3 (slot v1).
-For packets of at least 64 KiB the high bit of the stdout length indicates
-that the remaining packet is in the slot at offset zero. The main process
-takes a snapshot before sending the next command. Each session has one
-slot of at most 128 MiB. Small packets, unavailable slots, write failures
-and other platforms use the pipe. Set LICHTBLICK_RECORD_TRANSPORT=pipe to
-disable the slot. The renderer still receives a copy over Electron IPC.
+## Shared transport
+
+Each session owns one slot. Linux uses an unlinked tmpfs file (fd 3, up to
+128 MiB). Windows uses a randomly named, pagefile-backed 32 MiB mapping
+and a read-only Node-API reader built by Cargo as `record_slot.node`.
+The high bit of the stdout length indicates a complete slot at offset zero.
+Small packets under 64 KiB, packets exceeding the slot, creation failures
+and unsupported platforms use the pipe. Set `LICHTBLICK_RECORD_TRANSPORT=pipe`
+before launching to disable shared transport.
+
+For eligible playback and history packets, main sends a descriptor to the
+isolated preload. Preload reads once into V8-owned memory and acknowledges
+the specific lease before the next write. A missing acknowledgement closes
+the session after 30 seconds. A failed preload read requests a main-process
+snapshot and disables direct reads for that session. Initialization and
+Linux playback with an active FFmpeg decoder use the main snapshot path.
+
+Preload transfers the ArrayBuffer to the page via a one-shot MessagePort.
+Only the requesting page has the transfer secret. No native handle, path or
+mapping name goes to the page. A sole large binary field uses a typed view.
+Small or multiple fields are copied independently so transferring one cannot
+detach sibling messages. The V8 buffer can outlive a seek or player close.
+There is still one native-to-V8 copy. The renderer never wraps an external
+pointer as an ArrayBuffer.
 
 For playback packets up to 16 MiB, the main process can retain the latest
 snapshot. Unmodified binary fields of at least 4 KiB can reference that

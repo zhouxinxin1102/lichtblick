@@ -54,6 +54,22 @@ async function run(mode) {
       assert.equal(session.getSharedBytes(), 0);
     } else if (["linux", "win32"].includes(process.platform)) {
       assert.equal(session.getSharedBytes(), raw.length + decoded.length);
+      let lease;
+      const direct = await session.request(JSON.stringify(range), (_, size, key) => {
+        lease = { size, key };
+      });
+      assert.equal(direct.length, 0);
+      assert.equal(lease.size, decoded.length);
+      const queued = read({ ...range, format: "protobuf" });
+      await assert.rejects(session.release("stale", "read"), /Expired/);
+      const recovered = await session.release(lease.key, "fallback");
+      assert.deepEqual(recovered, decoded);
+      assert.deepEqual(await queued, raw);
+      await assert.rejects(session.release(lease.key, "read"), /Expired/);
+      const inline = await session.request(JSON.stringify(range), () => {
+        assert.fail("Direct reads must stay disabled after a failed mapping");
+      });
+      assert.deepEqual(inline, decoded);
     }
     return { raw, decoded };
   } finally {
