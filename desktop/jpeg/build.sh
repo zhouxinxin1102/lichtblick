@@ -15,11 +15,12 @@ mkdir -p "$out"
 url=https://deb.debian.org/debian/pool/main/f/ffmpeg/ffmpeg_7.1.5.orig.tar.xz
 curl --fail --location --retry 3 "$url" -o "$src/source.tar.xz"
 hash="de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f"
-if command -v sha256sum >/dev/null; then
-  echo "$hash  $src/source.tar.xz" | sha256sum -c
+if [[ "$target" == darwin-* ]]; then
+  actual="$(shasum -a 256 "$src/source.tar.xz" | awk '{print $1}')"
 else
-  echo "$hash  $src/source.tar.xz" | shasum -a 256 -c
+  actual="$(sha256sum "$src/source.tar.xz" | awk '{print $1}')"
 fi
+[[ "$actual" == "$hash" ]] || { echo "FFmpeg source SHA-256 mismatch" >&2; exit 1; }
 tar -xf "$src/source.tar.xz" -C "$src" --strip-components=1
 extra=()
 ext=""
