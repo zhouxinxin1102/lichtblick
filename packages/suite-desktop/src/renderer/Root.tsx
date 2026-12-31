@@ -10,6 +10,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   App,
   AppSetting,
+  DesktopTabBar,
+  WorkbenchOptions,
   FoxgloveWebSocketDataSourceFactory,
   IAppConfiguration,
   IDataSourceFactory,
@@ -27,9 +29,6 @@ import {
   UlogLocalDataSourceFactory,
   VelodyneDataSourceFactory,
 } from "@lichtblick/suite-base";
-
-import { DesktopTabBar } from "@lichtblick/suite-base/src/workbench/DesktopTabBar";
-import type { WorkbenchOptions } from "@lichtblick/suite-base/src/workbench/types";
 
 import { DesktopExtensionLoader } from "./services/DesktopExtensionLoader";
 import { DesktopLayoutLoader } from "./services/DesktopLayoutLoader";
