@@ -8,10 +8,6 @@ export type JpegCodec = "h264" | "hevc";
 
 /** Results are indexed by input packet, never by presentation order. */
 export type JpegDecodeBridge = {
-  decode: (
-    id: string,
-    codec: JpegCodec,
-    packets: Uint8Array[],
-  ) => Promise<Uint8Array[]>;
+  decode: (id: string, codec: JpegCodec, packets: Uint8Array[]) => Promise<Uint8Array[]>;
   cancel: (id: string) => Promise<void>;
 };

@@ -62,8 +62,11 @@ export class H265 {
 
   public static IsIdr(data: Uint8Array): boolean {
     const annexBData = H265.ToAnnexB(data);
-    return annexBData != undefined && [...H265.Nalus(annexBData)].some(
-      (nalu) => nalu.type === H265NaluType.IDR_W_RADL || nalu.type === H265NaluType.IDR_N_LP,
+    return (
+      annexBData != undefined &&
+      [...H265.Nalus(annexBData)].some(
+        (nalu) => nalu.type === H265NaluType.IDR_W_RADL || nalu.type === H265NaluType.IDR_N_LP,
+      )
     );
   }
 
