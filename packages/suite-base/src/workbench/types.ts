@@ -19,6 +19,8 @@ export type WorkbenchOptions = {
   openNativeRecent?: (id: string) => Promise<void>;
   subscribeNativeRecents?: (listener: () => void) => () => void;
   openViewer: (request: ViewerRequest) => Promise<void>;
+  // Web local files must stay in the document that received their file access.
+  enterLocalFileViewer?: () => void;
   receiveViewer?: () => Promise<ViewerRequest | undefined>;
   // Desktop supplies its native tab strip only to the host page.
   tabBar?: React.JSX.Element;

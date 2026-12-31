@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { Fragment, Suspense, useEffect, useMemo } from "react";
+import { Fragment, Suspense, useEffect, useMemo, useState } from "react";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
 
@@ -27,7 +27,7 @@ import TimelineInteractionStateProvider from "@lichtblick/suite-base/providers/T
 import UserProfileLocalStorageProvider from "@lichtblick/suite-base/providers/UserProfileLocalStorageProvider";
 
 import Workspace from "./Workspace";
-import { isViewerPage } from "./workbench/routes";
+import { useViewerPage } from "./workbench/useViewerPage";
 import { webWorkbench } from "./workbench/webViewer";
 import DocumentTitleAdapter from "./components/DocumentTitleAdapter";
 import MultiProvider from "./components/MultiProvider";
@@ -67,6 +67,15 @@ export function StudioApp(): React.JSX.Element {
     AppBarComponent,
   } = useSharedRootContext();
 
+  const viewerPage = useViewerPage(enableWorkbench ? webWorkbench : undefined, deepLinks);
+  // Keep the startup wrapper mounted across the Web console -> local Viewer transition.
+  const [MaybeLaunchPreference] = useState(() =>
+    enableLaunchPreferenceScreen === true &&
+    !(enableWorkbench && window.location.hash === "#/viewer")
+      ? LaunchPreference
+      : Fragment,
+  );
+
   const providers = [
     /* eslint-disable react/jsx-key */
     <TimelineInteractionStateProvider />,
@@ -96,11 +105,7 @@ export function StudioApp(): React.JSX.Element {
   // Alerts provider also must come before other, dependent contexts.
   providers.unshift(<AlertsContextProvider />);
   providers.unshift(
-    <CurrentLayoutProvider
-      isolatedDraft={
-        enableWorkbench === true && isViewerPage(new URL(window.location.href), deepLinks)
-      }
-    />,
+    <CurrentLayoutProvider isolatedDraft={enableWorkbench === true && viewerPage} />,
   );
   providers.unshift(<LayoutManagerProvider />);
   // The layout manager stores favorites in the user profile, so it is nested inside it.
@@ -109,11 +114,6 @@ export function StudioApp(): React.JSX.Element {
   const layoutStorage = useMemo(() => new IdbLayoutStorage(), []);
 
   providers.unshift(<LayoutStorageContext.Provider value={layoutStorage} />);
-  const MaybeLaunchPreference =
-    enableLaunchPreferenceScreen === true &&
-    !(enableWorkbench && window.location.hash === "#/viewer")
-      ? LaunchPreference
-      : Fragment;
 
   const url = new URL(window.location.href);
   const workspace = url.searchParams.get("workspace");
