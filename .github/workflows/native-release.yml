@@ -1,11 +1,15 @@
-name: NativePlayer release binaries
+name: Publish desktop native modules
 
 on:
-  workflow_call:
+  workflow_dispatch:
     inputs:
-      ref:
-        type: string
+      tag:
+        description: New immutable native release tag (native-vX.Y.Z)
         required: true
+        type: string
+  push:
+    branches: [feature/native-prebuild]
+    paths: [.github/workflows/native-release.yml]
 
 permissions:
   contents: read
@@ -13,6 +17,7 @@ permissions:
 jobs:
   binaries:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, target: win32-x64 }
@@ -25,16 +30,54 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: rustup default stable
+      - run: cargo test --locked --manifest-path desktop/native/Cargo.toml
       - run: node desktop/native/build.cjs
+      - name: Build Linux HEVC with notices and source
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nasm
+          JOBS=4 bash desktop/hevc/build.sh
+      - name: Archive native modules
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir bundle
+          cp -R "desktop/native/dist/$TARGET" bundle/native
+          if [[ "$TARGET" == linux-* ]]; then
+            cp -R "desktop/hevc/dist/$TARGET" bundle/hevc
+          fi
+          tar -czf "$TARGET.tar.gz" -C bundle .
       - uses: actions/upload-artifact@v7
         with:
-          name: player-${{ matrix.target }}
-          path: desktop/native/dist/${{ matrix.target }}
+          name: native-${{ matrix.target }}
+          path: ${{ matrix.target }}.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          merge-multiple: true
+      - name: Publish new native version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'native-v1.0.0' }}
+        run: |
+          [[ "$TAG" =~ ^native-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum *.tar.gz | tee SHA256SUMS
+          gh release create "$TAG" *.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "$TAG" \
+            --notes "NativePlayer binaries for desktop builds. Linux bundles include FFmpeg source and licensing information. Source commit: $GITHUB_SHA."
