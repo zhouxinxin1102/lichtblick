@@ -100,7 +100,7 @@ import useBroadcast from "@lichtblick/suite-base/util/broadcast/useBroadcast";
 import isDesktopApp from "@lichtblick/suite-base/util/isDesktopApp";
 
 import { useWorkspaceActions } from "./context/Workspace/useWorkspaceActions";
-import { isViewerPage } from "./workbench/routes";
+import { useViewerPage } from "./workbench/useViewerPage";
 import { WorkbenchConsole } from "./workbench/WorkbenchConsole";
 import { ViewerLayoutSave } from "./workbench/ViewerLayoutSave";
 import { severityToBadgeColor } from "./utils";
@@ -806,9 +806,7 @@ export default function Workspace(props: WorkspaceProps): React.JSX.Element {
 
   const isPlayerPresent = useMessagePipeline(selectPlayerIsPresent);
 
-  const [viewerPage] = useState(
-    () => !props.workbench || isViewerPage(new URL(window.location.href), props.deepLinks),
-  );
+  const viewerPage = useViewerPage(props.workbench, props.deepLinks);
   const initialItem: undefined | DataSourceDialogItem =
     isPlayerPresent || !showOpenDialogOnStartup || props.workbench != undefined
       ? undefined

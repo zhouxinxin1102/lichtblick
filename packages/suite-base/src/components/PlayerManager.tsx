@@ -353,10 +353,16 @@ export default function PlayerManager(
   const { t } = useTranslation("workspace");
   const openViewer = props.workbench?.openViewer;
   const receiveViewer = props.workbench?.receiveViewer;
+  const enterLocalFileViewer = props.workbench?.enterLocalFileViewer;
   const nativeRecents =
     props.workbench?.listNativeRecents != undefined || props.workbench?.desktopViewer === true;
   const openSource = useCallback(
     async (sourceId: string, args?: DataSourceArgs) => {
+      if (args?.type === "file" && enterLocalFileViewer) {
+        enterLocalFileViewer();
+        await selectSource(sourceId, args);
+        return;
+      }
       if (!openViewer || (args?.type === "connection" && args.fromUrl === true)) {
         await selectSource(sourceId, args);
         return;
@@ -397,7 +403,7 @@ export default function PlayerManager(
         }
       }
     },
-    [addRecent, enqueueSnackbar, nativeRecents, openViewer, selectSource, t],
+    [addRecent, enqueueSnackbar, enterLocalFileViewer, nativeRecents, openViewer, selectSource, t],
   );
 
   const selectSourceRef = useLatest(selectSource);

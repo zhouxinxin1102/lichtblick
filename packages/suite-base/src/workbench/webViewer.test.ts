@@ -7,7 +7,15 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { openWebViewer, receiveWebViewer, ViewerPopupBlockedError } from "./webViewer";
+import { act, renderHook } from "@testing-library/react";
+
+import { useViewerPage } from "./useViewerPage";
+import {
+  openWebViewer,
+  receiveWebViewer,
+  ViewerPopupBlockedError,
+  webWorkbench,
+} from "./webViewer";
 
 describe("Viewer handoff", () => {
   afterEach(() => {
@@ -51,6 +59,30 @@ describe("Viewer handoff", () => {
       { type: "lichtblick-viewer-request", id, request },
       url.origin,
     );
+  });
+
+  it("enters the Viewer in the current Web document without opening another tab", () => {
+    window.history.replaceState({ existing: true }, "", "/?workspace=team#/console/recent");
+    const open = jest.spyOn(window, "open");
+    const { result } = renderHook(() => useViewerPage(webWorkbench));
+    expect(result.current).toBe(false);
+
+    act(() => webWorkbench.enterLocalFileViewer!());
+
+    expect(result.current).toBe(true);
+    expect(window.location.hash).toBe("#/viewer");
+    expect(window.location.search).toBe("?workspace=team");
+    expect(window.history.state).toEqual({ existing: true });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("does not change Desktop console routing", () => {
+    window.history.replaceState(undefined, "", "/#/console");
+    const { result } = renderHook(() => useViewerPage({ openViewer: jest.fn() }));
+
+    act(() => webWorkbench.enterLocalFileViewer!());
+
+    expect(result.current).toBe(false);
   });
 
   it("reports a blocked popup", async () => {

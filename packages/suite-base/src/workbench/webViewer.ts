@@ -103,7 +103,23 @@ export function receiveWebViewer(): Promise<ViewerRequest | undefined> {
   }));
 }
 
+// Switch routes without reloading the document or transferring local file access to another tab.
+export function enterLocalFileViewer(): void {
+  const current = new URL(window.location.href);
+  const url = viewerUrl(current);
+  window.history.replaceState(window.history.state, "", url.href);
+  if (current.hash !== url.hash) {
+    window.dispatchEvent(
+      new HashChangeEvent("hashchange", {
+        oldURL: current.href,
+        newURL: url.href,
+      }),
+    );
+  }
+}
+
 export const webWorkbench: WorkbenchOptions = {
   openViewer: openWebViewer,
+  enterLocalFileViewer,
   receiveViewer: receiveWebViewer,
 };
