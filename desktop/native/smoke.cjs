@@ -187,6 +187,7 @@ async function smoke() {
           label: seek.activeData.messages.at(-1).message.label,
           bigint: typeof seek.activeData.messages[0].message.count,
           speed: stopped.activeData.speed,
+          noCacheBar: states.every((s) => s.progress.fullyLoadedFractionRanges == undefined),
           noBlocks: states.every((s) => s.progress.messageCache == null),
         };
       } finally {
@@ -204,6 +205,7 @@ async function smoke() {
         label: "point-5",
         bigint: "bigint",
         speed: 2,
+        noCacheBar: true,
         noBlocks: true,
       },
     );
