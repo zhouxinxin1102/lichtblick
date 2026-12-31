@@ -7,9 +7,10 @@
 
 import { randomUUID } from "crypto";
 import { BrowserWindow, IpcMainInvokeEvent, app, dialog } from "electron";
-import { realpath } from "fs/promises";
+import { realpath, stat } from "fs/promises";
 import path from "path";
 
+import { NativeRecordProcess } from "./NativeRecordProcess";
 import { HevcDecoder } from "./hevcDecoder";
 import injectFilesToOpen from "./injectFilesToOpen";
 import { listMedia, resolveMediaFile } from "./mediaFiles";
@@ -17,8 +18,15 @@ import { listMedia, resolveMediaFile } from "./mediaFiles";
 export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
   const contents = win.webContents;
   const sessions = new Map<string, HevcDecoder>();
+  const records = new Map<string, NativeRecordProcess>();
+  let generation = 0;
   let grant: { root: string; id: string } | undefined;
   function reset() {
+    ++generation;
+    for (const session of records.values()) {
+      session.close();
+    }
+    records.clear();
     grant = undefined;
     for (const decoder of sessions.values()) {
       decoder.close();
@@ -39,6 +47,62 @@ export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
       throw new Error("Access denied");
     }
   }
+  contents.ipc.handle("record:start", async (event, id: string, files: string[]) => {
+    check(event);
+    const epoch = generation;
+    if (
+      typeof id !== "string" ||
+      id.length > 64 ||
+      !Array.isArray(files) ||
+      files.length === 0 ||
+      files.length > 512
+    ) {
+      throw new Error("Invalid Record session");
+    }
+    for (const file of files) {
+      if (
+        typeof file !== "string" ||
+        !path.isAbsolute(file) ||
+        !/\.record(?:\.\d+(?:\.\d{14})?)?$/i.test(file) ||
+        !(await stat(file)).isFile()
+      ) {
+        throw new Error(
+          "Open a local Record by dragging it into the window or using the folder browser",
+        );
+      }
+    }
+    check(event);
+    if (epoch !== generation || records.has(id) || records.size >= 4) {
+      throw new Error("Stale or duplicate Record session");
+    }
+    const dir = app.isPackaged
+      ? path.join(process.resourcesPath, "native")
+      : path.join(app.getAppPath(), "../native/dist", process.platform + "-" + process.arch);
+    const session = new NativeRecordProcess(
+      path.join(dir, process.platform === "win32" ? "lichtblick-record.exe" : "lichtblick-record"),
+      files,
+    );
+    records.set(id, session);
+    return await session.request();
+  });
+  contents.ipc.handle("record:request", async (event, id: string, command: string) => {
+    check(event);
+    const session = records.get(id);
+    if (
+      !session ||
+      typeof command !== "string" ||
+      command.length > 1024 * 1024 ||
+      /[\r\n]/.test(command)
+    ) {
+      throw new Error("Invalid Record request");
+    }
+    return await session.request(command);
+  });
+  contents.ipc.handle("record:close", (event, id: string) => {
+    check(event);
+    records.get(id)?.close();
+    records.delete(id);
+  });
   contents.ipc.handle("media:choose", async (event) => {
     check(event);
     const result = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });

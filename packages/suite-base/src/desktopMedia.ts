@@ -9,6 +9,9 @@ export type DirectoryGrant = { id: string; name: string };
 export type MediaEntry = { name: string; directory: boolean };
 
 export type DesktopMedia = {
+  startRecord: (id: string, files: File[]) => Promise<Uint8Array>;
+  requestRecord: (id: string, command: string) => Promise<Uint8Array>;
+  closeRecord: (id: string) => Promise<void>;
   choose: () => Promise<DirectoryGrant | undefined>;
   list: (id: string, parts: string[]) => Promise<MediaEntry[]>;
   open: (id: string, parts: string[]) => Promise<void>;

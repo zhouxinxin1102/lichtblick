@@ -35,6 +35,19 @@ if (iconDirectory) {
 }
 // Build on a matching Linux host. Cross builds can supply the target directory in advance.
 electronBuilderConfig.beforePack = async ({ electronPlatformName, arch }) => {
+  const nativeDir = path.join(__dirname, "native/dist", electronPlatformName + "-" + Arch[arch]);
+  const nativeFile = path.join(
+    nativeDir,
+    electronPlatformName === "win32" ? "lichtblick-record.exe" : "lichtblick-record",
+  );
+  if (process.platform === electronPlatformName && process.arch === Arch[arch]) {
+    execFileSync(process.execPath, [path.join(__dirname, "native/build.cjs")], {
+      stdio: "inherit",
+    });
+  }
+  if (!fs.existsSync(nativeFile)) {
+    throw new Error("Missing target NativePlayer: " + nativeFile);
+  }
   if (electronPlatformName !== "linux") {
     return;
   }
@@ -53,4 +66,16 @@ electronBuilderConfig.beforePack = async ({ electronPlatformName, arch }) => {
 electronBuilderConfig.linux.extraResources = [
   { from: path.join(__dirname, "hevc/dist/linux-${arch}"), to: "hevc" },
 ];
+for (const [key, platform] of [
+  ["linux", "linux"],
+  ["mac", "darwin"],
+  ["win", "win32"],
+]) {
+  const settings = (electronBuilderConfig[key] ??= {});
+  settings.extraResources ??= [];
+  settings.extraResources.push({
+    from: path.join(__dirname, "native/dist", platform + "-${arch}"),
+    to: "native",
+  });
+}
 module.exports = electronBuilderConfig;

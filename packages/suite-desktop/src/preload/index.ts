@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import os from "os";
 import { join as pathJoin } from "path";
 
@@ -233,6 +233,14 @@ export function main(): void {
   contextBridge.exposeInMainWorld("storageBridge", storageBridge);
   contextBridge.exposeInMainWorld("desktopBridge", desktopBridge);
   const media: DesktopMedia = {
+    startRecord: async (id, files) =>
+      await ipcRenderer.invoke(
+        "record:start",
+        id,
+        files.map((file) => webUtils.getPathForFile(file)),
+      ),
+    requestRecord: async (id, command) => await ipcRenderer.invoke("record:request", id, command),
+    closeRecord: async (id) => await ipcRenderer.invoke("record:close", id),
     choose: async () => await ipcRenderer.invoke("media:choose"),
     list: async (id, parts) => await ipcRenderer.invoke("media:list", id, parts),
     open: async (id, parts) => await ipcRenderer.invoke("media:open", id, parts),
