@@ -434,12 +434,11 @@ impl Engine {
         let i = self
             .chunks
             .partition_point(|c| c.info.begin_time <= self.now);
-        if let Some(c) = self.chunks.get(i) {
-            if c.info.body_size as usize + self.bytes <= BUDGET
-                && !self.cache.iter().any(|e| e.index == i)
-            {
-                let _ = self.fetch(i);
-            }
+        if let Some(c) = self.chunks.get(i)
+            && c.info.body_size as usize + self.bytes <= BUDGET
+            && !self.cache.iter().any(|e| e.index == i)
+        {
+            let _ = self.fetch(i);
         }
     }
 }
