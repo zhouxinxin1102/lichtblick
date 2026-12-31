@@ -1,8 +1,6 @@
 name: Publish desktop native modules
 
 on:
-  push:
-    branches: [feature/desktop-jpeg-default]
   workflow_dispatch:
     inputs:
       tag:
@@ -12,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   binaries:
@@ -20,6 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { os: windows-latest, target: win32-x64 }
+          - { os: windows-11-arm, target: win32-arm64 }
+          - { os: ubuntu-22.04, target: linux-x64 }
+          - { os: ubuntu-22.04-arm, target: linux-arm64 }
           - { os: macos-15-intel, target: darwin-x64 }
           - { os: macos-latest, target: darwin-arm64 }
     runs-on: ${{ matrix.os }}
@@ -33,7 +34,7 @@ jobs:
       - name: Validate release tag and build architecture
         shell: bash
         env:
-          TAG: ${{ inputs.tag || 'native-v1.0.1' }}
+          TAG: ${{ inputs.tag }}
           TARGET: ${{ matrix.target }}
         run: |
           [[ "$TAG" =~ ^native-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -95,34 +96,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
     steps:
       - uses: actions/download-artifact@v8
         with:
           pattern: native-*
           merge-multiple: true
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: native-linux-*
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          run-id: 52995362884
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: native-win32-*
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          run-id: 52995362884
       - name: Publish new native version
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || 'native-v1.0.1' }}
+          TAG: ${{ inputs.tag }}
         run: |
           [[ "$TAG" =~ ^native-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64 win32-arm64 win32-x64; do
-            test -s "$target.tar.gz"
-          done
           sha256sum *.tar.gz | tee SHA256SUMS
           gh release create "$TAG" *.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false --title "$TAG" \
-            --notes "NativePlayer binaries for desktop builds. All bundles include JPEG FFmpeg source and licensing information; Linux also includes the HEVC helper. Source commit: $GITHUB_SHA. Linux and Windows verified artifacts reused from run 52995362884 (3435964099bbb10fe55f16efdeda4bec60803a75)."
+            --notes "NativePlayer binaries for desktop builds. All bundles include JPEG FFmpeg source and licensing information; Linux also includes the HEVC helper. Source commit: $GITHUB_SHA."
