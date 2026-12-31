@@ -20,8 +20,7 @@ import { stat } from "fs/promises";
 import path from "path";
 
 import { APP_BAR_HEIGHT } from "@lichtblick/suite-base/src/components/AppBar/constants";
-import type { NativeRecent } from "@lichtblick/suite-base/src/workbench/types";
-import type { DesktopViewerRequest, WorkbenchTabsState } from "../common/types";
+import type { DesktopViewerRequest, NativeRecent, WorkbenchTabsState } from "../common/types";
 import { encodeRendererArg } from "../common/rendererArgs";
 import { registerDesktopMedia } from "./desktopMedia";
 import injectFilesToOpen from "./injectFilesToOpen";
@@ -157,7 +156,7 @@ export class WorkbenchTabs {
   }
 
   #resize(): void {
-    const [width, height] = this.#host.getContentSize();
+    const { width, height } = this.#host.getContentBounds();
     const stripHeight = Math.round(APP_BAR_HEIGHT * this.#host.webContents.getZoomFactor());
     this.#tabs
       .get(this.#activeId)

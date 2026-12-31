@@ -119,7 +119,7 @@ export function main(): void {
   };
 
   let viewerRequest:
-    | Promise<import("@lichtblick/suite-base/src/workbench/types").ViewerRequest | undefined>
+    | Promise<import("../common/types").DesktopViewerRequest | undefined>
     | undefined;
   const desktopBridge: Desktop = {
     workbench: {

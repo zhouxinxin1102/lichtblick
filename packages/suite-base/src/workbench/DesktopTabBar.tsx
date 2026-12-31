@@ -10,15 +10,22 @@ import CloseIcon from "@mui/icons-material/Close";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AppBarContainer } from "@lichtblick/suite-base/src/components/AppBar/AppBarContainer";
-import type { DesktopWorkbench, WorkbenchTabsState } from "../common/types";
+import { AppBarContainer } from "@lichtblick/suite-base/components/AppBar/AppBarContainer";
+
+type WorkbenchTabsState = { activeId: number; tabs: { id: number; title: string }[] };
+type DesktopTabBridge = {
+  getTabs: () => Promise<WorkbenchTabsState>;
+  activateTab: (id: number) => Promise<void>;
+  closeTab: (id: number) => Promise<void>;
+  onTabsChanged: (listener: (state: WorkbenchTabsState) => void) => () => void;
+};
 
 export function DesktopTabBar({
   bridge,
   leftInset,
   onDoubleClick,
 }: {
-  bridge: DesktopWorkbench;
+  bridge: DesktopTabBridge;
   leftInset?: number;
   onDoubleClick: () => void;
 }): React.JSX.Element {

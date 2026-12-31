@@ -25,7 +25,7 @@ describe("workbench routes", () => {
   it("does not copy an existing session into a new Viewer", () => {
     const url = viewerUrl(
       new URL(
-        "https://example.com/app?ds=remote-file&ds.url=secret&time=1&layoutId=old&custom=keep#/console",
+        "https://example.com/app?ds=remote-file&ds.url=secret&time=1&layoutId=old&openIn=desktop&custom=keep#/console",
       ),
       "token",
     );

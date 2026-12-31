@@ -28,7 +28,7 @@ import {
   VelodyneDataSourceFactory,
 } from "@lichtblick/suite-base";
 
-import { DesktopTabBar } from "./DesktopTabBar";
+import { DesktopTabBar } from "@lichtblick/suite-base/src/workbench/DesktopTabBar";
 import type { WorkbenchOptions } from "@lichtblick/suite-base/src/workbench/types";
 
 import { DesktopExtensionLoader } from "./services/DesktopExtensionLoader";

@@ -5,20 +5,32 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import type { NativeRecent, ViewerRequest } from "@lichtblick/suite-base/src/workbench/types";
+// These transport types intentionally do not depend on React or suite-base path aliases,
+// because the main process and preload have separate TypeScript projects.
+export type NativeRecent = { id: string; title: string };
+type ViewerConnectionArgs = {
+  type: "connection";
+  params?: Record<string, string | undefined>;
+  sourceMetadata?: Record<string, unknown>[];
+  fromUrl?: boolean;
+};
+export type DesktopLaunchRequest = {
+  sourceId: string;
+  args?: ViewerConnectionArgs | { type: "file"; files?: File[] };
+};
 
 export type WorkbenchTab = { id: number; title: string };
 export type WorkbenchTabsState = { activeId: number; tabs: WorkbenchTab[] };
 export type DesktopViewerRequest = {
   sourceId: string;
-  args?: Exclude<ViewerRequest["args"], { type: "file" }>;
+  args?: ViewerConnectionArgs;
   paths?: string[];
 };
 export type DesktopWorkbench = {
   isViewer: boolean;
   initialFileSourceId?: string;
-  openViewer: (request: ViewerRequest) => Promise<void>;
-  receiveViewer: () => Promise<ViewerRequest | undefined>;
+  openViewer: (request: DesktopLaunchRequest) => Promise<void>;
+  receiveViewer: () => Promise<DesktopViewerRequest | undefined>;
   getTabs: () => Promise<WorkbenchTabsState>;
   listRecents: () => Promise<NativeRecent[]>;
   openRecent: (id: string) => Promise<void>;
