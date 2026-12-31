@@ -17,7 +17,7 @@ rustup default stable-x86_64-pc-windows-msvc
 corepack enable yarn
 yarn install --immutable
 yarn desktop:build:prod
-yarn package:win --x64
+yarn package:win nsis --x64
 ```
 
 The installer is under `dist`. Windows video decoding still uses WebCodecs.
