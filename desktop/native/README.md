@@ -8,44 +8,59 @@ or use **Run workflow** on the desired branch. Download the
 installer. The workflow silently installs it on a Windows runner and tests
 Apollo playback and shutdown before upload. This does not publish a release.
 
-For local builds use Git, Node.js 24, Visual Studio 2022 Build Tools with
-Desktop development with C++ and Windows SDK, and stable Rust MSVC (1.89+).
-Run in PowerShell from the repository root on x64 Windows.
+For built-in panels, extensions or business logic, edit the TypeScript source
+and build the desktop client as usual. No separate extension file or Rust
+toolchain is required. Install Git and Node.js 24 with Corepack. Recent
+Windows versions include curl.exe and tar.exe. Run in PowerShell from the
+repository root on x64 Windows.
 
 ```powershell
-rustup default stable-x86_64-pc-windows-msvc
 corepack enable yarn
 yarn install --immutable
-yarn desktop:build:prod
-yarn package:win nsis --x64
+yarn desktop:installer:win
 ```
 
-The installer is under `dist`. Windows video decoding still uses WebCodecs.
-Release and prerelease jobs obtain per-architecture players from
-`native-release.yml` before packaging on macOS.
+For subsequent changes to built-in plugins, rerun `yarn desktop:installer:win`.
+The installer is under `dist`. Windows video decoding uses WebCodecs.
 
-## Linux x64 build
+## Building with precompiled modules
 
-Use Node.js 24 with Corepack, Rust 1.89 or newer with Cargo, Git, Bash,
-a C compiler, make, pkg-config, curl and xz. NASM is optional for the HEVC
-helper. The first build needs access to npm, crates.io, GitHub, Electron and
-Debian's FFmpeg source archive. Run from the repository root.
+Dev, production, serve and packaging use the version and SHA-256 digests in
+`desktop/native/prebuilt.json`. The first build downloads the host package
+from GitHub Releases. Packaging checks the target platform separately, so a
+cross-build or universal package may download additional architectures.
+Use `yarn desktop:prepare:native` to populate the cache ahead of time. Supply
+a target such as `win32-x64` to prefetch for a different platform.
 
-```sh
-bash desktop/native/linux.sh
-./dist/linux-unpacked/lichtblick
-```
+The cache lives under `~/.cache/lichtblick/native`. Verified archives are
+reused across checkouts. For offline native preparation set
+`LICHTBLICK_NATIVE_ARCHIVE_DIR` to a directory containing the pinned
+`<platform>-<arch>.tar.gz` files. Yarn and Electron have separate caches.
+A missing or invalid archive never triggers a local compiler.
 
-The script installs locked dependencies, builds the Rust helper, type-checks
-the desktop application and runs the production webpack compilers sequentially
-without source maps. It packages an unpacked desktop application. Keep the
-whole linux-unpacked directory together. Pass electron-builder arguments after
-the script name to change the output directory or use a local Electron cache.
+Linux packages include the HEVC helper, shared libraries, FFmpeg source
+and notices. Use Node.js 24, Git, curl and tar. For a memory-constrained
+Linux x64 build run `bash desktop/native/linux.sh` and launch
+`./dist/linux-unpacked/lichtblick`. Keep the whole directory together.
 
-The regular desktop build and serve scripts also build the helper. Packaging
-copies the executable, LICENSE and NOTICE into resources/native. Cross-builds
-must supply a matching desktop/native/dist/<platform>-<arch> directory.
-Linux and Windows x64 have been exercised for desktop playback.
+## Native development and publishing
+
+Only engine maintainers need Rust 1.89+ and a native linker. On Windows use
+the MSVC toolchain with Visual Studio Build Tools and the Windows SDK.
+Run `yarn desktop:build:native` to rebuild the host player and Windows
+mapping reader. On Linux also build `desktop/hevc/build.sh` or prepare the
+pinned HEVC helper before rebuilding the player. Set
+`LICHTBLICK_NATIVE_SOURCE=1` for subsequent dev, build and packaging commands
+in the same shell to use these local outputs. Without this setting the pinned
+files will be restored. Local mode requires every target to be present.
+
+For a new engine version, run **Publish desktop native modules** on the
+reviewed source commit with a fresh `native-vX.Y.Z` tag. The workflow tests
+and builds six platform/architecture combinations and publishes a dedicated
+prerelease. Check the source commit and SHA256SUMS in the release. Then run
+`node desktop/native/pin.cjs native-vX.Y.Z` with GitHub CLI and commit the
+updated lock file. Client releases use the pinned version until explicitly
+updated. Test preparation with `node --test desktop/native/prepare.test.cjs`.
 
 ## Playback
 

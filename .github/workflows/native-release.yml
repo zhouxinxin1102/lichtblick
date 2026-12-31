@@ -7,9 +7,6 @@ on:
         description: New immutable native release tag (native-vX.Y.Z)
         required: true
         type: string
-  push:
-    branches: [feature/native-prebuild]
-    paths: [.github/workflows/native-release.yml]
 
 permissions:
   contents: read
@@ -34,6 +31,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Validate release tag and build architecture
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          [[ "$TAG" =~ ^native-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(node -p "process.platform + '-' + process.arch")" = "$TARGET"
       - run: rustup default stable
       - run: cargo test --locked --manifest-path desktop/native/Cargo.toml
       - run: node desktop/native/build.cjs
@@ -74,7 +79,7 @@ jobs:
       - name: Publish new native version
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || 'native-v1.0.0' }}
+          TAG: ${{ inputs.tag }}
         run: |
           [[ "$TAG" =~ ^native-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           sha256sum *.tar.gz | tee SHA256SUMS
