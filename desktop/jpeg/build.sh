@@ -29,7 +29,8 @@ if [[ "$target" == win32-* ]]; then
 fi
 if [[ "$target" == win32-arm64 ]]; then
   # The MSYS shell is x64 even on ARM Windows; explicitly select native ARM LLVM.
-  extra+=(--arch=aarch64 --target-os=mingw32 --cc=clang --cxx=clang++     --ar=llvm-ar --nm=llvm-nm --ranlib=llvm-ranlib --strip=llvm-strip)
+  extra+=(--arch=aarch64 --target-os=mingw32 --cc=clang --cxx=clang++ \
+    --ar=llvm-ar --nm=llvm-nm --ranlib=llvm-ranlib --strip=llvm-strip)
 fi
 (
   cd "$src"

@@ -1,8 +1,6 @@
 name: Publish desktop native modules
 
 on:
-  push:
-    branches: [feature/desktop-jpeg-default]
   workflow_dispatch:
     inputs:
       tag:
@@ -36,7 +34,7 @@ jobs:
       - name: Validate release tag and build architecture
         shell: bash
         env:
-          TAG: ${{ inputs.tag || 'native-v1.0.1' }}
+          TAG: ${{ inputs.tag }}
           TARGET: ${{ matrix.target }}
         run: |
           [[ "$TAG" =~ ^native-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -106,7 +104,7 @@ jobs:
       - name: Publish new native version
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || 'native-v1.0.1' }}
+          TAG: ${{ inputs.tag }}
         run: |
           [[ "$TAG" =~ ^native-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           sha256sum *.tar.gz | tee SHA256SUMS
