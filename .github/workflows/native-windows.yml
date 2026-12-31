@@ -3,7 +3,7 @@ name: Windows NativePlayer
 on:
   workflow_dispatch:
   push:
-    branches: [develop, ci/native-windows]
+    branches: [develop]
 
 permissions:
   contents: read
