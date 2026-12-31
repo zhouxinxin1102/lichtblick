@@ -39,7 +39,6 @@ type Batch = {
   playing: boolean;
   speed: number;
   bytes: number;
-  ranges: [string, string][];
   messages: { topic: string; time: string; size: number; message: unknown }[];
 };
 type Control = {
@@ -303,15 +302,8 @@ export class NativePlayer implements Player {
     const reply = unpack<Batch>(packet, this.#id, token);
     const old = this.#data;
     const messages = this.#events(reply);
-    const start = toNanoSec(old.startTime);
-    const fraction = (ns: string) =>
-      Number(BigInt(ns) - start) / Math.max(1, Number(toNanoSec(old.endTime) - start));
-    this.#progress = {
-      memoryInfo: { "Native Record cache": reply.bytes },
-      fullyLoadedFractionRanges: reply.ranges
-        .map(([a, b]) => ({ start: fraction(a), end: fraction(b) }))
-        .sort((a, b) => a.start - b.start),
-    };
+    // Evictable local chunks do not indicate which parts of the file can be played.
+    this.#progress = { memoryInfo: { "Native Record cache": reply.bytes } };
     this.#data = {
       ...old,
       currentTime: fromNanoSec(BigInt(reply.time)),
