@@ -2,6 +2,16 @@
 
 This file helps AI coding agents work effectively in the Lichtblick monorepo.
 
+## Delivery policy (owner-approved)
+
+- Git is the project source of truth. Do not read or synchronize Notion unless explicitly requested.
+- Discussion is read-only. Implement one scoped goal at a time; avoid speculative features and experimental product toggles.
+- Run focused local tests and relevant checks; broader tests only when risk warrants. Report checks not run. Routine verified changes may merge without repeated owner confirmation, respecting repository protections.
+- Remote builds are asynchronous: trigger only when needed, report the run URL, and end the task. Do not poll, wait, or repeatedly fetch CI logs. Inspect a specific run on a later request or when investigating a reported failure.
+- Native decoder development and cross-platform binary production belong in https://github.com/zhouxinxin1102/videoDecoder. Lichtblick consumes published immutable versions with SHA-256 checksums. Never merge references to unavailable artifacts. Preserve existing working dependencies during migration.
+- Keep ordinary PR checks lightweight; full builds and installer matrices belong to explicit release or manual workflows. Do not bypass required checks.
+- Prefer actual playback correctness and persistent per-stream decoding over repeated CLI process creation. Keep Web independent of Desktop native services.
+
 ## Quick Start
 
 - Use Node.js 24+ (see `.nvmrc`).
@@ -70,7 +80,7 @@ E2E tests:
 ## Testing Guidance
 
 - Add or update tests with code changes.
-- Prefer targeted test runs while iterating; run broader suites before finishing.
+- Prefer targeted test runs; run broader suites only when justified by the change.
 - Unit tests use Jest and are typically colocated with source files (`*.test.ts` / `*.test.tsx`).
 - E2E tests use Playwright and follow `{feature-name}.{platform}.spec.ts`.
 
