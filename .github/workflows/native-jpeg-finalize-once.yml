@@ -1,0 +1,68 @@
+name: Finalize Issue 81 native JPEG delivery (one-time)
+on:
+  push:
+    branches: [feature/desktop-jpeg-finalize]
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_HEAD: 8f143c16ad006c068e3c126efaab5c8383f85d2c
+      EXPECTED_BASE: e56d8427905fafb720c8d3749937c200b9f13200
+      RELEASE_HEAD: 3f5d031303b3a99f72bb9bfaf5ac723d5c3d5db4
+    steps:
+      - name: Wait for the specific native release run
+        run: timeout 55m gh run watch 52996358644 --repo "$GITHUB_REPOSITORY" --exit-status --interval 30
+      - uses: actions/checkout@v7
+        with:
+          ref: 8f143c16ad006c068e3c126efaab5c8383f85d2c
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Verify the new release and pin all six archives
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/83" --jq .head.sha)" = "$EXPECTED_HEAD"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)" = "$EXPECTED_BASE"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/native-v1.0.1" --jq .body | grep -F "Source commit: $RELEASE_HEAD"
+          node desktop/native/pin.cjs native-v1.0.1
+          node desktop/native/prepare.cjs linux-x64
+          node --test desktop/native/verify-prepare.cjs
+          node desktop/jpeg/verify.cjs linux-x64
+      - run: corepack enable yarn
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .yarn/cache
+            **/node_modules
+          key: v5-${{ runner.os }}-yarn-${{ hashFiles('**/yarn.lock') }}
+          restore-keys: v5-${{ runner.os }}-yarn-
+      - run: yarn install --immutable
+      - name: Verify the previously failing development build
+        run: yarn desktop:build:dev
+      - name: Test real H264 and H265 decoder and Record worker
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          LICHTBLICK_TEST_JPEG_DECODER_DIR="$PWD/desktop/jpeg/dist/linux-x64" yarn test --runInBand IterableJpegDecoder.test.ts RecordSource.test.ts WorkerSerializedIterableSource.test.ts topicPrefixMatching.test.ts videoSeekBackfill.test.ts
+      - name: Commit only the verified lock and merge PR 83
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/83" --jq .head.sha)" = "$EXPECTED_HEAD"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/develop" --jq .object.sha)" = "$EXPECTED_BASE"
+          git diff --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add desktop/native/prebuilt.json
+          git commit -m "build: pin verified native-v1.0.1 JPEG archives"
+          COMMIT="$(git rev-parse HEAD)"
+          git push origin HEAD:refs/heads/feature/desktop-jpeg-default
+          gh pr ready 83 --repo "$GITHUB_REPOSITORY"
+          gh pr merge 83 --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$COMMIT"
+          gh pr view 83 --repo "$GITHUB_REPOSITORY" --json state,mergeCommit,url
