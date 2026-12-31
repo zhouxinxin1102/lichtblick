@@ -16,8 +16,8 @@ import {
   IdbExtensionLoader,
   createBuiltinExtensionLoader,
   McapLocalDataSourceFactory,
-  NativeRecordDataSourceFactory,
   OsContext,
+  RecordDataSourceFactory,
   RemoteDataSourceFactory,
   Ros1LocalBagDataSourceFactory,
   Ros1SocketDataSourceFactory,
@@ -99,7 +99,7 @@ export default function Root(props: RootProps): React.JSX.Element {
       new VelodyneDataSourceFactory(),
       new SampleNuscenesDataSourceFactory(),
       new McapLocalDataSourceFactory(),
-      new NativeRecordDataSourceFactory(),
+      new RecordDataSourceFactory(),
       new RemoteDataSourceFactory(),
     ];
 

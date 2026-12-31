@@ -1,5 +1,35 @@
 # Apollo Record NativePlayer
 
+## Desktop playback decision
+
+Desktop and web open Apollo Record files through `RecordDataSourceFactory`
+(IterablePlayer with a worker-backed WASM reader). The source ID remains
+`apollo-record`. NativePlayer is disabled in desktop registration. The native
+binaries, test harness and independent HEVC decoder remain available.
+
+Desktop users reported severe stutter on mixed sensor recordings. NativePlayer
+expands structured Protobuf messages into JSON in Rust, then rebuilds JS
+objects for raw inspection, scripts and converters. A repeated point field
+can create an object per point on both sides. Shared memory reduces transport
+cost but leaves this work in place. Its share of the slowdown is unmeasured.
+
+### Proposed migration
+
+1. Keep IterablePlayer in charge of playback. Implement a native iterable
+   source for indexing, bounded read-ahead and raw Protobuf range reads.
+   Budget native and renderer caches together.
+2. Decode subscribed messages on demand in a worker. Preserve JS object
+   semantics for existing converters, scripts and raw inspection. Where
+   possible run converters there and transfer only the result.
+3. Add opt-in binary subscriptions and native converters for large payloads.
+   For example, produce packed point buffers for 3D while still serving
+   full objects to simultaneous JS consumers that request them.
+
+Before changing the default, compare against IterablePlayer on the same
+mixed point cloud, video and nested-message recordings with real converters
+and raw inspection enabled. Check sustained playback rate, frame gaps, peak
+memory, seek behavior, message ordering and 64-bit fidelity.
+
 ## Windows x64
 
 Open **Actions → Windows NativePlayer** and select a successful develop run,
@@ -67,9 +97,12 @@ updated. Test preparation with `node --test desktop/native/verify-prepare.cjs`.
 Use the desktop folder browser or drop local .record files and numbered
 segments together. Try the checked-in sample at
 `packages/suite-base/src/players/IterablePlayer/Record/demo.record`.
-The desktop Record factory uses a Rust child per session. The preload bridge
+
+## Disabled NativePlayer implementation
+
+The experimental native Record factory uses a Rust child per session. The preload bridge
 gets local paths from Electron File objects. A synthetic in-memory File has
-no path and cannot be opened this way. The Web player keeps its WASM reader.
+no path and cannot be opened this way.
 MCAP playback is unchanged.
 
 Rust owns the playhead, subscription set, segment indexes, one-chunk read-ahead
@@ -155,7 +188,7 @@ to compare a single sample, 256 overlapping copies, and a delayed bridge
 process and Electron IPC. Its listener simulates a consumer, not a full
 dashboard. It checks message counts, serial delivery and overlapping reads.
 
-For a real layout set `window.lichtblickRecordTimings = []` in the renderer
+In a development build with NativePlayer registered, set `window.lichtblickRecordTimings = []` in the renderer
 DevTools console during playback. After several seconds run
 `console.table(window.lichtblickRecordTimings)`. The first 300 updates are
 retained. Use `delete window.lichtblickRecordTimings` to disable collection.
