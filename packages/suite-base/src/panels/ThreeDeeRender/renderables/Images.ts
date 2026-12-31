@@ -9,7 +9,7 @@ import { CompressedImage, RawImage } from "@foxglove/schemas";
 import { t } from "i18next";
 import { assert } from "ts-essentials";
 
-import { MultiMap, filterMap } from "@lichtblick/den/collection";
+import { MultiMap } from "@lichtblick/den/collection";
 import { selectCameraModel } from "@lichtblick/den/image";
 import { CameraModelsMap } from "@lichtblick/den/image/types";
 import Logger from "@lichtblick/log";
@@ -31,7 +31,7 @@ import {
   normalizeRosCompressedImage,
   normalizeRosImage,
 } from "./Images/imageNormalizers";
-import { getTopicMatchPrefix, sortPrefixMatchesToFront } from "./Images/topicPrefixMatching";
+import { matchingCalibrationTopics, sortPrefixMatchesToFront } from "./Images/topicPrefixMatching";
 import { cameraInfosEqual, normalizeCameraInfo } from "./projections";
 import type { AnyRendererSubscription, IRenderer } from "../IRenderer";
 import { PartialMessageEvent, SceneExtension, onlyLastByTopicMessage } from "../SceneExtension";
@@ -191,6 +191,11 @@ export class Images extends SceneExtension<ImageRenderable> {
         this.#cameraInfoTopics.add(topic.name);
       }
     }
+    for (const topic of this.#cameraInfoByTopic.keys()) {
+      if (!this.#cameraInfoTopics.has(topic)) {
+        this.#cameraInfoByTopic.delete(topic);
+      }
+    }
   };
 
   public override settingsNodes(): SettingsTreeEntry[] {
@@ -284,7 +289,7 @@ export class Images extends SceneExtension<ImageRenderable> {
 
     // The camera info topic changed for our renderable
     // Remove the previous camera_info_topic -> image_topic mapping
-    if (prevCameraInfoTopic != undefined) {
+    if (prevCameraInfoTopic != undefined && prevCameraInfoTopic !== cameraInfoTopic) {
       this.#cameraInfoToImageTopics.delete(prevCameraInfoTopic, imageTopic);
     }
 
@@ -311,13 +316,27 @@ export class Images extends SceneExtension<ImageRenderable> {
     // Iterate over each topic config and check if it has a cameraInfoTopic setting that matches
     // the cameraInfoTopic we might want to turn on. If it does and the topic is visible, return
     // true so we know to subscribe.
-    for (const topicConfig of Object.values(this.renderer.config.topics)) {
+    for (const [imageTopic, topicConfig] of Object.entries(this.renderer.config.topics)) {
       const maybeImageConfig = topicConfig as Partial<LayerSettingsImage>;
-      if (
-        maybeImageConfig.cameraInfoTopic === cameraInfoTopic &&
-        maybeImageConfig.visible === true
-      ) {
+      if (maybeImageConfig.visible !== true) {
+        continue;
+      }
+      if (maybeImageConfig.cameraInfoTopic === cameraInfoTopic) {
         return true;
+      }
+      if (
+        maybeImageConfig.cameraInfoTopic == undefined &&
+        this.renderer.topics?.some(
+          (topic) =>
+            topic.name === imageTopic &&
+            topicIsConvertibleToSchema(topic, this.supportedImageSchemas),
+        )
+      ) {
+        const matches = matchingCalibrationTopics(imageTopic, this.#cameraInfoTopics);
+        // Only subscribe to candidate calibrations while a visible image is unresolved.
+        if (matches.length === 0 || matches.includes(cameraInfoTopic)) {
+          return true;
+        }
       }
     }
 
@@ -356,61 +375,90 @@ export class Images extends SceneExtension<ImageRenderable> {
     // Auto-select settings.cameraInfoTopic if it's not already set
     const settings = renderable.userData.settings;
     if (settings.cameraInfoTopic == undefined) {
-      const prefix = getTopicMatchPrefix(imageTopic);
-      const newCameraInfoTopic =
-        prefix != undefined
-          ? filterMap(this.#cameraInfoTopics, (topic) =>
-              topic.startsWith(prefix) ? topic : undefined,
-            ).sort()[0]
-          : undefined;
-      settings.cameraInfoTopic = newCameraInfoTopic;
-      renderable.setSettings(settings);
-
-      // With no selected camera info topic, we show a topic error and bail
-      // There's no way to render without camera info
-      if (newCameraInfoTopic == undefined) {
+      if (!this.#autoSelectCameraInfo(renderable)) {
         this.renderer.settings.errors.addToTopic(
           imageTopic,
           NO_CAMERA_INFO_ERR,
-          "No CameraInfo topic found",
+          "No matching CameraInfo topic found",
         );
         return;
       }
-
-      // We auto-selected a camera info topic for this image topic so we need to add the lookup.
-      // Without this lookup, the handleCameraInfo won't know what image topics to update when
-      // camera info messages arrive after image messages.
-
-      // Update user settings with the newly selected CameraInfo topic
-      this.renderer.updateConfig((draft) => {
-        const updatedUserSettings = { ...settings };
-        updatedUserSettings.cameraInfoTopic = newCameraInfoTopic;
-        draft.topics[imageTopic] = updatedUserSettings;
-      });
-      this.updateSettingsTree();
     }
 
-    assert(settings.cameraInfoTopic != undefined);
-    this.#cameraInfoToImageTopics.set(settings.cameraInfoTopic, imageTopic);
+    const cameraInfoTopic = renderable.userData.settings.cameraInfoTopic;
+    assert(cameraInfoTopic != undefined);
+    this.#cameraInfoToImageTopics.set(cameraInfoTopic, imageTopic);
 
     // Look up the camera info for our renderable
-    const cameraInfo = this.#cameraInfoByTopic.get(settings.cameraInfoTopic);
+    const cameraInfo = this.#cameraInfoByTopic.get(cameraInfoTopic);
     if (!cameraInfo) {
       this.renderer.settings.errors.addToTopic(
         imageTopic,
         NO_CAMERA_INFO_ERR,
-        `No CameraInfo received on ${settings.cameraInfoTopic}`,
+        `No CameraInfo received on ${cameraInfoTopic}`,
       );
     } else {
+      this.renderer.settings.errors.removeFromTopic(imageTopic, NO_CAMERA_INFO_ERR);
       this.#recomputeCameraModel(renderable, cameraInfo);
     }
   };
+
+  #autoSelectCameraInfo(renderable: ImageRenderable): boolean {
+    const { topic, frameId, settings } = renderable.userData;
+    if (settings.cameraInfoTopic != undefined) {
+      return true;
+    }
+    const matches = matchingCalibrationTopics(topic, this.#cameraInfoTopics);
+    let selected = matches.length === 1 ? matches[0] : undefined;
+    if (!selected && frameId) {
+      const candidates = matches.length > 0 ? matches : [...this.#cameraInfoTopics];
+      // Wait for every candidate before deciding by frame_id, independent of message order.
+      if (candidates.every((candidate) => this.#cameraInfoByTopic.has(candidate))) {
+        const frameMatches = candidates.filter(
+          (candidate) =>
+            this.renderer.normalizeFrameId(
+              this.#cameraInfoByTopic.get(candidate)!.header.frame_id,
+            ) === frameId,
+        );
+        selected = frameMatches.length === 1 ? frameMatches[0] : undefined;
+      }
+    }
+    if (!selected) {
+      return false;
+    }
+    const updatedSettings = { ...settings, cameraInfoTopic: selected };
+    renderable.setSettings(updatedSettings);
+    this.#cameraInfoToImageTopics.set(selected, topic);
+    this.renderer.updateConfig((draft) => {
+      draft.topics[topic] = updatedSettings;
+    });
+    this.updateSettingsTree();
+    return true;
+  }
 
   #handleCameraInfo = (messageEvent: PartialMessageEvent<CameraInfo>): void => {
     // Store the last camera info on each topic, when processing an image message we'll look up
     // the camera info by the info topic configured for the image
     const cameraInfo = normalizeCameraInfo(messageEvent.message);
     this.#cameraInfoByTopic.set(messageEvent.topic, cameraInfo);
+    // Images can precede their calibrations (including a paused player's backfill).
+    for (const renderable of this.renderables.values()) {
+      if (
+        renderable.userData.settings.cameraInfoTopic == undefined &&
+        this.#autoSelectCameraInfo(renderable)
+      ) {
+        const selected = renderable.userData.settings.cameraInfoTopic;
+        const info = selected ? this.#cameraInfoByTopic.get(selected) : undefined;
+        if (info && selected !== messageEvent.topic) {
+          this.renderer.settings.errors.removeFromTopic(
+            renderable.userData.topic,
+            NO_CAMERA_INFO_ERR,
+          );
+          this.#recomputeCameraModel(renderable, info);
+          renderable.update();
+        }
+      }
+    }
 
     // Look up any image topics assigned to our camera info topic and determine if we need to update
     // those renderables since we now have a camera info whereas we may not have previously

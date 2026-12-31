@@ -20,6 +20,11 @@ export default class WriteThroughLayoutCache implements ILayoutStorage {
 
   public constructor(private storage: ILayoutStorage) {}
 
+  /** Call only when no cache operation is in flight. */
+  public invalidate(): void {
+    this.#cacheByNamespace.clear();
+  }
+
   #getOrCreateCache(namespace: string): LazilyInitialized<Map<string, Layout>> {
     let cache = this.#cacheByNamespace.get(namespace);
     if (!cache) {

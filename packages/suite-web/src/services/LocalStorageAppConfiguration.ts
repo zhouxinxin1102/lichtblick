@@ -22,6 +22,18 @@ export default class LocalStorageAppConfiguration implements IAppConfiguration {
 
   public constructor({ defaults }: { defaults?: { [key: string]: AppConfigurationValue } }) {
     this.#defaults = defaults;
+    if (typeof window !== "undefined") {
+      window.addEventListener("storage", (event) => {
+        if (
+          event.storageArea !== localStorage ||
+          !event.key?.startsWith(LocalStorageAppConfiguration.#KEY_PREFIX)
+        ) {
+          return;
+        }
+        const key = event.key.slice(LocalStorageAppConfiguration.#KEY_PREFIX.length);
+        this.#notify(key, this.get(key));
+      });
+    }
   }
 
   public get(key: string): AppConfigurationValue {
@@ -41,6 +53,10 @@ export default class LocalStorageAppConfiguration implements IAppConfiguration {
         JSON.stringify(value) ?? "",
       );
     }
+    this.#notify(key, value);
+  }
+
+  #notify(key: string, value: AppConfigurationValue): void {
     const listeners = this.#changeListeners.get(key);
     if (listeners) {
       // Copy the list of listeners to protect against mutation during iteration

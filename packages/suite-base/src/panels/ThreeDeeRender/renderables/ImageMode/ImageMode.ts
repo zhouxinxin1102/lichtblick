@@ -97,7 +97,7 @@ import {
 } from "../../ros";
 import { topicIsConvertibleToSchema } from "../../topicIsConvertibleToSchema";
 import { ICameraHandler } from "../ICameraHandler";
-import { getTopicMatchPrefix, sortPrefixMatchesToFront } from "../Images/topicPrefixMatching";
+import { matchCalibrationTopic, sortPrefixMatchesToFront } from "../Images/topicPrefixMatching";
 import { colorModeSettingsFields } from "../colorMode";
 
 const log = Logger.getLogger(__filename);
@@ -368,7 +368,21 @@ export class ImageMode
    */
   #handleTopicsChanged = () => {
     this.#annotations.handleTopicsChanged(this.renderer.topics);
-    if (this.getImageModeSettings().imageTopic != undefined) {
+    const {
+      imageTopic: selectedImage,
+      calibrationTopic,
+      autoCalibration,
+    } = this.getImageModeSettings();
+    if (selectedImage != undefined) {
+      if (calibrationTopic == undefined && autoCalibration !== false) {
+        const match = this.#getMatchingCalibrationTopic(selectedImage);
+        if (match) {
+          this.renderer.updateConfig((draft) => {
+            draft.imageMode.calibrationTopic = match;
+          });
+          this.renderer.disableImageOnlySubscriptionMode();
+        }
+      }
       return;
     }
 
@@ -393,28 +407,26 @@ export class ImageMode
 
     this.renderer.updateConfig((draft) => {
       draft.imageMode.imageTopic = imageTopic.name;
-      if (matchingCalibrationTopic != undefined) {
-        if (draft.imageMode.calibrationTopic !== matchingCalibrationTopic.name) {
-          this.#clearCameraModel();
-        }
-        draft.imageMode.calibrationTopic = matchingCalibrationTopic.name;
+      if (draft.imageMode.calibrationTopic !== matchingCalibrationTopic) {
+        this.#clearCameraModel();
       }
+      draft.imageMode.calibrationTopic = matchingCalibrationTopic;
+      draft.imageMode.autoCalibration = true;
     });
     if (matchingCalibrationTopic) {
       this.renderer.disableImageOnlySubscriptionMode();
+    } else {
+      this.renderer.enableImageOnlySubscriptionMode();
     }
   }
 
-  /** Choose a calibration topic that best matches the given `imageTopic`. */
-  #getMatchingCalibrationTopic(imageTopic: string): Topic | undefined {
-    const prefix = getTopicMatchPrefix(imageTopic);
-    if (prefix == undefined) {
-      return undefined;
-    }
-    return this.renderer.topics?.find(
-      (topic) =>
-        topicIsConvertibleToSchema(topic, ALL_SUPPORTED_CALIBRATION_SCHEMAS) &&
-        topic.name.startsWith(prefix),
+  /** Choose a unique calibration topic matching this image's camera namespace. */
+  #getMatchingCalibrationTopic(imageTopic: string): string | undefined {
+    return matchCalibrationTopic(
+      imageTopic,
+      (this.renderer.topics ?? [])
+        .filter((topic) => topicIsConvertibleToSchema(topic, ALL_SUPPORTED_CALIBRATION_SCHEMAS))
+        .map((topic) => topic.name),
     );
   }
 
@@ -617,6 +629,11 @@ export class ImageMode
 
     const prevImageModeConfig = this.getImageModeSettings();
     this.saveSetting(path, value);
+    if (path[1] === "calibrationTopic") {
+      this.renderer.updateConfig((draft) => {
+        draft.imageMode.autoCalibration = value != undefined;
+      });
+    }
     const config = this.getImageModeSettings();
 
     const calibrationTopicChanged =

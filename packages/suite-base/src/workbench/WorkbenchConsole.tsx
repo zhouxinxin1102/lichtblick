@@ -12,6 +12,8 @@ import { useTranslation } from "react-i18next";
 
 import LayoutBrowser from "@lichtblick/suite-base/components/LayoutBrowser";
 import LocalFiles from "@lichtblick/suite-base/components/LocalFiles";
+import { LichtblickLogo } from "@lichtblick/suite-base/components/LichtblickLogo";
+import { APP_BRANDING } from "@lichtblick/suite-base/constants/branding";
 import LichtblickLogoText from "@lichtblick/suite-base/components/LichtblickLogoText";
 import { usePlayerSelection } from "@lichtblick/suite-base/context/PlayerSelectionContext";
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
@@ -112,7 +114,16 @@ export function WorkbenchConsole({
           p: 2,
         }}
       >
-        <LichtblickLogoText color="primary" sx={{ width: 140, height: 32 }} />
+        {APP_BRANDING.logoUrl && !APP_BRANDING.wordmarkUrl ? (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
+            <LichtblickLogo color="primary" sx={{ width: 32, height: 32 }} />
+            <Typography variant="subtitle1" noWrap>
+              {APP_BRANDING.name}
+            </Typography>
+          </Box>
+        ) : (
+          <LichtblickLogoText color="primary" sx={{ width: 140, height: 32 }} />
+        )}
         <List sx={{ flex: 1, mt: 2 }}>
           {links.map((link) => (
             <ListItemButton

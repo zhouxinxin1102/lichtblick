@@ -15,6 +15,8 @@ import { useLayoutStorage } from "@lichtblick/suite-base/context/LayoutStorageCo
 import { useRemoteLayoutFavoritesStorage } from "@lichtblick/suite-base/context/RemoteLayoutFavoritesStorageContext";
 import { useRemoteLayoutStorage } from "@lichtblick/suite-base/context/RemoteLayoutStorageContext";
 import { UserProfileStorageContext } from "@lichtblick/suite-base/context/UserProfileStorageContext";
+import { KEY_WORKSPACE_PREFIX } from "@lichtblick/suite-base/constants/browserStorageKeys";
+import type { LayoutManagerChangeEvent } from "@lichtblick/suite-base/services/ILayoutManager";
 import LayoutManager from "@lichtblick/suite-base/services/LayoutManager/LayoutManager";
 import delay from "@lichtblick/suite-base/util/delay";
 
@@ -51,6 +53,35 @@ export default function LayoutManagerProvider({
   useEffect(() => {
     void layoutManager.loadFavorites();
   }, [layoutManager]);
+
+  // Each browser tab / desktop WebContents has its own layout cache. Announce committed
+  // storage changes, not panel drafts. The receiver invalidates its cache before notifying UI.
+  useEffect(() => {
+    const namespace = remoteLayoutStorage ? `remote:${remoteLayoutStorage.workspace}` : "local";
+    const channel =
+      typeof window.BroadcastChannel === "function"
+        ? new window.BroadcastChannel(`${KEY_WORKSPACE_PREFIX}layouts:${namespace}`)
+        : undefined;
+    const refresh = () => {
+      void layoutManager.refreshFromStorage().catch((error: unknown) => log.error(error));
+    };
+    const publish = (event: LayoutManagerChangeEvent) => {
+      if (event.type !== "change" || event.external !== true) {
+        channel?.postMessage("changed");
+      }
+    };
+    if (channel) {
+      channel.onmessage = refresh;
+    }
+    layoutManager.on("change", publish);
+    // Fallback for environments where BroadcastChannel is unavailable or suspended.
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      layoutManager.off("change", publish);
+      channel?.close();
+    };
+  }, [layoutManager, remoteLayoutStorage]);
 
   // Sync periodically when logged in, online, and the app is not hidden
   const enableSyncing = remoteLayoutStorage != undefined && online && visibilityState === "visible";

@@ -48,7 +48,7 @@ const DEFAULT_LINE_COLOR_STR = "#ffff00";
 const DEFAULT_TF_LABEL_SIZE = 0.2;
 
 const DEFAULT_SETTINGS: LayerSettingsTransform = {
-  visible: true,
+  visible: false,
   frameLocked: true,
   xyzOffset: [0, 0, 0],
   rpyCoefficient: [0, 0, 0],
@@ -242,6 +242,7 @@ export class FrameAxes extends SceneExtension<FrameAxisRenderable> {
         path: ["transforms"],
         node: {
           label: `${t("threeDee:transforms")}${frameCount > 0 ? ` (${frameCount})` : ""}`,
+          defaultExpansionState: "collapsed",
           actions: [
             { id: "show-all", type: "action", label: t("threeDee:showAll") },
             { id: "hide-all", type: "action", label: t("threeDee:hideAll") },

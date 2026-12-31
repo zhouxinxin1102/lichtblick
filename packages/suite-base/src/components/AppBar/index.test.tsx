@@ -20,6 +20,8 @@ import MockLayoutManager from "@lichtblick/suite-base/services/LayoutManager/Moc
 import ThemeProvider from "@lichtblick/suite-base/theme/ThemeProvider";
 import { makeMockAppConfiguration } from "@lichtblick/suite-base/util/makeMockAppConfiguration";
 
+import { DesktopTabBar } from "@lichtblick/suite-base/workbench/DesktopTabBar";
+
 import { AppBar } from ".";
 
 function Wrapper({ children }: React.PropsWithChildren): React.JSX.Element {
@@ -52,6 +54,42 @@ describe("<AppBar />", () => {
       expect(button.getAttribute("aria-pressed")).toBe(pressed);
     }
   });
+  it("hides the per-viewer profile when the desktop host owns it", () => {
+    const root = render(
+      <Wrapper>
+        <AppBar hideProfile />
+      </Wrapper>,
+    );
+    expect(root.queryByTestId("user-button")).toBeNull();
+    root.rerender(
+      <Wrapper>
+        <AppBar />
+      </Wrapper>,
+    );
+    expect(root.getByTestId("user-button")).toBeDefined();
+  });
+
+  it("provides one persistent desktop profile and keeps the full title accessible", async () => {
+    const title = "a".repeat(200) + ".mcap";
+    const bridge = {
+      getTabs: async () => ({ activeId: 7, tabs: [{ id: 7, title }] }),
+      activateTab: jest.fn().mockResolvedValue(undefined),
+      closeTab: jest.fn().mockResolvedValue(undefined),
+      onTabsChanged: jest.fn(() => () => {}),
+    };
+    const root = render(
+      <Wrapper>
+        <DesktopTabBar bridge={bridge} onDoubleClick={() => {}} />
+      </Wrapper>,
+    );
+    const tab = await root.findByRole("button", { name: title });
+    expect(tab.getAttribute("title")).toBe(title);
+    expect(root.getAllByTestId("user-button")).toHaveLength(1);
+    fireEvent.click(root.getByTestId("user-button"));
+    expect(bridge.activateTab).toHaveBeenCalledWith(0);
+    await root.findByRole("menu");
+  });
+
   it("calls functions for custom window controls", async () => {
     const mockMinimize = jest.fn();
     const mockMaximize = jest.fn();

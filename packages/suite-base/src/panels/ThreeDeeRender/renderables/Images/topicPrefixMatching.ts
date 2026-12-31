@@ -34,3 +34,51 @@ export function sortPrefixMatchesToFront<T>(
     return matchesA === matchesB ? 0 : matchesA ? -1 : 1;
   });
 }
+
+/**
+ * Match the camera namespace rather than the first topic with a shared prefix.
+ * Accept ROS image transports and flat camera-specific names, but never guess
+ * between multiple equally plausible calibrations.
+ */
+export function matchingCalibrationTopics(imageTopic: string, topics: Iterable<string>): string[] {
+  const transportlessTopic = imageTopic.replace(
+    /\/(?:compressed(?:Depth)?|theora|h26[45]|ffmpeg)$/i,
+    "",
+  );
+  const imageBase = transportlessTopic.replace(
+    /(?:^|\/|_)(?:image(?:_raw|_rect(?:_color)?|_color|_mono)?|video)$/i,
+    "",
+  );
+  const imageNamespace = getTopicMatchPrefix(transportlessTopic);
+  let bestScore = 0;
+  let matches: string[] = [];
+  for (const topic of new Set(topics)) {
+    const calibrationBase = topic.replace(
+      /(?:^|\/|_)(?:camera_info|camera_calibration|calibration)$/i,
+      "",
+    );
+    const score =
+      imageBase && calibrationBase !== topic && calibrationBase === imageBase
+        ? 2
+        : imageNamespace != undefined &&
+            (imageBase === transportlessTopic || imageBase + "/" === imageNamespace) &&
+            getTopicMatchPrefix(topic) === imageNamespace
+          ? 1
+          : 0;
+    if (score > bestScore) {
+      bestScore = score;
+      matches = [topic];
+    } else if (score > 0 && score === bestScore) {
+      matches.push(topic);
+    }
+  }
+  return matches;
+}
+
+export function matchCalibrationTopic(
+  imageTopic: string,
+  topics: Iterable<string>,
+): string | undefined {
+  const matches = matchingCalibrationTopics(imageTopic, topics);
+  return matches.length === 1 ? matches[0] : undefined;
+}

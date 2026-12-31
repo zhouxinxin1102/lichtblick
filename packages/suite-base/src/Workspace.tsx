@@ -35,7 +35,6 @@ import { EventsList } from "@lichtblick/suite-base/components/EventsList";
 import ExtensionsSettings from "@lichtblick/suite-base/components/ExtensionsSettings";
 import KeyListener from "@lichtblick/suite-base/components/KeyListener";
 import LayoutBrowser from "@lichtblick/suite-base/components/LayoutBrowser";
-import LocalFiles from "@lichtblick/suite-base/components/LocalFiles";
 import {
   MessagePipelineContext,
   useMessagePipeline,
@@ -82,7 +81,6 @@ import {
   WorkspaceContextStore,
   useWorkspaceStore,
 } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
-import { desktopMedia } from "@lichtblick/suite-base/desktopMedia";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks";
 import useAddPanel from "@lichtblick/suite-base/hooks/useAddPanel";
 import useAlertCount from "@lichtblick/suite-base/hooks/useAlertCount";
@@ -407,7 +405,6 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
   const showEventsTab = currentUserType !== "unauthenticated" && eventsSupported;
 
   const { t: tLayers } = useTranslation("threeDee");
-  const { t: tAppBar } = useTranslation("appBar");
   const leftSidebarItems = useMemo(() => {
     const items = new Map<LeftSidebarItemKey, SidebarItem>([
       ["panel-settings", { title: t("panel"), component: PanelSettingsSidebar }],
@@ -426,11 +423,8 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
       ],
       ["layouts", { title: t("layouts"), component: LayoutBrowser }],
     ]);
-    if (desktopMedia) {
-      items.set("local-files", { title: tAppBar("localFiles"), component: LocalFiles });
-    }
     return items;
-  }, [PanelSettingsSidebar, alertCount, highestSeverity, t, tLayers, tAppBar]);
+  }, [PanelSettingsSidebar, alertCount, highestSeverity, t, tLayers]);
 
   const rightSidebarItems = useMemo(() => {
     const items = new Map<RightSidebarItemKey, SidebarItem>([
@@ -703,6 +697,7 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
   const appBar = useMemo(
     () => (
       <AppBarComponent
+        hideProfile={props.workbench?.desktopViewer === true}
         leftInset={props.appBarLeftInset}
         onDoubleClick={props.onAppBarDoubleClick}
         showCustomWindowControls={props.showCustomWindowControls}
@@ -717,6 +712,7 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
     [
       AppBarComponent,
       props.appBarLeftInset,
+      props.workbench?.desktopViewer,
       props.isMaximized,
       props.initialZoomFactor,
       props.onAppBarDoubleClick,
@@ -766,7 +762,9 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
           items={sidebarItems}
           leftItems={leftSidebarItems}
           bottomItems={sidebarBottomItems}
-          selectedLeftKey={leftSidebarOpen ? leftSidebarItem : undefined}
+          selectedLeftKey={
+            leftSidebarOpen && leftSidebarItem !== "local-files" ? leftSidebarItem : undefined
+          }
           onSelectLeftKey={sidebarActions.left.selectItem}
           leftSidebarSize={leftSidebarSize}
           setLeftSidebarSize={sidebarActions.left.setSize}

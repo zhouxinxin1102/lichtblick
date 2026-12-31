@@ -20,12 +20,41 @@ export default class NativeStorageAppConfiguration implements IAppConfiguration 
 
   // Protect access to currentValue to avoid read-modify-write races between multiple set() calls.
   #mutex = new Mutex();
-  #currentValue: unknown;
+  #currentValue: Record<string, AppConfigurationValue>;
+  readonly #defaults: Record<string, AppConfigurationValue>;
+  readonly #channel?: BroadcastChannel;
 
   // Use OsContextAppConfiguration.initialize to create a new instance
-  private constructor(ctx: Storage, initialValue?: unknown) {
+  private constructor(
+    ctx: Storage,
+    initialValue: Record<string, AppConfigurationValue>,
+    defaults: Record<string, AppConfigurationValue>,
+  ) {
     this.#ctx = ctx;
     this.#currentValue = initialValue;
+    this.#defaults = defaults;
+    if (typeof window !== "undefined" && typeof window.BroadcastChannel === "function") {
+      this.#channel = new window.BroadcastChannel("lichtblick-native-settings");
+      this.#channel.onmessage = () => {
+        void this.#mutex
+          .runExclusive(async () => {
+            const stored = await this.#ctx.get(
+              NativeStorageAppConfiguration.#STORE_NAME,
+              NativeStorageAppConfiguration.#STORE_KEY,
+              { encoding: "utf8" },
+            );
+            const previous = this.#currentValue;
+            this.#currentValue = { ...this.#defaults, ...JSON.parse(stored ?? "{}") };
+            for (const key of this.#listeners.keys()) {
+              if (previous[key] !== this.#currentValue[key]) {
+                this.#notify(key, this.#currentValue[key]);
+              }
+            }
+          })
+          .catch(console.error);
+      };
+      window.addEventListener("pagehide", () => this.#channel?.close(), { once: true });
+    }
   }
 
   // create a new OsContextAppConfiguration
@@ -40,13 +69,17 @@ export default class NativeStorageAppConfiguration implements IAppConfiguration 
       { encoding: "utf8" },
     );
     const currentValue = JSON.parse(value ?? "{}");
-    const config = new NativeStorageAppConfiguration(ctx, { ...defaults, ...currentValue });
+    const config = new NativeStorageAppConfiguration(
+      ctx,
+      { ...defaults, ...currentValue },
+      defaults ?? {},
+    );
 
     return config;
   }
 
   public get(key: string): AppConfigurationValue | undefined {
-    return (this.#currentValue as Record<string, AppConfigurationValue>)[key];
+    return this.#currentValue[key];
   }
 
   public async set(key: string, value: AppConfigurationValue): Promise<void> {
@@ -57,15 +90,23 @@ export default class NativeStorageAppConfiguration implements IAppConfiguration 
         { encoding: "utf8" },
       );
 
-      const newConfig: unknown = { ...JSON.parse(currentConfig ?? "{}"), [key]: value };
+      const newConfig: Record<string, AppConfigurationValue> = {
+        ...JSON.parse(currentConfig ?? "{}"),
+        [key]: value,
+      };
 
       await this.#ctx.put(
         NativeStorageAppConfiguration.#STORE_NAME,
         NativeStorageAppConfiguration.#STORE_KEY,
         JSON.stringify(newConfig) ?? "",
       );
-      this.#currentValue = newConfig;
+      this.#currentValue = { ...this.#defaults, ...newConfig };
     });
+    this.#channel?.postMessage("changed");
+    this.#notify(key, value);
+  }
+
+  #notify(key: string, value: AppConfigurationValue): void {
     const listeners = this.#listeners.get(key);
     if (listeners) {
       // Copy the list of listeners to protect against mutation during iteration

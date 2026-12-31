@@ -22,7 +22,7 @@ import {
 import path from "path";
 
 import Logger from "@lichtblick/log";
-import { APP_BAR_HEIGHT } from "@lichtblick/suite-base/src/components/AppBar/constants";
+import { WORKBENCH_TAB_BAR_HEIGHT } from "@lichtblick/suite-base/src/components/AppBar/constants";
 import { NativeAppMenuEvent } from "@lichtblick/suite-base/src/context/NativeAppMenuContext";
 import { sharedI18nObject as i18n } from "@lichtblick/suite-base/src/i18n";
 import { palette } from "@lichtblick/theme";
@@ -56,7 +56,7 @@ function getTitleBarOverlayOptions(): TitleBarOverlayOptions {
   const theme = palette[nativeTheme.shouldUseDarkColors ? "dark" : "light"];
   if (!isMac) {
     return {
-      height: APP_BAR_HEIGHT,
+      height: WORKBENCH_TAB_BAR_HEIGHT,
       color: theme.appBar.main,
       symbolColor: theme.appBar.text,
     };
@@ -69,7 +69,7 @@ function newStudioWindow(reloadMainWindow: () => void): BrowserWindow {
   const preloadPath = path.join(app.getAppPath(), "main", "preload.js");
 
   const macTrafficLightInset =
-    Math.floor((APP_BAR_HEIGHT - /*button size*/ 12) / 2) - /*for good measure*/ 1;
+    Math.floor((WORKBENCH_TAB_BAR_HEIGHT - /*button size*/ 12) / 2) - /*for good measure*/ 1;
 
   const windowOptions: BrowserWindowConstructorOptions = {
     show: !process.env.CI,

@@ -6,3 +6,5 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const APP_BAR_HEIGHT = 44;
+
+export const WORKBENCH_TAB_BAR_HEIGHT = 32;

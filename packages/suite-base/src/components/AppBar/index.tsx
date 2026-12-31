@@ -7,7 +7,6 @@
 
 import {
   ChevronDown12Regular,
-  Folder24Regular,
   Layer24Filled,
   Layer24Regular,
   PanelLeft24Filled,
@@ -17,7 +16,7 @@ import {
   SlideAdd24Regular,
 } from "@fluentui/react-icons";
 import { Avatar, IconButton, Tooltip } from "@mui/material";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import tc from "tinycolor2";
 import { makeStyles } from "tss-react/mui";
@@ -36,11 +35,6 @@ import {
   useWorkspaceStore,
 } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
 import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/useWorkspaceActions";
-import {
-  desktopMedia,
-  decoderStatus,
-  subscribeDecoders,
-} from "@lichtblick/suite-base/desktopMedia";
 import { useAppConfigurationValue } from "@lichtblick/suite-base/hooks";
 import { customTypography } from "@lichtblick/theme";
 
@@ -164,6 +158,7 @@ export type AppBarProps = CustomWindowControlsProps & {
   leftInset?: number;
   onDoubleClick?: () => void;
   debugDragRegion?: boolean;
+  hideProfile?: boolean;
 };
 
 const selectHasCurrentLayout = (state: LayoutState) => state.selectedLayout != undefined;
@@ -173,6 +168,7 @@ const selectRightSidebarOpen = (store: WorkspaceContextStore) => store.sidebars.
 export function AppBar(props: AppBarProps): React.JSX.Element {
   const {
     debugDragRegion,
+    hideProfile = false,
     isMaximized,
     leftInset,
     onCloseWindow,
@@ -193,10 +189,6 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
   const hasCurrentLayout = useCurrentLayoutSelector(selectHasCurrentLayout);
 
   const { t: tLayers } = useTranslation("threeDee");
-  const filesOpen = useWorkspaceStore(
-    (state) => state.sidebars.left.open && state.sidebars.left.item === "local-files",
-  );
-  const backend = useSyncExternalStore(subscribeDecoders, decoderStatus);
   const layersOpen = useWorkspaceStore(
     (state) => state.sidebars.left.open && state.sidebars.left.item === "semantic-layers",
   );
@@ -273,30 +265,10 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
 
           <div className={classes.end}>
             <div className={classes.endInner}>
-              {desktopMedia && backend && (
-                <span title={backend}>{backend.includes("FFmpeg") ? "FFmpeg" : "WebCodecs"}</span>
-              )}
               <NetworkStatusIndicator />
               {enableMemoryUseIndicator && <MemoryUseIndicator />}
               {appBarLayoutButton}
               <Stack direction="row" alignItems="center" data-tourid="sidebar-button-group">
-                {desktopMedia && (
-                  <AppBarIconButton
-                    title={t("localFiles")}
-                    aria-label={t("localFiles")}
-                    aria-pressed={filesOpen}
-                    className={filesOpen ? "Mui-selected" : undefined}
-                    onClick={() => {
-                      if (filesOpen) {
-                        sidebarActions.left.setOpen(false);
-                      } else {
-                        sidebarActions.left.selectItem("local-files");
-                      }
-                    }}
-                  >
-                    <Folder24Regular />
-                  </AppBarIconButton>
-                )}
                 <AppBarIconButton
                   title={tLayers("semanticLayers")}
                   aria-label={tLayers("semanticLayers")}
@@ -345,24 +317,26 @@ export function AppBar(props: AppBarProps): React.JSX.Element {
                   {rightSidebarOpen ? <PanelRight24Filled /> : <PanelRight24Regular />}
                 </AppBarIconButton>
               </Stack>
-              <Tooltip classes={{ tooltip: classes.tooltip }} title={t("profile")} arrow={false}>
-                <IconButton
-                  className={cx(classes.iconButton, { "Mui-selected": userMenuOpen })}
-                  aria-label={t("userProfileMenu")}
-                  color="inherit"
-                  id="user-button"
-                  data-tourid="user-button"
-                  aria-controls={userMenuOpen ? "user-menu" : undefined}
-                  aria-haspopup="true"
-                  aria-expanded={userMenuOpen ? "true" : undefined}
-                  onClick={(event) => {
-                    setUserAnchorEl(event.currentTarget);
-                  }}
-                  data-testid="user-button"
-                >
-                  <Avatar className={classes.avatar} variant="rounded" />
-                </IconButton>
-              </Tooltip>
+              {!hideProfile && (
+                <Tooltip classes={{ tooltip: classes.tooltip }} title={t("profile")} arrow={false}>
+                  <IconButton
+                    className={cx(classes.iconButton, { "Mui-selected": userMenuOpen })}
+                    aria-label={t("userProfileMenu")}
+                    color="inherit"
+                    id="user-button"
+                    data-tourid="user-button"
+                    aria-controls={userMenuOpen ? "user-menu" : undefined}
+                    aria-haspopup="true"
+                    aria-expanded={userMenuOpen ? "true" : undefined}
+                    onClick={(event) => {
+                      setUserAnchorEl(event.currentTarget);
+                    }}
+                    data-testid="user-button"
+                  >
+                    <Avatar className={classes.avatar} variant="rounded" />
+                  </IconButton>
+                </Tooltip>
+              )}
               {showCustomWindowControls && (
                 <CustomWindowControls
                   onMinimizeWindow={onMinimizeWindow}

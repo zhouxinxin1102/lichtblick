@@ -19,7 +19,7 @@ import { readFileSync, renameSync, writeFileSync } from "fs";
 import { stat } from "fs/promises";
 import path from "path";
 
-import { APP_BAR_HEIGHT } from "@lichtblick/suite-base/src/components/AppBar/constants";
+import { WORKBENCH_TAB_BAR_HEIGHT } from "@lichtblick/suite-base/src/components/AppBar/constants";
 import type { DesktopViewerRequest, NativeRecent, WorkbenchTabsState } from "../common/types";
 import { encodeRendererArg } from "../common/rendererArgs";
 import { registerDesktopMedia } from "./desktopMedia";
@@ -157,7 +157,9 @@ export class WorkbenchTabs {
 
   #resize(): void {
     const { width, height } = this.#host.getContentBounds();
-    const stripHeight = Math.round(APP_BAR_HEIGHT * this.#host.webContents.getZoomFactor());
+    const stripHeight = Math.round(
+      WORKBENCH_TAB_BAR_HEIGHT * this.#host.webContents.getZoomFactor(),
+    );
     this.#tabs
       .get(this.#activeId)
       ?.view.setBounds({ x: 0, y: stripHeight, width, height: Math.max(0, height - stripHeight) });
