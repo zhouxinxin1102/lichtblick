@@ -60,7 +60,7 @@ and builds six platform/architecture combinations and publishes a dedicated
 prerelease. Check the source commit and SHA256SUMS in the release. Then run
 `node desktop/native/pin.cjs native-vX.Y.Z` with GitHub CLI and commit the
 updated lock file. Client releases use the pinned version until explicitly
-updated. Test preparation with `node --test desktop/native/prepare.test.cjs`.
+updated. Test preparation with `node --test desktop/native/verify-prepare.cjs`.
 
 ## Playback
 

@@ -30,7 +30,7 @@ jobs:
           "PATH=$env:Path" >> $env:GITHUB_ENV
           "RUSTUP_TOOLCHAIN=disabled-for-desktop" >> $env:GITHUB_ENV
           if (Get-Command cargo -ErrorAction SilentlyContinue) { throw "Cargo still installed" }
-      - run: node --test desktop/native/prepare.test.cjs
+      - run: node --test desktop/native/verify-prepare.cjs
       - run: yarn desktop:installer:win
       - run: node desktop/native/transport.cjs
       - name: Install and test Apollo playback
