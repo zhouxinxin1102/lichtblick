@@ -89,6 +89,7 @@ export function WebRoot(props: {
 
   return (
     <SharedRoot
+      enableWorkbench
       enableLaunchPreferenceScreen
       deepLinks={[globalThis.location.href]}
       dataSources={dataSources}

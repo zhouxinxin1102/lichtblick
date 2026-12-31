@@ -5,10 +5,9 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { set as idbSet, get as idbGet, createStore as idbCreateStore } from "idb-keyval";
+import { update as idbUpdate, get as idbGet, createStore as idbCreateStore } from "idb-keyval";
 import * as _ from "lodash-es";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useAsync } from "react-use";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { v4 as uuid } from "uuid";
 
 import Logger from "@lichtblick/log";
@@ -64,116 +63,96 @@ interface IRecentsStore {
   save: () => Promise<void>;
 }
 
-function useIndexedDbRecents(): IRecentsStore {
-  const { value: initialRecents, loading } = useAsync(
-    async () => await idbGet<(RecentRecord & OldRecentRecord)[] | undefined>(IDB_KEY, IDB_STORE),
-    [],
+function normalizeRecents(records: (RecentRecord & OldRecentRecord)[] = []): RecentRecord[] {
+  return records.map((record) =>
+    record.type === "file" && record.handle ? { ...record, handles: [record.handle] } : record,
   );
+}
 
+function mergeRecents(records: RecentRecord[]): RecentRecord[] {
+  const result: RecentRecord[] = [];
+  for (const record of records) {
+    const duplicate = result.some(
+      (old) =>
+        old.sourceId === record.sourceId &&
+        ((old.type === "file" && record.type === "file" && old.title === record.title) ||
+          (old.type === "connection" &&
+            record.type === "connection" &&
+            _.isEqual(old.extra, record.extra))),
+    );
+    if (!duplicate) {
+      result.push(record);
+      if (result.length === 5) {
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+function useIndexedDbRecents(): IRecentsStore {
   const [recents, setRecents] = useState<RecentRecord[]>([]);
+  const pending = useRef<RecentRecord[]>([]);
+  const channelRef = useRef<BroadcastChannel | undefined>();
+  const refresh = useCallback(async () => {
+    try {
+      const records = await idbGet<(RecentRecord & OldRecentRecord)[]>(IDB_KEY, IDB_STORE);
+      setRecents(mergeRecents([...pending.current, ...normalizeRecents(records)]));
+    } catch (error) {
+      log.error(error);
+    }
+  }, []);
 
-  // Track new recents in a ref and update the state after persisting
-  const newRecentsRef = useRef<RecentRecord[]>([]);
+  useEffect(() => {
+    const channel =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel(`${KEY_WORKSPACE_PREFIX}recents`)
+        : undefined;
+    channelRef.current = channel;
+    const onChanged = () => {
+      void refresh();
+    };
+    channel?.addEventListener("message", onChanged);
+    window.addEventListener("focus", onChanged);
+    void refresh();
+    return () => {
+      channel?.close();
+      channelRef.current = undefined;
+      window.removeEventListener("focus", onChanged);
+    };
+  }, [refresh]);
 
   const save = useCallback(async () => {
-    // We don't save until we've loaded our existing recents. This ensures we include stored recents when we save
-    if (loading) {
+    const additions = pending.current.splice(0);
+    if (additions.length === 0) {
       return;
     }
-
-    // The new recent appears at the start of the list
-    const recentsToSave: RecentRecord[] = [];
-
-    // For every ref in newRecentsRef, we need to eliminate any potential duplicates already in
-    // recentsToSave
-    for (const newRecent of newRecentsRef.current) {
-      let exists = false;
-      for (const savedRecent of recentsToSave) {
-        if (exists) {
-          continue;
-        }
-
-        // Filter file recents to ignore any previous recent that match this record.
-        // This happens if we want to add a file to recents that we already have
-        if (
-          savedRecent.type === "file" &&
-          newRecent.type === savedRecent.type &&
-          newRecent.sourceId === savedRecent.sourceId &&
-          newRecent.title === savedRecent.title
-        ) {
-          exists = true;
-        }
-
-        // Filter connection recents which match the same sourceId and extra args
-        if (
-          savedRecent.type === "connection" &&
-          newRecent.type === savedRecent.type &&
-          savedRecent.sourceId === newRecent.sourceId &&
-          _.isEqual(newRecent.extra, savedRecent.extra)
-        ) {
-          exists = true;
-        }
-      }
-
-      // Max 5 entries
-      if (!exists && recentsToSave.length < 5) {
-        recentsToSave.push(newRecent);
-      }
+    try {
+      // Read and merge inside the same IndexedDB transaction so independent Viewers cannot
+      // overwrite each other's newly opened data sources with stale snapshots.
+      await idbUpdate<(RecentRecord & OldRecentRecord)[]>(
+        IDB_KEY,
+        (stored) => mergeRecents([...additions, ...normalizeRecents(stored)]),
+        IDB_STORE,
+      );
+      await refresh();
+      channelRef.current?.postMessage("changed");
+    } catch (error) {
+      pending.current.push(...additions);
+      log.error(error);
     }
-
-    setRecents(recentsToSave);
-    idbSet(IDB_KEY, recentsToSave, IDB_STORE).catch((err: unknown) => {
-      log.error(err);
-    });
-  }, [loading]);
-
-  // Set the first load records from the store to the state
-  useLayoutEffect(() => {
-    if (loading) {
-      return;
-    }
-
-    const haveUnsavedRecents = newRecentsRef.current.length > 0;
-
-    if (initialRecents) {
-      for (const initialRecent of initialRecents) {
-        if (initialRecent.type === "file" && initialRecent.handle) {
-          // We don't have access to the file handles so we can't verify if the files still exist
-          initialRecent.handles = [initialRecent.handle];
-        }
-      }
-
-      newRecentsRef.current.push(...initialRecents);
-    }
-
-    if (haveUnsavedRecents) {
-      void save();
-    } else {
-      // No new recents by the time we loaded our initial recents so we don't need to save
-      // Normally a save invokes set - but since we don't need to save we set here
-      setRecents(newRecentsRef.current);
-    }
-  }, [loading, initialRecents, save]);
+  }, [refresh]);
 
   const addRecent = useCallback(
     (record: UnsavedRecentRecord) => {
-      const fullRecord: RecentRecord = {
-        id: uuid(),
-        ...record,
-      };
-      newRecentsRef.current.unshift(fullRecord);
+      pending.current.unshift({ id: uuid(), ...record });
+      setRecents((previous) => mergeRecents([...pending.current, ...previous]));
       void save();
     },
     [save],
   );
 
-  return useMemo<IRecentsStore>(() => {
-    return {
-      recents,
-      addRecent,
-      save,
-    };
-  }, [addRecent, recents, save]);
+  return useMemo(() => ({ recents, addRecent, save }), [recents, addRecent, save]);
 }
 
 export default useIndexedDbRecents;

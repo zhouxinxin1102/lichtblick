@@ -64,3 +64,6 @@ export { LOCAL_STORAGE_APP_CONFIGURATION } from "./constants/browserStorageKeys"
 
 export { BuiltinExtensionLoader } from "./services/extension/BuiltinExtensionLoader";
 export { createBuiltinExtensionLoader } from "./builtinExtensions";
+
+export { DesktopTabBar } from "./workbench/DesktopTabBar";
+export type { WorkbenchOptions } from "./workbench/types";

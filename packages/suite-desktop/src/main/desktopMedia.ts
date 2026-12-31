@@ -6,7 +6,7 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 import { randomUUID } from "crypto";
-import { BrowserWindow, IpcMainInvokeEvent, app, dialog } from "electron";
+import { BrowserWindow, IpcMainInvokeEvent, WebContents, app, dialog } from "electron";
 import { realpath, stat } from "fs/promises";
 import path from "path";
 
@@ -16,8 +16,11 @@ import injectFilesToOpen from "./injectFilesToOpen";
 import { listMedia, resolveMediaFile } from "./mediaFiles";
 import type { RecordSlot } from "../common/recordSlot";
 
-export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
-  const contents = win.webContents;
+export function registerDesktopMedia(
+  win: BrowserWindow,
+  entry: string,
+  contents: WebContents = win.webContents,
+): void {
   const sessions = new Map<string, HevcDecoder>();
   const records = new Map<string, NativeRecordProcess>();
   let generation = 0;

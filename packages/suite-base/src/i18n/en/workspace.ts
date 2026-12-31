@@ -6,6 +6,15 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const workspace = {
+  console: "Console",
+  noRecentSources: "No recent data sources",
+  viewerPopupBlocked: "Your browser blocked the new tab. Retry to open the Viewer.",
+  retryViewer: "Retry",
+  viewerOpenFailed: "Could not open Viewer. Reopen the data source.",
+  saveLayoutCopy: "Save layout as copy",
+  layoutCopySaved: "Layout copy saved",
+  layoutCopyFailed: "Could not save layout copy",
+
   layouts: "Layouts",
   dataSource: "Data source",
   addPanel: "Add panel",

@@ -21,6 +21,8 @@ jest.mock("@lichtblick/suite-base", () => {
     __esModule: true,
     AppSetting: { SHOW_DEBUG_PANELS: "showDebugPanels" },
     IdbExtensionLoader: Stub,
+    createBuiltinExtensionLoader: Stub,
+    RecordDataSourceFactory: Stub,
     RemoteExtensionLoader: Stub,
     FoxgloveWebSocketDataSourceFactory: Stub,
     McapLocalDataSourceFactory: Stub,
@@ -65,6 +67,11 @@ describe("WebRoot", () => {
     renderWebRoot();
     expect(mockSharedRootProps).toHaveLength(1);
     expect(mockSharedRootProps[0]!.appParameters).toEqual({ defaultLayout: layout });
+  });
+
+  it("enables independent workbench routes for the web entry point", () => {
+    renderWebRoot();
+    expect(mockSharedRootProps[0]!.enableWorkbench).toBe(true);
   });
 
   it("provides empty appParameters when no layout query parameter is present", () => {

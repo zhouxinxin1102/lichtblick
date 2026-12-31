@@ -6,6 +6,15 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
 export const workspace = {
+  console: "控制台",
+  noRecentSources: "暂无最近打开的数据源",
+  viewerPopupBlocked: "浏览器阻止了新标签页，请重试。",
+  retryViewer: "重试",
+  viewerOpenFailed: "无法打开 Viewer，请重新打开数据源。",
+  saveLayoutCopy: "布局另存为",
+  layoutCopySaved: "布局副本已保存",
+  layoutCopyFailed: "无法保存布局副本",
+
   layouts: "布局",
   dataSource: "数据源",
   addPanel: "添加面板",

@@ -19,6 +19,7 @@ import { isFileToOpen } from "./fileUtils";
 import getDevModeIcon from "./getDevModeIcon";
 import { getFilesToOpen } from "./getFilesToOpen";
 import injectFilesToOpen from "./injectFilesToOpen";
+import { WorkbenchTabs } from "./WorkbenchTabs";
 import installChromeExtensions from "./installChromeExtensions";
 import { parseCLIFlags } from "./parseCLIFlags";
 import {
@@ -183,6 +184,14 @@ export async function main(): Promise<void> {
   // this handler to get the files we were told to open on startup
   ipcMain.handle("load-pending-files", async (ev) => {
     log.debug("load-pending-files");
+    const viewer = WorkbenchTabs.forViewer(ev.sender);
+    if (viewer) {
+      if (ev.senderFrame !== ev.sender.mainFrame) {
+        return;
+      }
+      await viewer.injectPendingFiles(ev.sender);
+      return;
+    }
     const debug = ev.sender.debugger;
     await injectFilesToOpen(debug, filesToOpen);
     preloaderFileInputIsReady = true;

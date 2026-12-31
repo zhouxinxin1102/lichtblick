@@ -198,8 +198,10 @@ export default function LayoutBrowser({
   useEffect(() => {
     const listener = () => void reloadLayouts();
     layoutManager.on("change", listener);
+    window.addEventListener("focus", listener);
     return () => {
       layoutManager.off("change", listener);
+      window.removeEventListener("focus", listener);
     };
   }, [layoutManager, reloadLayouts]);
 
