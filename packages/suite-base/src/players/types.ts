@@ -73,6 +73,8 @@ export interface Player {
   startPlayback?(): void;
   pausePlayback?(): void;
   seekPlayback?(time: Time): void;
+  /** Pause and seek strictly to the preceding/following message of a topic. */
+  seekByTopic?(topic: string, direction: "previous" | "next"): Promise<boolean>;
   playUntil?(time: Time): void;
   // Seek to a particular time. Might trigger backfilling.
   // If the Player supports non-real-time speeds (i.e. PlayerState#capabilities contains

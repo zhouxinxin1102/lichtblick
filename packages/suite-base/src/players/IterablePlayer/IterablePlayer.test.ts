@@ -209,6 +209,40 @@ describe("IterablePlayer", () => {
     await player.isClosed;
   });
 
+  it("seeks on the active topic time and ignores a result superseded by a manual seek", async () => {
+    const target = { sec: 0, nsec: 500000000 };
+    const getAdjacentMessageTime = jest.fn().mockResolvedValue(target);
+    const source = Object.assign(new TestSource(), { getAdjacentMessageTime });
+    const player = new IterablePlayer({ source, enablePreload: false, sourceId: "test" });
+    const ready = signal();
+    player.setListener(async (state) => {
+      if (state.activeData) {
+        ready.resolve();
+      }
+    });
+    try {
+      await ready;
+      const seek = jest.spyOn(player, "seekPlayback");
+      expect(await player.seekByTopic("/camera", "next")).toBe(true);
+      expect(getAdjacentMessageTime).toHaveBeenCalledWith("/camera", fromSec(0), "next");
+      expect(seek).toHaveBeenCalledWith(target);
+      const release = signal();
+      getAdjacentMessageTime.mockImplementationOnce(async () => {
+        await release;
+        return fromSec(1);
+      });
+      const stale = player.seekByTopic("/camera", "next");
+      const manual = { sec: 0, nsec: 250000000 };
+      player.seekPlayback(manual);
+      release.resolve();
+      expect(await stale).toBe(false);
+      expect(seek).toHaveBeenLastCalledWith(manual);
+    } finally {
+      player.close();
+      await player.isClosed;
+    }
+  });
+
   it("should return backfill messages from the iterable source when requested", async () => {
     // GIVEN - a source that can resolve backfill messages for a topic
     const source = new TestSource();

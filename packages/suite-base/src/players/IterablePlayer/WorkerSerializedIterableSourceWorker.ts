@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import { Time } from "@lichtblick/rostime";
 import * as Comlink from "@lichtblick/comlink";
 import { abortSignalTransferHandler } from "@lichtblick/comlink-transfer-handlers";
 import { Immutable, MessageEvent } from "@lichtblick/suite";
@@ -42,6 +43,14 @@ export class WorkerSerializedIterableSourceWorker implements ISerializedIterable
 
   public async initialize(): Promise<Initialization> {
     return await this.#source.initialize();
+  }
+
+  public async getAdjacentMessageTime(
+    topic: string,
+    time: Time,
+    direction: "previous" | "next",
+  ): Promise<Time | undefined> {
+    return await this.#source.getAdjacentMessageTime?.(topic, time, direction);
   }
 
   public messageIterator(

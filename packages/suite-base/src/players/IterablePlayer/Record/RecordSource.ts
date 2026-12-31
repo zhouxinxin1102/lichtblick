@@ -13,10 +13,36 @@ import type {
   MessageIteratorArgs,
 } from "../IIterableSource";
 
-type Chunk = { offset: bigint; size: number; start: bigint; end: bigint };
+type Chunk = { offset: bigint; size: number; start: bigint; end: bigint; lazy: boolean };
+export type RecordTimeAxis = "recorded" | "measured" | "published";
+export type RecordTimelineOptions = { axis: RecordTimeAxis; rules: string };
+type Locator = {
+  topic: string;
+  time: bigint;
+  offset: number;
+  length: number;
+  published?: bigint;
+};
+
+function boundary(entries: readonly Locator[], time: bigint, inclusive: boolean): number {
+  let lo = 0;
+  let hi = entries.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const value = entries[mid]!.time;
+    if (value < time || (inclusive && value === time)) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 type Reader = {
   memory: WebAssembly.Memory;
   index: (size: bigint) => number;
+  timeline: (size: bigint, axis: number) => number;
   load: (offset: bigint, size: number) => number;
 };
 type Event = MessageEvent<Uint8Array>;
@@ -40,14 +66,21 @@ export class RecordSource implements ISerializedIterableSource {
     alerts: [],
   };
   #visitor?: Visitor;
+  #locators?: Locator[];
+  readonly #byTopic = new Map<string, Locator[]>();
 
   public constructor(
     module: WebAssembly.Module,
     size: number,
-    read: (offset: number, length: number) => Uint8Array,
+    private readonly read: (offset: number, length: number) => Uint8Array,
+    private readonly options: RecordTimelineOptions = {
+      axis: "recorded",
+      rules: "",
+    },
   ) {
     this.#size = size;
     const decoder = new TextDecoder();
+    const config = new TextEncoder().encode(options.rules);
     const view = (ptr: number, len: number) => new Uint8Array(this.#reader.memory.buffer, ptr, len);
     const text = (ptr: number, len: number) => decoder.decode(view(ptr, len));
     this.#reader = new WebAssembly.Instance(module, {
@@ -69,6 +102,7 @@ export class RecordSource implements ISerializedIterableSource {
           s: number,
           b: number,
           count: bigint,
+          countsKnown: number,
         ) => {
           const name = text(p, n);
           const schemaName = text(t, l).replace(/^\./, "");
@@ -79,7 +113,11 @@ export class RecordSource implements ISerializedIterableSource {
             }
             const parsed = parseChannel({
               messageEncoding: "protobuf",
-              schema: { name: schemaName, encoding: "protobuf", data: schemaData },
+              schema: {
+                name: schemaName,
+                encoding: "protobuf",
+                data: schemaData,
+              },
             });
             for (const [key, value] of parsed.datatypes) {
               this.#init.datatypes.set(key, value);
@@ -92,13 +130,15 @@ export class RecordSource implements ISerializedIterableSource {
               schemaEncoding: "protobuf",
               messageEncoding: "protobuf",
             });
-            this.#init.topicStats.set(name, { numMessages: Number(count) });
+            if (countsKnown !== 0) {
+              this.#init.topicStats.set(name, { numMessages: Number(count) });
+            }
             this.#init.publishersByTopic.set(name, new Set([name]));
           } catch (error) {
             this.#warnings.push(name + ": " + String(error));
           }
         },
-        chunk: (offset: bigint, length: bigint, start: bigint, end: bigint) => {
+        chunk: (offset: bigint, length: bigint, start: bigint, end: bigint, lazy: number) => {
           if (
             length > 256n * 1024n * 1024n ||
             offset < 0n ||
@@ -108,7 +148,40 @@ export class RecordSource implements ISerializedIterableSource {
           ) {
             throw new Error("Invalid or oversized Cyber Record chunk");
           }
-          this.#chunks.push({ offset, size: Number(length), start, end });
+          this.#chunks.push({ offset, size: Number(length), start, end, lazy: lazy !== 0 });
+        },
+        config_len: () => config.length,
+        read_config: (ptr: number, len: number) => view(ptr, len).set(config),
+        locator: (
+          p: number,
+          n: number,
+          time: bigint,
+          offset: bigint,
+          length: number,
+          published: bigint,
+          hasPublished: number,
+        ) => {
+          const topic = text(p, n);
+          if (!this.#schemas.has(topic)) {
+            return;
+          }
+          if (offset < 0n || offset + BigInt(length) > BigInt(size)) {
+            throw new Error("Invalid Record message locator");
+          }
+          const entry = {
+            topic,
+            time,
+            offset: Number(offset),
+            length,
+            published: hasPublished !== 0 ? published : undefined,
+          };
+          this.#locators!.push(entry);
+          let entries = this.#byTopic.get(topic);
+          if (!entries) {
+            entries = [];
+            this.#byTopic.set(topic, entries);
+          }
+          entries.push(entry);
         },
         message: (p: number, n: number, time: bigint, d: number, l: number) =>
           this.#visitor?.(text(p, n), time, view(d, l)),
@@ -117,7 +190,11 @@ export class RecordSource implements ISerializedIterableSource {
   }
 
   public async initialize(): Promise<Initialization> {
-    if (this.#reader.index(BigInt(this.#size)) === 0 || this.#chunks.length === 0 || this.#schemas.size === 0) {
+    if (
+      this.#reader.index(BigInt(this.#size)) === 0 ||
+      this.#chunks.length === 0 ||
+      this.#schemas.size === 0
+    ) {
       throw new Error(this.#warnings.join("; ") || "No readable Cyber Record messages");
     }
     this.#chunks.sort((a, b) => Number(a.start - b.start));
@@ -125,7 +202,18 @@ export class RecordSource implements ISerializedIterableSource {
     this.#init.end = fromNanoSec(
       this.#chunks.reduce((last, c) => (c.end > last ? c.end : last), 0n),
     );
-    this.#init.alerts = this.#warnings.map((message) => ({ severity: "warn", message }));
+    if (this.options.axis !== "recorded") {
+      this.#buildTimeline();
+      if (this.#locators!.length === 0) {
+        throw new Error("No readable timeline messages");
+      }
+      this.#init.start = fromNanoSec(this.#locators![0]!.time);
+      this.#init.end = fromNanoSec(this.#locators!.at(-1)!.time);
+    }
+    this.#init.alerts = this.#warnings.map((message) => ({
+      severity: "warn",
+      message,
+    }));
     return this.#init;
   }
 
@@ -136,7 +224,73 @@ export class RecordSource implements ISerializedIterableSource {
     return this.#init.end;
   }
 
+  #buildTimeline(): void {
+    if (this.#locators) {
+      return;
+    }
+    this.#locators = [];
+    try {
+      const axes = ["recorded", "measured", "published"];
+      if (!this.#reader.timeline(BigInt(this.#size), axes.indexOf(this.options.axis))) {
+        throw new Error(this.#warnings.at(-1) ?? "Record timeline scan failed");
+      }
+    } catch (error) {
+      this.#locators = undefined;
+      this.#byTopic.clear();
+      throw error;
+    }
+  }
+
+  public async getAdjacentMessageTime(
+    topic: string,
+    time: Time,
+    direction: "previous" | "next",
+  ): Promise<Time | undefined> {
+    this.#buildTimeline();
+    const entries = this.#byTopic.get(topic) ?? [];
+    const index =
+      direction === "previous"
+        ? boundary(entries, toNanoSec(time), false) - 1
+        : boundary(entries, toNanoSec(time), true);
+    const entry = entries[index];
+    return entry ? fromNanoSec(entry.time) : undefined;
+  }
+
+  #indexedEvent(entry: Locator): Event {
+    const raw = this.read(entry.offset, entry.length);
+    if (raw.length !== entry.length) {
+      throw new Error("Truncated Record message payload");
+    }
+    const event = this.#event(entry.topic, entry.time, raw);
+    return {
+      ...event,
+      publishTime: entry.published == undefined ? undefined : fromNanoSec(entry.published),
+    };
+  }
+
   #visit(chunk: Chunk, visitor: Visitor): void {
+    if (chunk.lazy) {
+      const header = (offset: bigint, expected: number): bigint => {
+        if (offset < 0n || offset + 16n > BigInt(this.#size)) {
+          throw new Error("Invalid Cyber Record section offset");
+        }
+        const bytes = this.read(Number(offset), 16);
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (bytes.length !== 16 || view.getUint32(0, true) !== expected) {
+          throw new Error("Invalid Cyber Record section header");
+        }
+        return view.getBigUint64(8, true);
+      };
+      const body = chunk.offset + 16n + header(chunk.offset, 1);
+      const size = header(body, 2);
+      if (size > 256n * 1024n * 1024n || body + 16n + size > BigInt(this.#size)) {
+        throw new Error("Invalid or oversized Cyber Record chunk");
+      }
+      chunk.offset = body + 16n;
+      chunk.size = Number(size);
+      chunk.lazy = false;
+    }
+
     this.#visitor = visitor;
     try {
       if (this.#reader.load(chunk.offset, chunk.size) === 0) {
@@ -168,6 +322,23 @@ export class RecordSource implements ISerializedIterableSource {
     if (args.topics.size === 0 || end < start) {
       return;
     }
+    if (this.options.axis !== "recorded") {
+      const entries = this.#locators!;
+      const last = boundary(entries, end, true);
+      for (let i = boundary(entries, start, false); i < last; i++) {
+        if (args.abort?.aborted === true) {
+          return;
+        }
+        const entry = entries[i]!;
+        if (args.topics.has(entry.topic)) {
+          yield { type: "message-event", msgEvent: this.#indexedEvent(entry) };
+        }
+        if (i % 256 === 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
+      }
+      return;
+    }
     const pending: Event[] = [];
     const chunks = this.#chunks.filter((c) => c.end >= start && c.start <= end);
     for (const [i, chunk] of chunks.entries()) {
@@ -197,6 +368,20 @@ export class RecordSource implements ISerializedIterableSource {
 
   public async getBackfillMessages(args: GetBackfillMessagesArgs): Promise<Event[]> {
     const target = toNanoSec(args.time);
+    if (this.options.axis !== "recorded") {
+      const events: Event[] = [];
+      for (const topic of args.topics.keys()) {
+        if (args.abortSignal?.aborted === true) {
+          return [];
+        }
+        const entries = this.#byTopic.get(topic) ?? [];
+        const entry = entries[boundary(entries, target, true) - 1];
+        if (entry) {
+          events.push(this.#indexedEvent(entry));
+        }
+      }
+      return events.sort((a, b) => compare(a.receiveTime, b.receiveTime));
+    }
     const latest = new Map<string, Event>();
     const chunks = this.#chunks
       .filter((c) => c.start <= target)

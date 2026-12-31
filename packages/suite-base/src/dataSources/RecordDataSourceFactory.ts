@@ -20,6 +20,7 @@ export class RecordDataSourceFactory implements IDataSourceFactory {
   public iconName: IDataSourceFactory["iconName"] = "OpenFile";
   public supportedFileTypes = [AllowedFileExtensions.RECORD];
   public supportsMultiFile = true;
+  public supportsTimeline = true;
 
   public initialize(args: DataSourceFactoryInitializeArgs): Player | undefined {
     const files = args.file ? [args.file] : args.files;
@@ -35,7 +36,7 @@ export class RecordDataSourceFactory implements IDataSourceFactory {
             import.meta.url,
           ),
         ),
-      initArgs: { files },
+      initArgs: { files, params: files.length === 1 ? args.params : undefined },
       jpegDecoder: desktopMedia?.jpegDecoder,
     });
     return new IterablePlayer({

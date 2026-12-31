@@ -455,6 +455,18 @@ export class JpegRecordSource implements ISerializedIterableSource {
     }
   }
 
+  public async getAdjacentMessageTime(
+    topic: string,
+    time: Time,
+    direction: "previous" | "next",
+  ): Promise<Time | undefined> {
+    return await this.source.getAdjacentMessageTime?.(
+      this.#byJpeg.get(topic)?.rawTopic ?? topic,
+      time,
+      direction,
+    );
+  }
+
   public async getBackfillMessages(args: GetBackfillMessagesArgs): Promise<Event[]> {
     const signal = this.#signal(args.abortSignal);
     const raw = await this.source.getBackfillMessages({
