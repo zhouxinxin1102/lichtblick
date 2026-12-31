@@ -13,6 +13,13 @@ use std::{
     time::Instant,
 };
 
+#[cfg(windows)]
+mod mapping;
+#[cfg(windows)]
+type Slot = mapping::Mapping;
+#[cfg(not(windows))]
+type Slot = File;
+
 const BUDGET: usize = 128 * 1024 * 1024;
 const MAX_PACKET: usize = 128 * 1024 * 1024;
 struct Chunk {
@@ -118,10 +125,10 @@ impl Packet {
             }
         })
     }
-    fn send(self, value: J, slot: &mut Option<File>) -> Result<()> {
+    fn send(self, value: J, slot: &mut Option<Slot>) -> Result<()> {
         self.write_packet(value, slot, &mut io::stdout().lock())
     }
-    fn write_packet(self, value: J, slot: &mut Option<File>, out: &mut impl Write) -> Result<()> {
+    fn write_packet(self, value: J, slot: &mut Option<Slot>, out: &mut impl Write) -> Result<()> {
         let meta = serde_json::to_vec(&value)?;
         let len = 4 + meta.len() + self.0.len();
         ensure!(len <= MAX_PACKET, "packet too large");
@@ -135,14 +142,21 @@ impl Packet {
         if len >= 64 * 1024
             && let Some(file) = slot
         {
-            if file.rewind().and_then(|_| write_body(file)).is_ok() {
+            #[cfg(windows)]
+            let published = file.publish(len, write_body);
+            #[cfg(not(windows))]
+            let published = file.rewind().and_then(|_| write_body(file)).is_ok();
+            if published {
                 out.write_all(&((len as u32) | (1 << 31)).to_le_bytes())?;
                 out.flush()?;
                 return Ok(());
             }
             // A full tmpfs must not leave a partial packet visible.
-            let _ = file.set_len(0);
-            *slot = None;
+            #[cfg(not(windows))]
+            {
+                let _ = file.set_len(0);
+                *slot = None;
+            }
         }
         out.write_all(&(len as u32).to_le_bytes())?;
         write_body(out)?;
@@ -445,6 +459,11 @@ impl Engine {
 fn run() -> Result<()> {
     let mut p = Packet::default();
     let (mut engine, init) = Engine::open(std::env::args().skip(1), &mut p)?;
+    #[cfg(windows)]
+    let mut slot = std::env::var("LICHTBLICK_RECORD_SLOT")
+        .ok()
+        .and_then(|s| Slot::create(&s));
+    #[cfg(not(windows))]
     let mut slot = if cfg!(target_os = "linux")
         && std::env::var("LICHTBLICK_RECORD_SLOT").as_deref() == Ok("v1")
     {

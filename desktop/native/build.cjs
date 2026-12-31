@@ -26,6 +26,9 @@ const name = process.platform === "win32" ? "lichtblick-record.exe" : "lichtblic
 const dir = path.join(__dirname, "dist", process.platform + "-" + process.arch);
 fs.mkdirSync(dir, { recursive: true });
 fs.copyFileSync(path.join(target, "release", name), path.join(dir, name));
+if (process.platform === "win32") {
+  fs.copyFileSync(path.join(target, "release", "record_slot.dll"), path.join(dir, "record_slot.node"));
+}
 for (const file of ["NOTICE", "LICENSE"]) {
   fs.copyFileSync(
     path.resolve(__dirname, "../../packages/suite-base/src/players/IterablePlayer/Record", file),

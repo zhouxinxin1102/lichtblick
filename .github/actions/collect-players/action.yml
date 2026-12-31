@@ -17,6 +17,7 @@ runs:
             src="native-artifacts/player-$target"
             if [[ "$platform" == win32 ]]; then
               test -s "$src/lichtblick-record.exe"
+              test -s "$src/record_slot.node"
             else
               chmod +x "$src/lichtblick-record"
             fi

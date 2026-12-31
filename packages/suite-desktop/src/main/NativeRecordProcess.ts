@@ -4,9 +4,11 @@
 import { spawn } from "child_process";
 import { randomUUID } from "crypto";
 import { closeSync, read } from "fs";
+import path from "path";
 import { promisify } from "util";
 
 import { createSlot } from "./sharedSlot";
+import { loadReader, readSlot, type RecordSlot } from "../common/recordSlot";
 
 const readAt = promisify(read);
 
@@ -14,6 +16,7 @@ const readAt = promisify(read);
 // with playback but never moves the playback cursor.
 export class NativeRecordProcess {
   readonly #slot?: number;
+  readonly #descriptor?: RecordSlot;
   readonly #child;
   readonly #stream: AsyncIterator<Buffer>;
   #tail: Promise<void> = Promise.resolve();
@@ -62,13 +65,24 @@ export class NativeRecordProcess {
   public constructor(executable: string, files: string[]) {
     if (process.platform === "linux" && process.env.LICHTBLICK_RECORD_TRANSPORT !== "pipe") {
       this.#slot = createSlot();
+      if (this.#slot != undefined) {
+        this.#descriptor = {kind:"linux",pid:process.pid,fd:this.#slot};
+      }
+    } else if (process.platform === "win32" && process.env.LICHTBLICK_RECORD_TRANSPORT !== "pipe") {
+      const addon = path.join(path.dirname(executable), "record_slot.node");
+      try {
+        loadReader(addon);
+        this.#descriptor = {kind:"windows",name:"Local\\lichtblick-" + randomUUID(),addon};
+      } catch {
+        // Old installations without the Node-API reader still use stdout.
+      }
     }
     try {
       this.#child = spawn(executable, files, {
         stdio: ["pipe", "pipe", "ignore", this.#slot ?? "ignore"],
         env: {
           ...process.env,
-          LICHTBLICK_RECORD_SLOT: this.#slot == undefined ? "" : "v1",
+          LICHTBLICK_RECORD_SLOT: this.#descriptor?.kind === "windows" ? this.#descriptor.name : this.#slot == undefined ? "" : "v1",
         },
         windowsHide: true,
       });
@@ -126,6 +140,11 @@ export class NativeRecordProcess {
         }
         if (header === size) {
           return await this.#read(size);
+        }
+        if (this.#descriptor?.kind === "windows") {
+          const packet = await readSlot(this.#descriptor,size);
+          this.#sharedBytes += size;
+          return Buffer.from(packet.buffer);
         }
         if (this.#slot == undefined) {
           throw new Error("Unexpected native shared packet");
