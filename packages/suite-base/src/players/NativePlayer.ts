@@ -10,6 +10,7 @@ import { Immutable, MessageEvent } from "@lichtblick/suite";
 import { type DesktopMedia, rememberRecordBytes } from "../desktopMedia";
 import type { GetBackfillMessagesArgs, IteratorResult } from "./IterablePlayer/IIterableSource";
 import { PLAYER_CAPABILITIES } from "./constants";
+import { receiveRecord } from "./recordTransfer";
 import {
   Player,
   PlayerPresence,
@@ -71,7 +72,12 @@ function unpack<T>(packet: Uint8Array, session?: string, token?: string): T {
         ) {
           throw new Error("Invalid native byte range");
         }
-        const bytes = packet.slice(end + offset, end + offset + len);
+        // A sole large payload can own the packet. Never share a detachable
+        // backing buffer across sibling messages or retain it for a tiny field.
+        const bytes =
+          len >= 65536 && offset === 0 && len === packet.length - end
+            ? packet.subarray(end)
+            : packet.slice(end + offset, end + offset + len);
         if (session && token && len >= 4096) {
           rememberRecordBytes(bytes, { session, token, offset: end + offset, length: len });
         }
@@ -221,9 +227,11 @@ export class NativePlayer implements Player {
     }, delay);
   }
   async #request(command: object): Promise<Batch> {
-    return unpack<Batch>(
-      await this.#bridge.requestRecord(this.#id, JSON.stringify(command) ?? "{}"),
-    );
+    const wire = JSON.stringify(command) ?? "{}";
+    const { packet } = await receiveRecord(async (channel, secret) => ({
+      packet: await this.#bridge.requestRecord(this.#id, wire, channel, secret),
+    }));
+    return unpack<Batch>(packet);
   }
   #events(reply: Batch): MessageEvent[] {
     return reply.messages.map((m) => {
@@ -249,9 +257,11 @@ export class NativePlayer implements Player {
     let response: { packet: Uint8Array; token?: string };
     try {
       const wire = JSON.stringify(command) ?? "{}";
-      response = this.#bridge.requestPlayback
-        ? await this.#bridge.requestPlayback(this.#id, wire)
-        : { packet: await this.#bridge.requestRecord(this.#id, wire) };
+      response = await receiveRecord(async (channel, secret) =>
+        this.#bridge.requestPlayback
+          ? await this.#bridge.requestPlayback(this.#id, wire, channel, secret)
+          : { packet: await this.#bridge.requestRecord(this.#id, wire, channel, secret) },
+      );
     } catch (error) {
       // Only retry a lost transport once. Decoder errors in valid replies
       // still reach the caller, including corrupt or unsupported records.

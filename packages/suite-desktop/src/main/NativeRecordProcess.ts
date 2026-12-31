@@ -3,7 +3,7 @@
 
 import { spawn } from "child_process";
 import { randomUUID } from "crypto";
-import { closeSync, read } from "fs";
+import { closeSync, fstatSync, read } from "fs";
 import path from "path";
 import { promisify } from "util";
 
@@ -24,6 +24,49 @@ export class NativeRecordProcess {
   #remaining: Buffer = Buffer.alloc(0);
   #queued = 0;
   #sharedBytes = 0;
+  #lease?: { token: string; size: number; release: () => void };
+  #direct = true;
+
+  // Acknowledgements are bound to a single request, including after seek.
+  public async release(
+    token: string,
+    result: "read" | "fallback",
+  ): Promise<Uint8Array | undefined> {
+    const lease = this.#lease;
+    if (typeof token !== "string" || lease?.token !== token || !this.#descriptor) {
+      throw new Error("Expired Record slot");
+    }
+    try {
+      if (result === "fallback") {
+        this.#direct = false;
+        return await this.#snapshotSlot(lease.size);
+      }
+      return undefined;
+    } finally {
+      lease.release();
+    }
+  }
+
+  async #snapshotSlot(size: number): Promise<Buffer> {
+    if (this.#descriptor?.kind === "windows") {
+      const packet = await readSlot(this.#descriptor, size);
+      return Buffer.from(packet.buffer);
+    }
+    if (this.#slot == undefined) {
+      throw new Error("Unexpected native shared packet");
+    }
+    const packet = Buffer.allocUnsafeSlow(size);
+    let offset = 0;
+    while (offset < size) {
+      const { bytesRead } = await readAt(this.#slot, packet, offset, size - offset, offset);
+      if (bytesRead === 0 || this.#child.killed) {
+        throw new Error("Incomplete native shared packet");
+      }
+      offset += bytesRead;
+    }
+    return packet;
+  }
+
   public getSharedBytes(): number {
     return this.#sharedBytes;
   }
@@ -66,13 +109,14 @@ export class NativeRecordProcess {
     if (process.platform === "linux" && process.env.LICHTBLICK_RECORD_TRANSPORT !== "pipe") {
       this.#slot = createSlot();
       if (this.#slot != undefined) {
-        this.#descriptor = {kind:"linux",pid:process.pid,fd:this.#slot};
+        const { dev, ino } = fstatSync(this.#slot);
+        this.#descriptor = { kind: "linux", pid: process.pid, fd: this.#slot, dev, ino };
       }
     } else if (process.platform === "win32" && process.env.LICHTBLICK_RECORD_TRANSPORT !== "pipe") {
       const addon = path.join(path.dirname(executable), "record_slot.node");
       try {
         loadReader(addon);
-        this.#descriptor = {kind:"windows",name:"Local\\lichtblick-" + randomUUID(),addon};
+        this.#descriptor = { kind: "windows", name: "Local\\lichtblick-" + randomUUID(), addon };
       } catch {
         // Old installations without the Node-API reader still use stdout.
       }
@@ -82,7 +126,12 @@ export class NativeRecordProcess {
         stdio: ["pipe", "pipe", "ignore", this.#slot ?? "ignore"],
         env: {
           ...process.env,
-          LICHTBLICK_RECORD_SLOT: this.#descriptor?.kind === "windows" ? this.#descriptor.name : this.#slot == undefined ? "" : "v1",
+          LICHTBLICK_RECORD_SLOT:
+            this.#descriptor?.kind === "windows"
+              ? this.#descriptor.name
+              : this.#slot == undefined
+                ? ""
+                : "v1",
         },
         windowsHide: true,
       });
@@ -117,7 +166,11 @@ export class NativeRecordProcess {
     }
     return out;
   }
-  public async request(command?: string): Promise<Uint8Array> {
+  public async request(
+    command?: string,
+    offer?: (slot: RecordSlot, size: number, token: string) => void,
+  ): Promise<Uint8Array> {
+    let acknowledged: Promise<void> | undefined;
     if (this.#closed || this.#queued >= 32) {
       throw new Error("Record session closed or overloaded");
     }
@@ -141,31 +194,36 @@ export class NativeRecordProcess {
         if (header === size) {
           return await this.#read(size);
         }
-        if (this.#descriptor?.kind === "windows") {
-          const packet = await readSlot(this.#descriptor,size);
-          this.#sharedBytes += size;
-          return Buffer.from(packet.buffer);
-        }
-        if (this.#slot == undefined) {
-          throw new Error("Unexpected native shared packet");
-        }
-        const packet = Buffer.allocUnsafeSlow(size);
-        let offset = 0;
-        while (offset < size) {
-          const { bytesRead } = await readAt(this.#slot, packet, offset, size - offset, offset);
-          if (bytesRead === 0 || this.#child.killed) {
-            throw new Error("Incomplete native shared packet");
-          }
-          offset += bytesRead;
-        }
         this.#sharedBytes += size;
-        return packet;
+        if (offer && this.#descriptor && this.#direct) {
+          const token = randomUUID();
+          acknowledged = new Promise<void>((resolve) => {
+            const timeout = setTimeout(() => {
+              this.close();
+            }, 30000);
+            this.#lease = {
+              token,
+              size,
+              release: () => {
+                clearTimeout(timeout);
+                this.#lease = undefined;
+                resolve();
+              },
+            };
+          });
+          this.#snapshot = undefined;
+          offer(this.#descriptor, size, token);
+          return Buffer.alloc(0);
+        }
+        return await this.#snapshotSlot(size);
       } finally {
         clearTimeout(timer);
       }
     });
     this.#tail = task.then(
-      () => undefined,
+      async () => {
+        await acknowledged;
+      },
       () => {
         this.close();
       },
@@ -181,6 +239,7 @@ export class NativeRecordProcess {
       return;
     }
     this.#closed = true;
+    this.#lease?.release();
     this.#snapshot = undefined;
     const slot = this.#slot;
     if (slot != undefined) {

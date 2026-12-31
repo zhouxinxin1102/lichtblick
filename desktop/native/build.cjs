@@ -27,7 +27,10 @@ const dir = path.join(__dirname, "dist", process.platform + "-" + process.arch);
 fs.mkdirSync(dir, { recursive: true });
 fs.copyFileSync(path.join(target, "release", name), path.join(dir, name));
 if (process.platform === "win32") {
-  fs.copyFileSync(path.join(target, "release", "record_slot.dll"), path.join(dir, "record_slot.node"));
+  fs.copyFileSync(
+    path.join(target, "release", "record_slot.dll"),
+    path.join(dir, "record_slot.node"),
+  );
 }
 for (const file of ["NOTICE", "LICENSE"]) {
   fs.copyFileSync(

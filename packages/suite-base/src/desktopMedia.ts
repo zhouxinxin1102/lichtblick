@@ -34,13 +34,20 @@ export type DesktopMedia = {
   requestPlayback?: (
     id: string,
     command: string,
+    channel?: string,
+    secret?: string,
   ) => Promise<{ packet: Uint8Array; token?: string }>;
   decodeRecord?: (
     id: string,
     ref: RecordRef,
   ) => Promise<Awaited<ReturnType<DesktopMedia["decode"]>> | undefined>;
   startRecord: (id: string, files: File[]) => Promise<Uint8Array>;
-  requestRecord: (id: string, command: string) => Promise<Uint8Array>;
+  requestRecord: (
+    id: string,
+    command: string,
+    channel?: string,
+    secret?: string,
+  ) => Promise<Uint8Array>;
   closeRecord: (id: string) => Promise<void>;
   choose: () => Promise<DirectoryGrant | undefined>;
   list: (id: string, parts: string[]) => Promise<MediaEntry[]>;

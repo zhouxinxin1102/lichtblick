@@ -1,11 +1,13 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
+
 import { open } from "fs/promises";
 import nodeModule from "module";
 import path from "path";
 
 // This descriptor stays in the trusted main and preload worlds.
 export type RecordSlot =
-  | { kind: "linux"; pid: number; fd: number }
+  | { kind: "linux"; pid: number; fd: number; dev: number; ino: number }
   | { kind: "windows"; name: string; addon: string };
 
 type Reader = (name: string, buffer: ArrayBuffer) => ArrayBuffer | undefined;
@@ -31,13 +33,22 @@ export async function readSlot(slot: RecordSlot, size: number): Promise<Uint8Arr
   } else {
     const file = await open(`/proc/${slot.pid}/fd/${slot.fd}`, "r");
     try {
+      // A late open after close must never read a recycled fd.
+      const stat = await file.stat();
+      if (stat.dev !== slot.dev || stat.ino !== slot.ino || !stat.isFile() || stat.size < size) {
+        throw new Error("Expired Record mapping");
+      }
       let offset = 0;
       while (offset < size) {
-        const {bytesRead} = await file.read(bytes, offset, size - offset, offset);
-        if (!bytesRead) {throw new Error("Truncated Record slot");}
+        const { bytesRead } = await file.read(bytes, offset, size - offset, offset);
+        if (bytesRead === 0) {
+          throw new Error("Truncated Record slot");
+        }
         offset += bytesRead;
       }
-    } finally {await file.close();}
+    } finally {
+      await file.close();
+    }
   }
   return bytes;
 }

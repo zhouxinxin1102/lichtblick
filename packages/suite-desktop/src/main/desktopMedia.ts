@@ -14,6 +14,7 @@ import { NativeRecordProcess } from "./NativeRecordProcess";
 import { HevcDecoder } from "./hevcDecoder";
 import injectFilesToOpen from "./injectFilesToOpen";
 import { listMedia, resolveMediaFile } from "./mediaFiles";
+import type { RecordSlot } from "../common/recordSlot";
 
 export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
   const contents = win.webContents;
@@ -87,7 +88,7 @@ export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
   });
   contents.ipc.handle(
     "record:request",
-    async (event, id: string, command: string, mode?: "playback") => {
+    async (event, id: string, command: string, mode?: "playback" | "range") => {
       check(event);
       const session = records.get(id);
       if (
@@ -98,8 +99,34 @@ export function registerDesktopMedia(win: BrowserWindow, entry: string): void {
       ) {
         throw new Error("Invalid Record request");
       }
-      const packet = await session.request(command);
+      // Linux FFmpeg sessions retain a main-process snapshot to reuse compressed input.
+      const direct =
+        mode === "range" ||
+        (mode === "playback" && (process.platform !== "linux" || sessions.size === 0));
+      let lease: { slot: RecordSlot; size: number; token: string } | undefined;
+      const packet = await session.request(
+        command,
+        direct
+          ? (slot, size, token) => {
+              lease = { slot, size, token };
+            }
+          : undefined,
+      );
+      if (lease) {
+        return lease;
+      }
       return mode === "playback" ? { packet, token: session.retain(packet) } : packet;
+    },
+  );
+  contents.ipc.handle(
+    "record:release",
+    async (event, id: string, token: string, result: "read" | "fallback") => {
+      check(event);
+      const session = records.get(id);
+      if (!session) {
+        throw new Error("Closed Record session");
+      }
+      return await session.release(token, result);
     },
   );
   contents.ipc.handle("record:close", (event, id: string) => {

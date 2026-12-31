@@ -52,7 +52,7 @@ async function run(mode) {
     assert.equal(meta(raw).messages.length, 64 * 15);
     if (mode === "pipe") {
       assert.equal(session.getSharedBytes(), 0);
-    } else if (["linux","win32"].includes(process.platform)) {
+    } else if (["linux", "win32"].includes(process.platform)) {
       assert.equal(session.getSharedBytes(), raw.length + decoded.length);
     }
     return { raw, decoded };

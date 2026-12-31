@@ -12,7 +12,11 @@ const { _electron } = require("playwright");
 async function smoke() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "native-record-"));
   const compiled = await esbuild.build({
-    entryPoints: ["packages/suite-base/src/players/NativePlayer.ts"],
+    stdin: {
+      contents:
+        'export {NativePlayer} from "./NativePlayer"; export {receiveRecord} from "./recordTransfer";',
+      resolveDir: path.resolve("packages/suite-base/src/players"),
+    },
     alias: { "@lichtblick/suite-base": path.resolve("packages/suite-base/src") },
     bundle: true,
     loader: { ".wasm": "dataurl" },
@@ -48,18 +52,64 @@ async function smoke() {
       .locator("#test-native")
       .setInputFiles("packages/suite-base/src/players/IterablePlayer/Record/demo.record");
     await page.evaluate(compiled.outputFiles[0].text + "\nwindow.TestPlayer=TestPlayer;void 0;");
+    if (
+      ["linux", "win32"].includes(process.platform) &&
+      process.env.LICHTBLICK_RECORD_TRANSPORT !== "pipe"
+    ) {
+      const transfer = await page.evaluate(async () => {
+        const bridge = window.desktopMedia;
+        const id = "shared-batch";
+        const file = document.querySelector("#test-native").files[0];
+        try {
+          await bridge.startRecord(id, Array(64).fill(file));
+          const request = async (format) => {
+            const command = JSON.stringify({
+              op: "range",
+              topics: ["/demo/point"],
+              format,
+              end: "1700000002000000000",
+            });
+            return (
+              await window.TestPlayer.receiveRecord(async (channel, secret) => {
+                const packet = await bridge.requestRecord(id, command, channel, secret);
+                if (packet.byteLength !== 0) {
+                  throw new Error("Expected a transferred Record batch");
+                }
+                return { packet };
+              })
+            ).packet;
+          };
+          const [raw, decoded] = await Promise.all([request("protobuf"), request("decoded")]);
+          const parse = (bytes) =>
+            JSON.parse(
+              new TextDecoder().decode(
+                bytes.subarray(4, 4 + new DataView(bytes.buffer).getUint32(0, true)),
+              ),
+            );
+          return [
+            parse(raw).messages.length,
+            parse(decoded).messages.length,
+            parse(decoded).messages[0].message.label,
+          ];
+        } finally {
+          await bridge.closeRecord(id);
+        }
+      });
+      console.log("Transferred Record batches", transfer);
+      assert.deepEqual(transfer, [960, 960, "point-0"]);
+    }
     const result = await page.evaluate(async () => {
       const files = Array.from(document.querySelector("#test-native").files);
       const bridge = window.desktopMedia;
       let disconnect = false;
       const player = new window.TestPlayer.NativePlayer(files, {
         ...bridge,
-        requestPlayback: async (id, command) => {
+        requestPlayback: async (id, command, ...args) => {
           if (disconnect) {
             disconnect = false;
             await bridge.closeRecord(id);
           }
-          return await bridge.requestPlayback(id, command);
+          return await bridge.requestPlayback(id, command, ...args);
         },
       });
       try {
