@@ -353,6 +353,8 @@ export default function PlayerManager(
   const { t } = useTranslation("workspace");
   const openViewer = props.workbench?.openViewer;
   const receiveViewer = props.workbench?.receiveViewer;
+  const nativeRecents =
+    props.workbench?.listNativeRecents != undefined || props.workbench?.desktopViewer === true;
   const openSource = useCallback(
     async (sourceId: string, args?: DataSourceArgs) => {
       if (!openViewer || (args?.type === "connection" && args.fromUrl === true)) {
@@ -362,7 +364,7 @@ export default function PlayerManager(
       const request = { sourceId, args };
       const launch = async () => {
         await openViewer(request);
-        if (args?.type === "file" && args.handles?.length) {
+        if (!nativeRecents && args?.type === "file" && args.handles?.length) {
           addRecent({
             type: "file",
             sourceId,
@@ -395,7 +397,7 @@ export default function PlayerManager(
         }
       }
     },
-    [addRecent, enqueueSnackbar, openViewer, selectSource, t],
+    [addRecent, enqueueSnackbar, nativeRecents, openViewer, selectSource, t],
   );
 
   const selectSourceRef = useLatest(selectSource);

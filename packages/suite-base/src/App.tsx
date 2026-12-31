@@ -24,6 +24,7 @@ import UserProfileLocalStorageProvider from "@lichtblick/suite-base/providers/Us
 import { LayoutLoader } from "@lichtblick/suite-base/services/ILayoutLoader";
 
 import Workspace from "./Workspace";
+import { isViewerPage } from "./workbench/routes";
 import type { WorkbenchOptions } from "./workbench/types";
 import { CustomWindowControlsProps } from "./components/AppBar/CustomWindowControls";
 import { ColorSchemeThemeProvider } from "./components/ColorSchemeThemeProvider";
@@ -108,7 +109,14 @@ export function App(props: AppProps): React.JSX.Element {
 
   // Alerts provider also must come before other, dependent contexts.
   providers.unshift(<AlertsContextProvider />);
-  providers.unshift(<CurrentLayoutProvider loaders={layoutLoaders} />);
+  providers.unshift(
+    <CurrentLayoutProvider
+      loaders={layoutLoaders}
+      isolatedDraft={
+        props.workbench != undefined && isViewerPage(new URL(window.location.href), deepLinks)
+      }
+    />,
+  );
   providers.unshift(<LayoutManagerProvider />);
   // The layout manager stores favorites in the user profile, so it is nested inside it.
   providers.unshift(<UserProfileLocalStorageProvider />);

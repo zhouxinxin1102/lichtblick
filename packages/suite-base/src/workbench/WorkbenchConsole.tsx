@@ -7,6 +7,7 @@
 
 import { Box, Button, List, ListItemButton, ListItemText, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
+import { useSnackbar } from "notistack";
 import { useTranslation } from "react-i18next";
 
 import LayoutBrowser from "@lichtblick/suite-base/components/LayoutBrowser";
@@ -17,13 +18,45 @@ import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/us
 import { desktopMedia } from "@lichtblick/suite-base/desktopMedia";
 
 import { consoleHash, consoleSection, ConsoleSection } from "./routes";
+import type { NativeRecent, WorkbenchOptions } from "./types";
 
-export function WorkbenchConsole(): React.JSX.Element {
+export function WorkbenchConsole({
+  workbench,
+}: {
+  workbench?: WorkbenchOptions;
+}): React.JSX.Element {
   const { t } = useTranslation("workspace");
   const { t: open } = useTranslation("openDialog");
   const { t: appBar } = useTranslation("appBar");
   const { recentSources, selectRecent, availableSources, selectSource } = usePlayerSelection();
   const { dialogActions } = useWorkspaceActions();
+  const { enqueueSnackbar } = useSnackbar();
+  const [nativeRecents, setNativeRecents] = useState<NativeRecent[]>([]);
+  const listNativeRecents = workbench?.listNativeRecents;
+  const subscribeNativeRecents = workbench?.subscribeNativeRecents;
+  useEffect(() => {
+    if (!listNativeRecents) {
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      void listNativeRecents()
+        .then((items) => {
+          if (active) {
+            setNativeRecents(items);
+          }
+        })
+        .catch(console.error);
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    const unsubscribe = subscribeNativeRecents?.(refresh);
+    return () => {
+      active = false;
+      unsubscribe?.();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [listNativeRecents, subscribeNativeRecents]);
   const [section, setSection] = useState(() => consoleSection(window.location.hash));
 
   useEffect(() => {
@@ -42,9 +75,21 @@ export function WorkbenchConsole(): React.JSX.Element {
   const currentSection = section === "files" && !desktopMedia ? "home" : section;
   const recents = (
     <List disablePadding>
-      {recentSources.length === 0 && (
+      {recentSources.length === 0 && nativeRecents.length === 0 && (
         <Typography color="text.secondary">{t("noRecentSources")}</Typography>
       )}
+      {nativeRecents.map((recent) => (
+        <ListItemButton
+          key={recent.id}
+          onClick={() => {
+            void workbench
+              ?.openNativeRecent?.(recent.id)
+              .catch(() => enqueueSnackbar(t("viewerOpenFailed"), { variant: "error" }));
+          }}
+        >
+          <ListItemText primary={recent.title} />
+        </ListItemButton>
+      ))}
       {recentSources.map((recent) => (
         <ListItemButton key={recent.id} onClick={() => selectRecent(recent.id)}>
           <ListItemText primary={recent.title} secondary={recent.label} />

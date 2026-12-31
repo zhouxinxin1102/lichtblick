@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import type { ViewerRequest } from "@lichtblick/suite-base/src/workbench/types";
+import type { NativeRecent, ViewerRequest } from "@lichtblick/suite-base/src/workbench/types";
 
 export type WorkbenchTab = { id: number; title: string };
 export type WorkbenchTabsState = { activeId: number; tabs: WorkbenchTab[] };
@@ -16,9 +16,12 @@ export type DesktopViewerRequest = {
 };
 export type DesktopWorkbench = {
   isViewer: boolean;
+  initialFileSourceId?: string;
   openViewer: (request: ViewerRequest) => Promise<void>;
   receiveViewer: () => Promise<ViewerRequest | undefined>;
   getTabs: () => Promise<WorkbenchTabsState>;
+  listRecents: () => Promise<NativeRecent[]>;
+  openRecent: (id: string) => Promise<void>;
   activateTab: (id: number) => Promise<void>;
   closeTab: (id: number) => Promise<void>;
   onTabsChanged: (handler: (state: WorkbenchTabsState) => void) => UnregisterFn;

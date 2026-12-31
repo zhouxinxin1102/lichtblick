@@ -183,21 +183,16 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
     playerEvents: { play, pause },
   });
 
-  const { handleFiles: handleNativeFiles } = useHandleFiles({
-    availableSources,
-    selectSource: props.workbench?.desktopViewer
-      ? (selectSourceInCurrentPage ?? selectSource)
-      : selectSource,
-    isPlaying,
-    playerEvents: { play, pause },
-  });
-  const nativeFilesRef = useRef(handleNativeFiles);
+  // Initial native file injection belongs to this Viewer; later file requests open new tabs.
+  const initialFileSourceId = props.workbench?.initialFileSourceId;
   const consumedNativeStartup = useRef(false);
+  const lastNativeFileList = useRef<FileList | undefined>();
   const handleFilesRef = useRef(handleFiles);
+  const directSelectRef = useRef(selectSourceInCurrentPage);
   useLayoutEffect(() => {
-    nativeFilesRef.current = handleNativeFiles;
     handleFilesRef.current = handleFiles;
-  }, [handleNativeFiles, handleFiles]);
+    directSelectRef.current = selectSourceInCurrentPage;
+  }, [handleFiles, selectSourceInCurrentPage]);
 
   // file types we support for drag/drop
   const allowedDropExtensions = useMemo(() => {
@@ -262,14 +257,17 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
   const filesToOpen = useElectronFilesToOpen();
 
   useEffect(() => {
-    if (filesToOpen && filesToOpen.length > 0) {
-      const handler = consumedNativeStartup.current
-        ? handleFilesRef.current
-        : nativeFilesRef.current;
-      consumedNativeStartup.current = true;
-      void handler(Array.from(filesToOpen));
+    if (filesToOpen && filesToOpen.length > 0 && lastNativeFileList.current !== filesToOpen) {
+      lastNativeFileList.current = filesToOpen;
+      const files = Array.from(filesToOpen);
+      if (!consumedNativeStartup.current && initialFileSourceId && directSelectRef.current) {
+        consumedNativeStartup.current = true;
+        directSelectRef.current(initialFileSourceId, { type: "file", files });
+      } else {
+        void handleFilesRef.current(files);
+      }
     }
-  }, [filesToOpen]);
+  }, [filesToOpen, initialFileSourceId]);
 
   const dropHandler = useCallback(
     async ({
@@ -745,7 +743,7 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
         <KeyListener global keyDownHandlers={keyDownHandlers} />
         <div className={classes.container} ref={containerRef} tabIndex={0}>
           {props.workbench?.tabBar ?? appBar}
-          <WorkbenchConsole />
+          <WorkbenchConsole workbench={props.workbench} />
         </div>
         <WorkspaceDialogs />
       </PanelStateContextProvider>

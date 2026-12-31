@@ -11,6 +11,7 @@ const log = Logger.getLogger(__filename);
 
 type RendererArgTypes = {
   deepLinks: string[];
+  initialFileSourceId: string;
 };
 
 /**

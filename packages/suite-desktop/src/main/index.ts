@@ -186,6 +186,9 @@ export async function main(): Promise<void> {
     log.debug("load-pending-files");
     const viewer = WorkbenchTabs.forViewer(ev.sender);
     if (viewer) {
+      if (ev.senderFrame !== ev.sender.mainFrame) {
+        return;
+      }
       await viewer.injectPendingFiles(ev.sender);
       return;
     }

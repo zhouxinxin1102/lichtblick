@@ -124,6 +124,7 @@ export function main(): void {
   const desktopBridge: Desktop = {
     workbench: {
       isViewer: window.process.argv.includes("--workbenchViewer=1"),
+      initialFileSourceId: decodeRendererArg("initialFileSourceId", window.process.argv),
       async openViewer(request) {
         if (request.args?.type === "file") {
           const paths = (request.args.files ?? []).map((file) => webUtils.getPathForFile(file));
@@ -134,6 +135,8 @@ export function main(): void {
       },
       receiveViewer: async () => await (viewerRequest ??= ipcRenderer.invoke("workbench:receive")),
       getTabs: async () => await ipcRenderer.invoke("workbench:get"),
+      listRecents: async () => await ipcRenderer.invoke("workbench:recents"),
+      openRecent: async (id) => await ipcRenderer.invoke("workbench:open-recent", id),
       activateTab: async (id) => await ipcRenderer.invoke("workbench:activate", id),
       closeTab: async (id) => await ipcRenderer.invoke("workbench:close", id),
       onTabsChanged(handler) {

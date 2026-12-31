@@ -47,7 +47,7 @@ export function viewerUrl(current: URL, launchId?: string): URL {
   for (const key of [...url.searchParams.keys()]) {
     if (
       key.startsWith("ds.") ||
-      ["ds", "layoutUrl", "layoutId", "mcap-bundle", "time", "viewerLaunch"].includes(key)
+      ["ds", "layoutUrl", "layoutId", "mcap-bundle", "time", "viewerLaunch", "openIn"].includes(key)
     ) {
       url.searchParams.delete(key);
     }

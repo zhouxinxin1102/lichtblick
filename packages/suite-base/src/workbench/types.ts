@@ -12,10 +12,16 @@ export type ViewerRequest = {
   args?: DataSourceArgs;
 };
 
+export type NativeRecent = { id: string; title: string };
+
 export type WorkbenchOptions = {
+  listNativeRecents?: () => Promise<NativeRecent[]>;
+  openNativeRecent?: (id: string) => Promise<void>;
+  subscribeNativeRecents?: (listener: () => void) => () => void;
   openViewer: (request: ViewerRequest) => Promise<void>;
   receiveViewer?: () => Promise<ViewerRequest | undefined>;
   // Desktop supplies its native tab strip only to the host page.
   tabBar?: React.JSX.Element;
   desktopViewer?: boolean;
+  initialFileSourceId?: string;
 };

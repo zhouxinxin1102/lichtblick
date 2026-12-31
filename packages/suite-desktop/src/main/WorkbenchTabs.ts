@@ -12,11 +12,15 @@ import {
   WebContentsView,
   WebPreferences,
   shell,
+  app,
 } from "electron";
+import { randomUUID } from "crypto";
+import { readFileSync, renameSync, writeFileSync } from "fs";
 import { stat } from "fs/promises";
 import path from "path";
 
 import { APP_BAR_HEIGHT } from "@lichtblick/suite-base/src/components/AppBar/constants";
+import type { NativeRecent } from "@lichtblick/suite-base/src/workbench/types";
 import type { DesktopViewerRequest, WorkbenchTabsState } from "../common/types";
 import { encodeRendererArg } from "../common/rendererArgs";
 import { registerDesktopMedia } from "./desktopMedia";
@@ -28,6 +32,67 @@ type Tab = {
   request?: DesktopViewerRequest;
   pendingFiles: string[];
 };
+
+type StoredRecent = NativeRecent & { sourceId: string; paths: string[] };
+let storedRecents: StoredRecent[] | undefined;
+function recentFile(): string {
+  return path.join(app.getPath("userData"), "workbench-recents.json");
+}
+function getRecents(): StoredRecent[] {
+  if (storedRecents) {
+    return storedRecents;
+  }
+  try {
+    const records = JSON.parse(readFileSync(recentFile(), "utf8")) as StoredRecent[];
+    storedRecents = Array.isArray(records)
+      ? records
+          .filter(
+            (r) =>
+              typeof r.id === "string" &&
+              typeof r.title === "string" &&
+              typeof r.sourceId === "string" &&
+              Array.isArray(r.paths) &&
+              r.paths.every((file) => typeof file === "string" && path.isAbsolute(file)),
+          )
+          .slice(0, 10)
+      : [];
+  } catch {
+    storedRecents = [];
+  }
+  return storedRecents;
+}
+async function validateFiles(files: string[]): Promise<void> {
+  if (!Array.isArray(files) || files.length === 0 || files.length > 512) {
+    throw new Error("Invalid file selection");
+  }
+  for (const file of files) {
+    if (typeof file !== "string" || !path.isAbsolute(file) || !(await stat(file)).isFile()) {
+      throw new Error("Invalid file selection");
+    }
+  }
+}
+
+function rememberFile(sourceId: string, paths: string[]): void {
+  const title =
+    paths.length === 1
+      ? path.basename(paths[0]!)
+      : `${path.basename(paths[0]!)} (+${paths.length - 1})`;
+  const previous = getRecents();
+  const match = previous.find(
+    (item) => item.sourceId === sourceId && JSON.stringify(item.paths) === JSON.stringify(paths),
+  );
+  storedRecents = [
+    { id: match?.id ?? randomUUID(), sourceId, title, paths },
+    ...previous.filter((item) => item.id !== match?.id),
+  ].slice(0, 10);
+  try {
+    const file = recentFile();
+    writeFileSync(file + ".tmp", JSON.stringify(storedRecents), { mode: 0o600 });
+    renameSync(file + ".tmp", file);
+  } catch (error) {
+    console.error("Could not save workbench recent sources", error);
+  }
+}
 
 const owners = new Map<number, WorkbenchTabs>();
 const hosts = new WeakMap<BrowserWindow, WorkbenchTabs>();
@@ -161,18 +226,7 @@ export class WorkbenchTabs {
         throw new Error("Invalid source");
       }
       if (request.paths != undefined) {
-        if (
-          !Array.isArray(request.paths) ||
-          request.paths.length === 0 ||
-          request.paths.length > 512
-        ) {
-          throw new Error("Invalid file selection");
-        }
-        for (const file of request.paths) {
-          if (typeof file !== "string" || !path.isAbsolute(file) || !(await stat(file)).isFile()) {
-            throw new Error("Invalid file selection");
-          }
-        }
+        await validateFiles(request.paths);
       }
       await this.open(request);
     });
@@ -185,6 +239,15 @@ export class WorkbenchTabs {
       return request?.paths ? undefined : request;
     });
     bind("workbench:get", () => this.#state());
+    bind("workbench:recents", () => getRecents().map(({ id, title }) => ({ id, title })));
+    bind("workbench:open-recent", async (id: string) => {
+      const recent = getRecents().find((item) => item.id === id);
+      if (!recent) {
+        throw new Error("Recent source no longer exists");
+      }
+      await validateFiles(recent.paths);
+      await this.open({ sourceId: recent.sourceId, paths: recent.paths });
+    });
     bind("workbench:activate", (id: number) => {
       if (contents === this.#host.webContents) {
         this.#activate(id);
@@ -207,6 +270,7 @@ export class WorkbenchTabs {
           ),
           encodeRendererArg("deepLinks", deepLinks),
           "--workbenchViewer=1",
+          ...(request?.paths ? [encodeRendererArg("initialFileSourceId", request.sourceId)] : []),
         ],
       },
     });
@@ -254,6 +318,10 @@ export class WorkbenchTabs {
     url.hash = "#/viewer";
     try {
       await contents.loadURL(url.href);
+      if (files.length > 0 && request) {
+        rememberFile(request.sourceId, files);
+        this.#publish();
+      }
     } catch (error) {
       this.#close(id);
       throw error;

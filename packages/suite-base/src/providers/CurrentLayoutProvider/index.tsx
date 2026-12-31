@@ -71,8 +71,10 @@ const log = Logger.getLogger(__filename);
 export default function CurrentLayoutProvider({
   children,
   loaders = [],
+  isolatedDraft = false,
 }: React.PropsWithChildren<{
   loaders?: readonly LayoutLoader[];
+  isolatedDraft?: boolean;
 }>): React.JSX.Element {
   const { enqueueSnackbar } = useSnackbar();
   const { getUserProfile, setUserProfile } = useUserProfileStorage();
@@ -181,7 +183,7 @@ export default function CurrentLayoutProvider({
           if (telemetry.isEnabled() && applied?.id === layout.id && applied.loading !== true) {
             telemetry.event("layout.applied", "instant", "app");
           }
-          if (saveToProfile) {
+          if (saveToProfile && !isolatedDraft) {
             setUserProfile({ currentLayoutId: id }).catch((error: unknown) => {
               console.error(error);
               enqueueSnackbar(
@@ -202,7 +204,7 @@ export default function CurrentLayoutProvider({
         setLayoutState({ selectedLayout: undefined });
       }
     },
-    [enqueueSnackbar, isMounted, layoutManager, setLayoutState, setUserProfile],
+    [enqueueSnackbar, isMounted, layoutManager, setLayoutState, setUserProfile, isolatedDraft],
   );
 
   const performAction = useCallback(

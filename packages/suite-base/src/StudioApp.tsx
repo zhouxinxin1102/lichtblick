@@ -27,6 +27,7 @@ import TimelineInteractionStateProvider from "@lichtblick/suite-base/providers/T
 import UserProfileLocalStorageProvider from "@lichtblick/suite-base/providers/UserProfileLocalStorageProvider";
 
 import Workspace from "./Workspace";
+import { isViewerPage } from "./workbench/routes";
 import { webWorkbench } from "./workbench/webViewer";
 import DocumentTitleAdapter from "./components/DocumentTitleAdapter";
 import MultiProvider from "./components/MultiProvider";
@@ -94,7 +95,13 @@ export function StudioApp(): React.JSX.Element {
 
   // Alerts provider also must come before other, dependent contexts.
   providers.unshift(<AlertsContextProvider />);
-  providers.unshift(<CurrentLayoutProvider />);
+  providers.unshift(
+    <CurrentLayoutProvider
+      isolatedDraft={
+        enableWorkbench === true && isViewerPage(new URL(window.location.href), deepLinks)
+      }
+    />,
+  );
   providers.unshift(<LayoutManagerProvider />);
   // The layout manager stores favorites in the user profile, so it is nested inside it.
   providers.unshift(<UserProfileLocalStorageProvider />);
@@ -102,7 +109,11 @@ export function StudioApp(): React.JSX.Element {
   const layoutStorage = useMemo(() => new IdbLayoutStorage(), []);
 
   providers.unshift(<LayoutStorageContext.Provider value={layoutStorage} />);
-  const MaybeLaunchPreference = enableLaunchPreferenceScreen === true ? LaunchPreference : Fragment;
+  const MaybeLaunchPreference =
+    enableLaunchPreferenceScreen === true &&
+    !(enableWorkbench && window.location.hash === "#/viewer")
+      ? LaunchPreference
+      : Fragment;
 
   const url = new URL(window.location.href);
   const workspace = url.searchParams.get("workspace");

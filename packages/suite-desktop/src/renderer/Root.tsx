@@ -164,6 +164,10 @@ export default function Root(props: RootProps): React.JSX.Element {
       desktopWorkbench
         ? {
             desktopViewer: desktopWorkbench.isViewer,
+            initialFileSourceId: desktopWorkbench.initialFileSourceId,
+            listNativeRecents: desktopWorkbench.listRecents,
+            openNativeRecent: desktopWorkbench.openRecent,
+            subscribeNativeRecents: (listener) => desktopWorkbench.onTabsChanged(listener),
             openViewer: async (request) => {
               if (request.args?.type === "file" && request.args.handles) {
                 const files = await Promise.all(
