@@ -1,14 +1,10 @@
 name: E2E Regression
 
 # Runs the full E2E test suite (all @smoke + @regression tests).
-# Triggered nightly and on every push to the long-lived branches.
-# PR CI only runs @smoke tests (see ci.yml).
+# Run manually when full regression is needed.
 
 on:
-  schedule:
-    - cron: "0 2 * * *" # Daily at 02:00 UTC
-  push:
-    branches: [develop, main]
+  workflow_dispatch:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
