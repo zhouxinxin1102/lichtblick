@@ -73,8 +73,10 @@ no path and cannot be opened this way. The Web player keeps its WASM reader.
 MCAP playback is unchanged.
 
 Rust owns the playhead, subscription set, segment indexes, one-chunk read-ahead
-and LRU cache. The renderer pulls an update after the previous listener
-finishes. Each update advances at most 100 ms of log time, so slow consumers
+and LRU cache. The renderer overlaps one read with the previous listener.
+Delivery remains serial. The 16 ms period includes time already spent on
+the request and delivery backpressure. Each native update still advances
+at most 100 ms of log time, so slow consumers
 can reduce effective playback speed. Seek returns the latest message per
 subscribed topic. Range queries do not move the playhead. The renderer gets
 cache time ranges, byte counts and decoded messages, without a BlockLoader
@@ -144,3 +146,22 @@ node desktop/native/smoke.cjs dist/linux-unpacked/lichtblick
 The smoke test needs a display and a trusted local build. It injects a test
 instance of the renderer adapter into Electron and exercises the packaged
 preload, main IPC and Rust executable.
+
+## Playback timing
+
+Run `node desktop/native/smoke.cjs dist/linux-unpacked/lichtblick --pacing`
+to compare a single sample, 256 overlapping copies, and a delayed bridge
+(40 ms) with a slow listener (60 ms). The benchmark uses the actual Rust
+process and Electron IPC. Its listener simulates a consumer, not a full
+dashboard. It checks message counts, serial delivery and overlapping reads.
+
+For a real layout set `window.lichtblickRecordTimings = []` in the renderer
+DevTools console during playback. After several seconds run
+`console.table(window.lichtblickRecordTimings)`. The first 300 updates are
+retained. Use `delete window.lichtblickRecordTimings` to disable collection.
+Only numeric data is recorded. Times are in milliseconds. Compare the
+difference between successive starts with advanceMs at steady 1x speed.
+Exclude seeks and pause transitions. Request includes native work and IPC.
+Wait is the remaining time blocked on the previous listener. Unpack includes
+metadata decoding and message assembly. Listener measures the application
+callback, not GPU presentation. These durations overlap.

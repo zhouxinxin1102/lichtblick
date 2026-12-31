@@ -52,6 +52,10 @@ async function smoke() {
       .locator("#test-native")
       .setInputFiles("packages/suite-base/src/players/IterablePlayer/Record/demo.record");
     await page.evaluate(compiled.outputFiles[0].text + "\nwindow.TestPlayer=TestPlayer;void 0;");
+    if (process.argv.includes("--pacing")) {
+      await require("./pacing.cjs")(page);
+      return;
+    }
     if (
       ["linux", "win32"].includes(process.platform) &&
       process.env.LICHTBLICK_RECORD_TRANSPORT !== "pipe"
