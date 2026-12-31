@@ -33,3 +33,34 @@ sections in the module. From the repository root run
 The upstream demo.record contains 15 point and 15 status messages in three
 chunks. It exercises reflection, timestamp filtering, backfill, and index
 recovery without generated Apollo message classes.
+
+## Desktop-only experimental JPEG decoding (Issue #81)
+
+Set `LICHTBLICK_ITERABLE_JPEG_FFMPEG_DIR` to an absolute directory containing
+compatible `ffmpeg` and `ffprobe` binaries (including `.exe` on Windows), and
+launch the desktop application from that environment. No FFmpeg binaries are
+bundled by this feature; use a trusted installation. Web and desktop launches
+without this variable retain the existing player and WebCodecs behavior.
+
+When opening a Cyber Record, supported compressed camera channels gain a
+virtual `<original-topic>/jpeg` topic with the standard
+`foxglove.CompressedImage` schema. Select it in the Image or 3D panel.
+The original topics are preserved; subscribing only to them does not trigger
+native decoding. The virtual images preserve the original message times,
+camera frame ID and image timestamp. No data is written to the recording.
+
+This path supports Foxglove CompressedVideo and Apollo CompressedImage carrying
+H.264/H.265 access units, one per message, in decode order, with in-band
+configuration at closed IDRs. It does not support arbitrary private schemas,
+open-GOP/CRA seeks, or H.264 AVCC. A GOP is decoded using isolated CPU processes
+and JPEG frames are mapped to their original access units via packet offsets,
+including reordered B frames. An ambiguous, corrupt or oversized GOP yields no
+derived JPEG rather than a stale image. The raw topic remains available.
+Requests are bounded to 256 packets, 32 MiB input, 48 MiB output and
+4096 × 2304 maximum pixels; the per-source cache is limited to 64 MiB.
+Each subprocess has a 60-second timeout. Seeking can require decoding the
+entire GOP, so latency is expected. This is not a GPU acceleration path.
+
+Real synthetic bitstream tests (including B frames, seeks and cancellation):
+`LICHTBLICK_TEST_FFMPEG_DIR=/usr/bin ./ci/yarn-cloud.sh test --runInBand IterableJpegDecoder.test.ts`.
+The test requires FFmpeg with libx264 and libx265 encoders.
