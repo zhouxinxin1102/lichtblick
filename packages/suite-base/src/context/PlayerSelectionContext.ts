@@ -70,6 +70,8 @@ export interface IDataSourceFactory {
   supportedFileTypes?: string[];
 
   supportsMultiFile?: boolean;
+  /** Single-file playback can be reconfigured with timestamp rules. */
+  supportsTimeline?: boolean;
 
   // Initialize a player.
   initialize: (args: DataSourceFactoryInitializeArgs) => Player | undefined;
@@ -89,6 +91,7 @@ export type RecentSource = {
 // File data sources accept either file instances or handles
 type FileDataSourceArgs = {
   type: "file";
+  params?: Record<string, string | undefined>;
   files?: File[];
   handles?: FileSystemFileHandle[]; // foxglove-depcheck-used: @types/wicg-file-system-access
 };
@@ -105,7 +108,17 @@ export type DataSourceArgs = FileDataSourceArgs | ConnectionDataSourceArgs;
 /**
  * PlayerSelectionContext exposes the available data sources and a function to set the current data source
  */
+export type TimelineSettings = {
+  axis: "recorded" | "measured" | "published";
+  rules: string;
+};
+
 export interface PlayerSelection {
+  timeline?: {
+    settings: TimelineSettings;
+    apply: (settings: TimelineSettings) => void;
+    seekByTopic: NonNullable<Player["seekByTopic"]>;
+  };
   selectSource: (sourceId: string, args?: DataSourceArgs) => void;
   selectRecent: (recentId: string) => void;
   /** Used only for startup requests delivered to an already-created Viewer. */
