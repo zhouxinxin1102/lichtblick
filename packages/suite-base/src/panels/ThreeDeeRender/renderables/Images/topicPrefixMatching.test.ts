@@ -43,6 +43,7 @@ describe("matchCalibrationTopic", () => {
     expect(matchCalibrationTopic("/cameras/front/image_raw/compressed", candidates)).toBe(
       candidates[1],
     );
+    expect(matchCalibrationTopic("/cameras/front/image_raw/jpeg", candidates)).toBe(candidates[1]);
     expect(matchCalibrationTopic("/cameras/rear/image_rect", candidates)).toBe(candidates[0]);
     expect(matchCalibrationTopic("/cameras/front/image_raw", [...candidates].reverse())).toBe(
       candidates[1],

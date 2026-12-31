@@ -5,13 +5,16 @@ import * as Comlink from "@lichtblick/comlink";
 
 import type { IterableSourceInitializeArgs } from "../IIterableSource";
 import { WorkerSerializedIterableSourceWorker } from "../WorkerSerializedIterableSourceWorker";
+import { JpegRecordSource } from "./JpegRecordSource";
+import type { JpegDecodeBridge } from "./jpegDecodeTypes";
 import { RecordSource } from "./RecordSource";
 import wasmUrl from "./reader.wasm";
 import { MultiIterableSource } from "../shared/MultiIterableSource";
 
-export async function initialize({
-  files,
-}: IterableSourceInitializeArgs): Promise<WorkerSerializedIterableSourceWorker> {
+export async function initialize(
+  { files }: IterableSourceInitializeArgs,
+  jpegDecoder?: JpegDecodeBridge,
+): Promise<WorkerSerializedIterableSourceWorker> {
   if (files == undefined || files.length === 0) {
     throw new Error("Cyber Record file required");
   }
@@ -31,6 +34,10 @@ export async function initialize({
     files.length === 1
       ? new LocalRecord({ file: files[0]! })
       : new MultiIterableSource({ type: "files", files }, LocalRecord);
-  return Comlink.proxy(new WorkerSerializedIterableSourceWorker(source));
+  return Comlink.proxy(
+    new WorkerSerializedIterableSourceWorker(
+      jpegDecoder ? new JpegRecordSource(source, jpegDecoder) : source,
+    ),
+  );
 }
 Comlink.expose(initialize);

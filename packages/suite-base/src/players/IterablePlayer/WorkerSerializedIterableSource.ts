@@ -21,6 +21,7 @@ import type {
   ISerializedIterableSource,
   Initialization,
 } from "./IIterableSource";
+import type { JpegDecodeBridge } from "./Record/jpegDecodeTypes";
 import type { SourceWorkerRemote, TelemetryBridge } from "./WorkerSerializedIterableSource.types";
 import type { WorkerSerializedIterableSourceWorker } from "./WorkerSerializedIterableSourceWorker";
 import {
@@ -37,6 +38,7 @@ type ConstructorArgs = {
   initWorker: () => Worker;
   shutdownTimeoutMs?: number;
   initArgs: IterableSourceInitializeArgs;
+  jpegDecoder?: JpegDecodeBridge;
 };
 
 // Ordinal for worker telemetry realms (`worker:<n>`). Only advanced when telemetry is enabled, so
@@ -130,12 +132,43 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
 
     const { remote: initializeWorker, dispose } =
       ComlinkWrap<
-        (args: IterableSourceInitializeArgs) => Comlink.Remote<WorkerSerializedIterableSourceWorker>
+        (
+          args: IterableSourceInitializeArgs,
+          jpegDecoder?: JpegDecodeBridge,
+        ) => Comlink.Remote<WorkerSerializedIterableSourceWorker>
       >(worker);
 
-    this.#disposeRemote = dispose;
-    const remote = await initializeWorker(this.#args.initArgs);
-    if (this.#disposeRemote !== dispose) {
+    const jpegDecoder = this.#args.jpegDecoder;
+    const pending = new Set<string>();
+    const bridge: JpegDecodeBridge | undefined = jpegDecoder && {
+      decode: async (id, codec, packets) => {
+        if (this.#disposeRemote !== closeWorker) {
+          throw new Error("Closed JPEG decoder worker");
+        }
+        pending.add(id);
+        try {
+          return await jpegDecoder.decode(id, codec, packets);
+        } finally {
+          pending.delete(id);
+        }
+      },
+      cancel: async (id) => {
+        if (pending.has(id)) {
+          await jpegDecoder.cancel(id);
+        }
+      },
+    };
+    const closeWorker = () => {
+      for (const id of pending) {
+        void jpegDecoder?.cancel(id).catch(() => undefined);
+      }
+      dispose();
+    };
+    this.#disposeRemote = closeWorker;
+    const remote = bridge
+      ? await initializeWorker(this.#args.initArgs, Comlink.proxy(bridge))
+      : await initializeWorker(this.#args.initArgs);
+    if (this.#disposeRemote !== closeWorker) {
       // terminate() or a newer initialize() ran during the await: this endpoint is stale (its
       // worker is already disposed or superseded). Calling into it could hang, so reject instead
       // of publishing it or starting a bridge whose timer nobody would stop.

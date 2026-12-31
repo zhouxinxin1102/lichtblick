@@ -41,10 +41,9 @@ export function sortPrefixMatchesToFront<T>(
  * between multiple equally plausible calibrations.
  */
 export function matchingCalibrationTopics(imageTopic: string, topics: Iterable<string>): string[] {
-  const transportlessTopic = imageTopic.replace(
-    /\/(?:compressed(?:Depth)?|theora|h26[45]|ffmpeg)$/i,
-    "",
-  );
+  const transportlessTopic = imageTopic
+    .replace(/\/jpeg$/i, "")
+    .replace(/\/(?:compressed(?:Depth)?|theora|h26[45]|ffmpeg)$/i, "");
   const imageBase = transportlessTopic.replace(
     /(?:^|\/|_)(?:image(?:_raw|_rect(?:_color)?|_color|_mono)?|video)$/i,
     "",
