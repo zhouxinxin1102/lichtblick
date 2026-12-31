@@ -34,13 +34,11 @@ The upstream demo.record contains 15 point and 15 status messages in three
 chunks. It exercises reflection, timestamp filtering, backfill, and index
 recovery without generated Apollo message classes.
 
-## Desktop-only experimental JPEG decoding (Issue #81)
+## Desktop JPEG decoding (Issue #81)
 
-Set `LICHTBLICK_ITERABLE_JPEG_FFMPEG_DIR` to an absolute directory containing
-compatible `ffmpeg` and `ffprobe` binaries (including `.exe` on Windows), and
-launch the desktop application from that environment. No FFmpeg binaries are
-bundled by this feature; use a trusted installation. Web and desktop launches
-without this variable retain the existing player and WebCodecs behavior.
+The Desktop app uses the FFmpeg and FFprobe executables included in its pinned
+native package. No environment variable or system FFmpeg installation is
+required. Web retains the existing WebCodecs behavior.
 
 When opening a Cyber Record, supported compressed camera channels gain a
 virtual `<original-topic>/jpeg` topic with the standard
@@ -63,4 +61,7 @@ entire GOP, so latency is expected. This is not a GPU acceleration path.
 
 Real synthetic bitstream tests (including B frames, seeks and cancellation):
 `LICHTBLICK_TEST_FFMPEG_DIR=/usr/bin ./ci/yarn-cloud.sh test --runInBand IterableJpegDecoder.test.ts`.
-The test requires FFmpeg with libx264 and libx265 encoders.
+The test requires FFmpeg with libx264 and libx265 encoders to generate the
+fixtures. To exercise the packaged decoder, also set
+`LICHTBLICK_TEST_JPEG_DECODER_DIR` to the prepared `desktop/jpeg/dist/<target>`
+directory. The packaged decoder does not require these encoders.

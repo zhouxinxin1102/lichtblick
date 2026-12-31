@@ -7,7 +7,7 @@
 
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import os from "os";
-import { isAbsolute, join as pathJoin } from "path";
+import { join as pathJoin } from "path";
 
 import { PreloaderSockets } from "@lichtblick/electron-socket/preloader";
 import Logger from "@lichtblick/log";
@@ -265,15 +265,11 @@ export function main(): void {
   contextBridge.exposeInMainWorld("storageBridge", storageBridge);
   contextBridge.exposeInMainWorld("desktopBridge", desktopBridge);
   const media: DesktopMedia = {
-    ...(isAbsolute(process.env.LICHTBLICK_ITERABLE_JPEG_FFMPEG_DIR ?? "")
-      ? {
-          jpegDecoder: {
-            decode: async (id, codec, packets) =>
-              await ipcRenderer.invoke("jpeg:decode", id, codec, packets),
-            cancel: async (id) => await ipcRenderer.invoke("jpeg:cancel", id),
-          },
-        }
-      : {}),
+    jpegDecoder: {
+      decode: async (id, codec, packets) =>
+        await ipcRenderer.invoke("jpeg:decode", id, codec, packets),
+      cancel: async (id) => await ipcRenderer.invoke("jpeg:cancel", id),
+    },
     startRecord: async (id, files) =>
       await ipcRenderer.invoke(
         "record:start",

@@ -72,6 +72,8 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: JOBS=4 bash desktop/jpeg/build.sh "$TARGET"
+      - name: Verify the bundled JPEG decoders
+        run: node desktop/jpeg/verify.cjs ${{ matrix.target }}
       - name: Archive native modules
         shell: bash
         env:

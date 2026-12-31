@@ -22,18 +22,17 @@ export function registerDesktopMedia(
   entry: string,
   contents: WebContents = win.webContents,
 ): void {
-  const jpegDirectory = process.env.LICHTBLICK_ITERABLE_JPEG_FFMPEG_DIR;
-  const jpeg =
-    jpegDirectory && path.isAbsolute(jpegDirectory)
-      ? new IterableJpegDecoder(jpegDirectory)
-      : undefined;
+  const jpegDirectory = app.isPackaged
+    ? path.join(process.resourcesPath, "jpeg")
+    : path.join(app.getAppPath(), "../jpeg/dist", process.platform + "-" + process.arch);
+  const jpeg = new IterableJpegDecoder(jpegDirectory);
   const sessions = new Map<string, HevcDecoder>();
   const records = new Map<string, NativeRecordProcess>();
   let generation = 0;
   let grant: { root: string; id: string } | undefined;
   function reset() {
     ++generation;
-    jpeg?.close();
+    jpeg.close();
     for (const session of records.values()) {
       session.close();
     }
@@ -60,15 +59,12 @@ export function registerDesktopMedia(
   }
   contents.ipc.handle("jpeg:decode", async (event, id, codec, packets) => {
     check(event);
-    if (!jpeg) {
-      throw new Error("Native JPEG decoding is disabled");
-    }
     return await jpeg.decode(id, codec, packets);
   });
   contents.ipc.handle("jpeg:cancel", (event, id) => {
     check(event);
     if (typeof id === "string") {
-      jpeg?.cancel(id);
+      jpeg.cancel(id);
     }
   });
   contents.ipc.handle("record:start", async (event, id: string, files: string[]) => {
