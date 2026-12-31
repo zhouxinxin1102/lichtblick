@@ -46,7 +46,7 @@ export class PersistentJpegDecoder {
   readonly #requests = new Map<string, Request>(); // by request id
   readonly #byStream = new Map<number, Request>();
   #child?: ChildProcess;
-  #buffer = Buffer.alloc(0);
+  #buffer: Buffer = Buffer.alloc(0);
   #nextStream = 1;
 
   public constructor(private readonly directory: string) {
