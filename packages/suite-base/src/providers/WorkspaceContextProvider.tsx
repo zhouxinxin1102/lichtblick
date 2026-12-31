@@ -12,6 +12,7 @@ import { persist } from "zustand/middleware";
 
 import { SESSION_STORAGE_LICHTBLICK_WORKSPACE } from "@lichtblick/suite-base/constants/browserStorageKeys";
 import {
+  LeftSidebarItemKeys,
   WorkspaceContext,
   WorkspaceContextStore,
 } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
@@ -89,7 +90,16 @@ function createWorkspaceContextStore(
       merge(persistedState, currentState) {
         // Use a deep merge to ensure that defaults are filled in for nested values if the values
         // were not present in localStorage.
-        return _.merge(currentState, persistedState);
+        const merged = _.merge(currentState, persistedState);
+        // Older desktop versions persisted "local-files" as a Viewer sidebar item.
+        // Fall back to a valid panel while preserving the saved open/closed state.
+        if (
+          merged.sidebars.left.item != undefined &&
+          !LeftSidebarItemKeys.includes(merged.sidebars.left.item)
+        ) {
+          merged.sidebars.left.item = "panel-settings";
+        }
+        return merged;
       },
     }),
   );

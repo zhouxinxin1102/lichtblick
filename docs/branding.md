@@ -53,3 +53,10 @@ Names and image URLs are public configuration, never secrets. Brand names are re
 - Break both image paths: verify the default symbol and configured name remain visible.
 - Package each supported Desktop platform: inspect installer display name and native application icon. Changing a brand can also change the Electron product-name-derived settings directory; plan settings migration before distributing a renamed application.
 - Switch interface language: configured names must not revert to a hardcoded product name.
+
+
+### Workbench console and packaged clients
+
+The console and Viewer AppBar use the same build branding. If only a logo is supplied, the console displays that logo next to the configured brand name instead of the default wordmark.
+
+A Web server's runtime `branding.js` override is not downloaded by an installed Desktop client. To distribute a privately branded client, set the root branding configuration (or `BRAND_*` environment values), copy the public renderer assets into `branding-assets/`, and build/package Desktop in that same environment. For Explorer, Dock, taskbar and installer icons, supply the platform-specific native icon files using `BRAND_DESKTOP_ICON_DIRECTORY`. The online Web logo alone does not replace these native resources.

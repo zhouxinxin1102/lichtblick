@@ -77,9 +77,7 @@ export const DEFAULT_SCENE_EXTENSION_CONFIG: SceneExtensionConfig = {
       init: (renderer: IRenderer) => new SceneSettings(renderer),
     },
     [FrameAxes.extensionId]: {
-      init: (renderer: IRenderer) =>
-        // only show frame axes and labels by default when in 3d mode
-        new FrameAxes(renderer, { visible: renderer.interfaceMode === "3d" }),
+      init: (renderer: IRenderer) => new FrameAxes(renderer, { visible: false }),
     },
     [Grids.extensionId]: {
       init: (renderer: IRenderer) => new Grids(renderer),

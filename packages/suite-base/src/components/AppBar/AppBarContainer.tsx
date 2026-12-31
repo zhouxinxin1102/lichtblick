@@ -13,6 +13,7 @@ import { APP_BAR_HEIGHT } from "./constants";
 
 type Props = PropsWithChildren<{
   leftInset?: number;
+  height?: number;
   onDoubleClick?: () => void;
 }>;
 
@@ -33,12 +34,15 @@ const useStyles = makeStyles()((theme) => {
 });
 
 export function AppBarContainer(props: Props): React.JSX.Element {
-  const { children, leftInset, onDoubleClick } = props;
+  const { children, leftInset, onDoubleClick, height } = props;
   const { classes } = useStyles();
 
   // Leave space for system window controls on the right on Windows.
   // Use hard-coded padding for Mac because it looks better than env(titlebar-area-x).
-  const extraStyle = useMemo<CSSProperties>(() => ({ paddingLeft: leftInset }), [leftInset]);
+  const extraStyle = useMemo<CSSProperties>(
+    () => ({ paddingLeft: leftInset, height }),
+    [leftInset, height],
+  );
 
   const handleDoubleClick = useCallback(
     (event: React.MouseEvent) => {

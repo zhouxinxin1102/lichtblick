@@ -5,7 +5,11 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { getTopicMatchPrefix, sortPrefixMatchesToFront } from "./topicPrefixMatching";
+import {
+  getTopicMatchPrefix,
+  matchCalibrationTopic,
+  sortPrefixMatchesToFront,
+} from "./topicPrefixMatching";
 
 describe("getTopicMatchPrefix", () => {
   it("returns up until the last / if topic follows ROS naming conventions", () => {
@@ -30,5 +34,38 @@ describe("sortPrefixMatchesToFront", () => {
       { topic: "/a/annotations2" },
       { topic: "/b/annotations" },
     ]);
+  });
+});
+
+describe("matchCalibrationTopic", () => {
+  const candidates = ["/cameras/rear/camera_info", "/cameras/front/camera_info"];
+  it("matches the camera namespace, including compressed transports", () => {
+    expect(matchCalibrationTopic("/cameras/front/image_raw/compressed", candidates)).toBe(
+      candidates[1],
+    );
+    expect(matchCalibrationTopic("/cameras/rear/image_rect", candidates)).toBe(candidates[0]);
+    expect(matchCalibrationTopic("/cameras/front/image_raw", [...candidates].reverse())).toBe(
+      candidates[1],
+    );
+  });
+  it("supports camera-specific flat names", () => {
+    expect(
+      matchCalibrationTopic("/cameras/front_image", [
+        "/cameras/rear_camera_info",
+        "/cameras/front_camera_info",
+      ]),
+    ).toBe("/cameras/front_camera_info");
+  });
+  it("does not guess between equally plausible or unrelated candidates", () => {
+    expect(
+      matchCalibrationTopic("/cameras/front/image_raw", [
+        ...candidates,
+        "/cameras/front/calibration",
+      ]),
+    ).toBeUndefined();
+    expect(matchCalibrationTopic("/cameras/left/image_raw", candidates)).toBeUndefined();
+    expect(
+      matchCalibrationTopic("/cameras/front_image", ["/cameras/rear_camera_info"]),
+    ).toBeUndefined();
   });
 });

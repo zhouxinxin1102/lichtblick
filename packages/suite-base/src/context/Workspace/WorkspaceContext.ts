@@ -31,7 +31,6 @@ export type SidebarItemKey = (typeof SidebarItemKeys)[number];
 export const LeftSidebarItemKeys = [
   "panel-settings",
   "semantic-layers",
-  "local-files",
   "topics",
   "alerts",
   "layouts",

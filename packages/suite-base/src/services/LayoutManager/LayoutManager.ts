@@ -87,6 +87,7 @@ export default class LayoutManager implements ILayoutManager {
    * interleaved.
    */
   private local: MutexLocked<NamespacedLayoutStorage>;
+  private readonly cache: WriteThroughLayoutCache;
   private remote: IRemoteLayoutStorage | undefined;
   /** Ensures at most one sync operation is in progress at a time */
   private currentSync?: Promise<void>;
@@ -126,9 +127,10 @@ export default class LayoutManager implements ILayoutManager {
     /** Without it, shared layouts cannot be marked as favorite. */
     remoteFavorites?: IRemoteLayoutFavoritesStorage;
   }) {
+    this.cache = new WriteThroughLayoutCache(local);
     this.local = new MutexLocked(
       new NamespacedLayoutStorage(
-        new WriteThroughLayoutCache(local),
+        this.cache,
         remote
           ? LayoutManager.REMOTE_STORAGE_NAMESPACE_PREFIX + remote.workspace
           : LayoutManager.LOCAL_STORAGE_NAMESPACE,
@@ -179,6 +181,15 @@ export default class LayoutManager implements ILayoutManager {
 
   private notifyChangeListeners(event: LayoutManagerChangeEvent) {
     queueMicrotask(() => this.emitter.emit("change", event));
+  }
+
+  /** Invalidate the per-page cache after another page commits a layout change. */
+  public async refreshFromStorage(): Promise<void> {
+    await this.local.runExclusive(async () => {
+      this.cache.invalidate();
+    });
+    // Do not broadcast this notification back to the other page, or replace its draft.
+    this.notifyChangeListeners({ type: "change", updatedLayout: undefined, external: true });
   }
 
   public async getLayouts(): Promise<readonly Layout[]> {

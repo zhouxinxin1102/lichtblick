@@ -108,6 +108,8 @@ export type ImageModeConfig = Partial<ColorModeSettings> & {
   imageTopic?: string;
   /** Topic containing CameraCalibration or CameraInfo */
   calibrationTopic?: string;
+  /** False when the user explicitly selects None for this image. */
+  autoCalibration?: boolean;
   /** Annotation topicName -> settings, analogous to {@link RendererConfig.topics} */
   annotations?: Record<string, Partial<ImageAnnotationSettings> | undefined>;
   synchronize?: boolean;

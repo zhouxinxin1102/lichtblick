@@ -17,7 +17,8 @@ import {
 
 export type LayoutManagerChangeEvent =
   | { type: "delete"; updatedLayout?: undefined; layoutId: LayoutID }
-  | { type: "change" | "revert"; updatedLayout: Layout | undefined };
+  | { type: "change"; updatedLayout: Layout | undefined; external?: true }
+  | { type: "revert"; updatedLayout: Layout | undefined };
 
 export type LayoutFavorites = {
   personal: ReadonlySet<string>;

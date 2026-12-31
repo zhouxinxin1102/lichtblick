@@ -15,6 +15,7 @@ import {
 import { IRemoteLayoutFavoritesStorage } from "@lichtblick/suite-base/services/IRemoteLayoutFavoritesStorage";
 import { IRemoteLayoutStorage } from "@lichtblick/suite-base/services/IRemoteLayoutStorage";
 import LayoutManager from "@lichtblick/suite-base/services/LayoutManager/LayoutManager";
+import MockLayoutStorage from "@lichtblick/suite-base/services/MockLayoutStorage";
 import LayoutBuilder from "@lichtblick/suite-base/testing/builders/LayoutBuilder";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
@@ -42,6 +43,37 @@ describe("LayoutManager", () => {
       updateLayout: jest.fn(),
       deleteLayout: jest.fn().mockResolvedValue(true),
     };
+  });
+
+  it("refreshes a second page's cached layout list after another manager commits changes", async () => {
+    const storage = new MockLayoutStorage("local");
+    const consoleManager = new LayoutManager({ local: storage, remote: undefined });
+    const viewerManager = new LayoutManager({ local: storage, remote: undefined });
+    expect(await consoleManager.getLayouts()).toEqual([]);
+    const listener = jest.fn();
+    consoleManager.on("change", listener);
+    const saved = await viewerManager.saveNewLayout({
+      name: "Viewer layout",
+      data: {
+        layout: undefined,
+        configById: {},
+        globalVariables: {},
+        userNodes: {},
+        playbackConfig: { speed: 1 },
+      },
+      permission: "CREATOR_WRITE",
+    });
+    expect(await consoleManager.getLayouts()).toEqual([]);
+    await consoleManager.refreshFromStorage();
+    expect((await consoleManager.getLayouts()).map((layout) => layout.id)).toEqual([saved.id]);
+    expect(listener).toHaveBeenCalledWith({
+      type: "change",
+      external: true,
+      updatedLayout: undefined,
+    });
+    await viewerManager.deleteLayout({ id: saved.id });
+    await consoleManager.refreshFromStorage();
+    expect(await consoleManager.getLayouts()).toEqual([]);
   });
 
   describe("constructor", () => {

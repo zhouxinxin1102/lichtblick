@@ -114,6 +114,20 @@ describe("FrameAxes", () => {
     (console.warn as jest.Mock).mockClear();
   });
 
+  it("hides unconfigured transforms without overriding explicit visibility or removing frames", () => {
+    renderer.updateConfig((draft) => {
+      draft.transforms["frame:shown"] = { visible: true };
+    });
+    renderer.transformTree.getOrCreateFrame("hidden");
+    renderer.transformTree.getOrCreateFrame("shown");
+    renderer.emit("transformTreeUpdated", renderer);
+    const frameAxes = renderer.sceneExtensions.get("foxglove.FrameAxes") as FrameAxes;
+    expect(frameAxes.renderables.get("hidden")?.userData.settings.visible).toBe(false);
+    expect(frameAxes.renderables.get("shown")?.userData.settings.visible).toBe(true);
+    expect(renderer.transformTree.hasFrame("hidden")).toBe(true);
+    expect(frameAxes.settingsNodes()[0]?.node.defaultExpansionState).toBe("collapsed");
+  });
+
   describe("details()", () => {
     it("returns frame details with parent and fixed frame", () => {
       // Given: A frame with a parent
