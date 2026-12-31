@@ -27,6 +27,10 @@ if [[ "$target" == win32-* ]]; then
   ext=".exe"
   extra=(--extra-ldflags=-static)
 fi
+if [[ "$target" == win32-arm64 ]]; then
+  # The MSYS shell is x64 even on ARM Windows; explicitly select native ARM LLVM.
+  extra+=(--arch=aarch64 --target-os=mingw32 --cc=clang --cxx=clang++     --ar=llvm-ar --nm=llvm-nm --ranlib=llvm-ranlib --strip=llvm-strip)
+fi
 (
   cd "$src"
   ./configure --disable-everything --disable-autodetect --disable-network --disable-doc \
@@ -35,7 +39,7 @@ fi
     --enable-encoder=mjpeg,rawvideo --enable-parser=h264,hevc,mjpeg \
     --enable-demuxer=h264,hevc,mjpeg,rawvideo --enable-muxer=mpjpeg,rawvideo \
     --enable-protocol=pipe,file --enable-filter=showinfo,format,scale,null \
-    --enable-small --enable-pic --enable-static --disable-shared "${extra[@]}"
+    --enable-small --enable-pic --enable-static --disable-shared "${extra[@]}" || { tail -100 ffbuild/config.log >&2; exit 1; }
   make -j"${JOBS:-4}" "ffmpeg$ext" "ffprobe$ext"
 )
 cp "$src/ffmpeg$ext" "$src/ffprobe$ext" "$out/"
