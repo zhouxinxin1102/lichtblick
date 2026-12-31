@@ -380,6 +380,7 @@ export class ImageMode
           this.renderer.updateConfig((draft) => {
             draft.imageMode.calibrationTopic = match;
           });
+          this.messageHandler.setConfig(this.getImageModeSettings());
           this.renderer.disableImageOnlySubscriptionMode();
         }
       }
@@ -413,6 +414,7 @@ export class ImageMode
       draft.imageMode.calibrationTopic = matchingCalibrationTopic;
       draft.imageMode.autoCalibration = true;
     });
+    this.messageHandler.setConfig(this.getImageModeSettings());
     if (matchingCalibrationTopic) {
       this.renderer.disableImageOnlySubscriptionMode();
     } else {
@@ -634,7 +636,7 @@ export class ImageMode
         draft.imageMode.autoCalibration = value != undefined;
       });
     }
-    const config = this.getImageModeSettings();
+    let config = this.getImageModeSettings();
 
     const calibrationTopicChanged =
       config.calibrationTopic !== prevImageModeConfig.calibrationTopic;
@@ -659,6 +661,7 @@ export class ImageMode
       const imageTopic = this.renderer.topics?.find((topic) => topic.name === config.imageTopic);
       if (imageTopic) {
         this.setImageTopic(imageTopic);
+        config = this.getImageModeSettings();
       }
     }
 

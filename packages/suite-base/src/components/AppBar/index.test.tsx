@@ -12,6 +12,8 @@ import MockMessagePipelineProvider from "@lichtblick/suite-base/components/Messa
 import MultiProvider from "@lichtblick/suite-base/components/MultiProvider";
 import StudioToastProvider from "@lichtblick/suite-base/components/StudioToastProvider";
 import AppConfigurationContext from "@lichtblick/suite-base/context/AppConfigurationContext";
+import { SESSION_STORAGE_LICHTBLICK_WORKSPACE } from "@lichtblick/suite-base/constants/browserStorageKeys";
+import { useWorkspaceStore } from "@lichtblick/suite-base/context/Workspace/WorkspaceContext";
 import LayoutManagerContext from "@lichtblick/suite-base/context/LayoutManagerContext";
 import MockCurrentLayoutProvider from "@lichtblick/suite-base/providers/CurrentLayoutProvider/MockCurrentLayoutProvider";
 import TimelineInteractionStateProvider from "@lichtblick/suite-base/providers/TimelineInteractionStateProvider";
@@ -54,6 +56,34 @@ describe("<AppBar />", () => {
       expect(button.getAttribute("aria-pressed")).toBe(pressed);
     }
   });
+  it("restores a valid sidebar when an older Viewer persisted its local-files selection", () => {
+    localStorage.setItem(
+      SESSION_STORAGE_LICHTBLICK_WORKSPACE,
+      JSON.stringify({
+        version: 1,
+        state: { sidebars: { left: { item: "local-files", open: false } } },
+      }),
+    );
+    function SidebarState(): React.JSX.Element {
+      const left = useWorkspaceStore((state) => state.sidebars.left);
+      return (
+        <span>
+          {left.item}:{String(left.open)}
+        </span>
+      );
+    }
+    try {
+      const root = render(
+        <Wrapper>
+          <SidebarState />
+        </Wrapper>,
+      );
+      expect(root.getByText("panel-settings:false")).toBeDefined();
+    } finally {
+      localStorage.removeItem(SESSION_STORAGE_LICHTBLICK_WORKSPACE);
+    }
+  });
+
   it("hides the per-viewer profile when the desktop host owns it", () => {
     const root = render(
       <Wrapper>

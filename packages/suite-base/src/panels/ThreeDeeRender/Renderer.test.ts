@@ -1452,6 +1452,49 @@ describe("3D Renderer", () => {
     renderer.dispose();
   });
 
+  it("selects the matching calibration for an already configured image when topics arrive", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      interfaceMode: "image",
+      config: {
+        ...defaultRendererProps.config,
+        imageMode: { imageTopic: "/front/image_raw/compressed" },
+      },
+    });
+    renderer.setTopics([
+      { name: "/rear/camera_info", schemaName: "sensor_msgs/CameraInfo" },
+      { name: "/front/image_raw/compressed", schemaName: "sensor_msgs/CompressedImage" },
+      { name: "/front/camera_info", schemaName: "sensor_msgs/CameraInfo" },
+    ]);
+    expect(renderer.config.imageMode.calibrationTopic).toBe("/front/camera_info");
+    expect(
+      renderer.schemaSubscriptions
+        .get("sensor_msgs/CameraInfo")
+        ?.some((subscription) => subscription.shouldSubscribe?.("/front/camera_info") === true),
+    ).toBe(true);
+    renderer.dispose();
+  });
+
+  it("preserves a manually chosen calibration for an existing image", () => {
+    const renderer = new Renderer({
+      ...defaultRendererProps,
+      canvas,
+      interfaceMode: "image",
+      config: {
+        ...defaultRendererProps.config,
+        imageMode: { imageTopic: "/front/image_raw", calibrationTopic: "/manual/calibration" },
+      },
+    });
+    renderer.setTopics([
+      { name: "/front/image_raw", schemaName: "sensor_msgs/Image" },
+      { name: "/front/camera_info", schemaName: "sensor_msgs/CameraInfo" },
+      { name: "/manual/calibration", schemaName: "sensor_msgs/CameraInfo" },
+    ]);
+    expect(renderer.config.imageMode.calibrationTopic).toBe("/manual/calibration");
+    renderer.dispose();
+  });
+
   it("disposes all resources correctly", () => {
     // Given: A renderer instance
     const renderer = new Renderer({ ...defaultRendererProps, canvas });

@@ -103,6 +103,12 @@ export class Images extends SceneExtension<ImageRenderable> {
     super.dispose();
   }
 
+  public override removeAllRenderables(): void {
+    this.#cameraInfoByTopic.clear();
+    this.#cameraInfoToImageTopics.clear();
+    super.removeAllRenderables();
+  }
+
   public override startFrame(
     currentTime: bigint,
     renderFrameId: AnyFrameId,

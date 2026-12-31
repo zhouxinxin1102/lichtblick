@@ -762,9 +762,7 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
           items={sidebarItems}
           leftItems={leftSidebarItems}
           bottomItems={sidebarBottomItems}
-          selectedLeftKey={
-            leftSidebarOpen && leftSidebarItem !== "local-files" ? leftSidebarItem : undefined
-          }
+          selectedLeftKey={leftSidebarOpen ? leftSidebarItem : undefined}
           onSelectLeftKey={sidebarActions.left.selectItem}
           leftSidebarSize={leftSidebarSize}
           setLeftSidebarSize={sidebarActions.left.setSize}
