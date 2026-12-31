@@ -1,0 +1,26 @@
+name: Collect NativePlayer binaries
+description: Restore the platform directories used by electron-builder
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        pattern: player-*
+        path: native-artifacts
+    - shell: bash
+      run: |
+        set -eu
+        mkdir -p desktop/native/dist
+        for platform in linux darwin win32; do
+          for arch in x64 arm64; do
+            target="$platform-$arch"
+            src="native-artifacts/player-$target"
+            if [[ "$platform" == win32 ]]; then
+              test -s "$src/lichtblick-record.exe"
+            else
+              chmod +x "$src/lichtblick-record"
+            fi
+            mkdir -p "desktop/native/dist/$target"
+            cp -R "$src/." "desktop/native/dist/$target/"
+          done
+        done
