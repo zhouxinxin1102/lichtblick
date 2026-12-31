@@ -48,6 +48,30 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y nasm
           JOBS=4 bash desktop/hevc/build.sh
+      - uses: msys2/setup-msys2@v2
+        if: matrix.target == 'win32-x64'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc make diffutils curl
+      - uses: msys2/setup-msys2@v2
+        if: matrix.target == 'win32-arm64'
+        with:
+          msystem: CLANGARM64
+          install: mingw-w64-clang-aarch64-clang make diffutils curl
+      - name: Build JPEG decoder CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        env:
+          TARGET: ${{ matrix.target }}
+        run: JOBS=4 bash desktop/jpeg/build.sh "$TARGET"
+      - name: Build JPEG decoder CLI (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: JOBS=4 bash desktop/jpeg/build.sh "$TARGET"
+      - name: Verify the bundled JPEG decoders
+        run: node desktop/jpeg/verify.cjs ${{ matrix.target }}
       - name: Archive native modules
         shell: bash
         env:
@@ -55,6 +79,7 @@ jobs:
         run: |
           mkdir bundle
           cp -R "desktop/native/dist/$TARGET" bundle/native
+          cp -R "desktop/jpeg/dist/$TARGET" bundle/jpeg
           if [[ "$TARGET" == linux-* ]]; then
             cp -R "desktop/hevc/dist/$TARGET" bundle/hevc
           fi
@@ -85,4 +110,4 @@ jobs:
           sha256sum *.tar.gz | tee SHA256SUMS
           gh release create "$TAG" *.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false --title "$TAG" \
-            --notes "NativePlayer binaries for desktop builds. Linux bundles include FFmpeg source and licensing information. Source commit: $GITHUB_SHA."
+            --notes "NativePlayer binaries for desktop builds. All bundles include JPEG FFmpeg source and licensing information; Linux also includes the HEVC helper. Source commit: $GITHUB_SHA."

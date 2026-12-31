@@ -17,6 +17,7 @@ import { JpegRecordSource } from "@lichtblick/suite-base/src/players/IterablePla
 import { IterableJpegDecoder, parseMultipartJpegs } from "../main/IterableJpegDecoder";
 
 const dir = process.env.LICHTBLICK_TEST_FFMPEG_DIR ?? "/usr/bin";
+const decoderDirectory = process.env.LICHTBLICK_TEST_JPEG_DECODER_DIR ?? dir;
 const ffmpeg = path.join(dir, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
 const ffprobe = path.join(dir, process.platform === "win32" ? "ffprobe.exe" : "ffprobe");
 const run = (binary: string, args: string[], input?: Buffer) =>
@@ -27,6 +28,12 @@ const run = (binary: string, args: string[], input?: Buffer) =>
   });
 const enabled = existsSync(ffmpeg) && existsSync(ffprobe);
 const encoders = enabled ? run(ffmpeg, ["-hide_banner", "-encoders"]).toString() : "";
+if (
+  process.env.LICHTBLICK_TEST_JPEG_DECODER_DIR &&
+  (!encoders.includes("libx264") || !encoders.includes("libx265"))
+) {
+  throw new Error("Bundled decoder regression requires fixture generator with H264/H265 encoders");
+}
 const colors = [25, 50, 80, 110, 140, 170, 200, 230];
 const schemaData = new TextEncoder().encode(JSON.stringify(CompressedVideo));
 const time = (n: number) => ({ sec: 1, nsec: n * 100_000_000 });
@@ -201,7 +208,7 @@ for (const codec of ["h264", "hevc"] as const) {
     `${codec}: real B-frame GOPs, JPEG identity, playback and cold seek`,
     async () => {
       const { packets, displayIndices } = makeStream(codec);
-      const decoder = new IterableJpegDecoder(dir);
+      const decoder = new IterableJpegDecoder(decoderDirectory);
       const decode = jest.fn(
         async (id: string, c: typeof codec | "h264" | "hevc", data: Uint8Array[]) =>
           await decoder.decode(id, c, data),

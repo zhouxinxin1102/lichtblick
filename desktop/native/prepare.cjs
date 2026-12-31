@@ -17,6 +17,19 @@ function filesFor(target) {
   } else {
     files.push("native/lichtblick-record");
   }
+  const ext = target.startsWith("win32-") ? ".exe" : "";
+  for (const file of [
+    "ffmpeg" + ext,
+    "ffprobe" + ext,
+    "COPYING.LGPLv2.1",
+    "LICENSE.md",
+    "config.h",
+    "config.mak",
+    "ffmpeg-7.1.5.tar.xz",
+    "build.sh",
+  ]) {
+    files.push("jpeg/" + file);
+  }
   if (target.startsWith("linux-")) {
     for (const file of [
       "decoder",
@@ -143,7 +156,7 @@ function prepare(
       }
       if (
         process.platform !== "win32" &&
-        /\/(lichtblick-record|decoder|lib.*\.so\..*|.*\.sh)$/.test(name)
+        /\/(lichtblick-record|decoder|ffmpeg|ffprobe|lib.*\.so\..*|.*\.sh)$/.test(name)
       ) {
         fs.chmodSync(dest, 0o755);
       }

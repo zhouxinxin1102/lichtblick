@@ -39,7 +39,11 @@ jobs:
           - name: web
             command: yarn run web:build:prod
           - name: desktop
-            command: yarn run desktop:build:prod
+            command: |
+              yarn run desktop:build:prod
+              node --test desktop/native/verify-prepare.cjs
+              node desktop/jpeg/verify.cjs linux-x64
+              LICHTBLICK_TEST_JPEG_DECODER_DIR="$PWD/desktop/jpeg/dist/linux-x64" yarn test --runInBand IterableJpegDecoder.test.ts
           - name: build benchmark
             command: yarn run benchmark:build:prod
           - name: test

@@ -51,7 +51,7 @@ yarn desktop:installer:win
 ```
 
 For subsequent changes to built-in plugins, rerun `yarn desktop:installer:win`.
-The installer is under `dist`. Windows video decoding uses WebCodecs.
+The installer is under `dist`. Recorded camera JPEG conversion uses the bundled FFmpeg and FFprobe; the raw video topics retain their existing behavior.
 
 ## Building with precompiled modules
 
@@ -68,8 +68,7 @@ reused across checkouts. For offline native preparation set
 `<platform>-<arch>.tar.gz` files. Yarn and Electron have separate caches.
 A missing or invalid archive never triggers a local compiler.
 
-Linux packages include the HEVC helper, shared libraries, FFmpeg source
-and notices. Use Node.js 24, Git, curl and tar. For a memory-constrained
+All platforms include a minimal LGPL FFmpeg/FFprobe pair, matching source and notices for independent Record JPEG decoding. Linux packages additionally include the HEVC helper and shared libraries. Use Node.js 24, Git, curl and tar. For a memory-constrained
 Linux x64 build run `bash desktop/native/linux.sh` and launch
 `./dist/linux-unpacked/lichtblick`. Keep the whole directory together.
 
@@ -79,7 +78,7 @@ Only engine maintainers need Rust 1.89+ and a native linker. On Windows use
 the MSVC toolchain with Visual Studio Build Tools and the Windows SDK.
 Run `yarn desktop:build:native` to rebuild the host player and Windows
 mapping reader. On Linux also build `desktop/hevc/build.sh` or prepare the
-pinned HEVC helper before rebuilding the player. Set
+pinned HEVC helper before rebuilding the player. Build `desktop/jpeg/build.sh <target>` for local JPEG decoder development. Set
 `LICHTBLICK_NATIVE_SOURCE=1` for subsequent dev, build and packaging commands
 in the same shell to use these local outputs. Without this setting the pinned
 files will be restored. Local mode requires every target to be present.

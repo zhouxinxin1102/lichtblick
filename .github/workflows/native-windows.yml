@@ -43,6 +43,8 @@ jobs:
           $proc = Start-Process $installer[0].FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Install failed ($($proc.ExitCode))" }
           if (!(Test-Path "$dir/resources/native/lichtblick-record.exe")) { throw 'Missing NativePlayer' }
+          node desktop/jpeg/verify.cjs win32-x64 "$dir/resources/jpeg"
+          if ($LASTEXITCODE) { throw 'Bundled JPEG decoder smoke failed' }
           $app = @(Get-ChildItem $dir -File -Filter '*.exe' | Where-Object Name -NotLike 'Uninstall*')
           if ($app.Count -ne 1) { throw 'Expected one application executable' }
           node desktop/native/smoke.cjs $app[0].FullName

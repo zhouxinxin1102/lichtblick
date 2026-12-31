@@ -50,5 +50,9 @@ for (const [key, platform] of [
     from: path.join(__dirname, "native/dist", platform + "-${arch}"),
     to: "native",
   });
+  settings.extraResources.push({
+    from: path.join(__dirname, "jpeg/dist", platform + "-${arch}"),
+    to: "jpeg",
+  });
 }
 module.exports = electronBuilderConfig;

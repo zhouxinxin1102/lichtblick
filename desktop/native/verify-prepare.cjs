@@ -81,3 +81,21 @@ test("source mode never downloads binaries or runs a compiler", (t) => {
   opts.fetchArchive = () => assert.fail("Unexpected download");
   assert.throws(() => prepare("win32-x64", opts), /Missing local native build/);
 });
+
+test("reject a native archive missing the required JPEG executable", (t) => {
+  const opts = fixture(t, "win32-x64", "jpeg/ffprobe.exe");
+  assert.throws(() => prepare("win32-x64", opts), /jpeg[\\/]ffprobe.exe/);
+  assert.ok(!fs.existsSync(path.join(opts.root, "native")));
+});
+
+test("install the JPEG binaries for Linux with executable permissions", (t) => {
+  const opts = fixture(t, "linux-x64");
+  prepare("linux-x64", opts);
+  for (const name of ["ffmpeg", "ffprobe"]) {
+    const file = path.join(opts.root, "jpeg", "dist", "linux-x64", name);
+    assert.equal(fs.readFileSync(file, "utf8"), "linux-x64jpeg/" + name);
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(file).mode & 0o777, 0o755);
+    }
+  }
+});
