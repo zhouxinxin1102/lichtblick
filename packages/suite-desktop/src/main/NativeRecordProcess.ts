@@ -2,26 +2,87 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { spawn } from "child_process";
+import { randomUUID } from "crypto";
+import { closeSync, read } from "fs";
+import { promisify } from "util";
+
+import { createSlot } from "./sharedSlot";
+
+const readAt = promisify(read);
 
 // One outstanding reply per process. A history query can share the transport
 // with playback but never moves the playback cursor.
 export class NativeRecordProcess {
+  readonly #slot?: number;
   readonly #child;
   readonly #stream: AsyncIterator<Buffer>;
   #tail: Promise<void> = Promise.resolve();
   #closed = false;
   #remaining: Buffer = Buffer.alloc(0);
   #queued = 0;
+  #sharedBytes = 0;
+  public getSharedBytes(): number {
+    return this.#sharedBytes;
+  }
+  #snapshot?: { token: string; packet: Uint8Array; start: number };
+
+  // Keep only the most recent playback batch. A seek or eviction makes an old
+  // token a cache miss, never an alias into a newly written shared slot.
+  public retain(packet: Uint8Array): string | undefined {
+    this.#snapshot = undefined;
+    if (this.#closed || packet.length < 4 || packet.length > 16 * 1024 * 1024) {
+      return undefined;
+    }
+    const start =
+      4 + new DataView(packet.buffer, packet.byteOffset, packet.length).getUint32(0, true);
+    if (packet.length - start < 4096) {
+      return undefined;
+    }
+    const token = randomUUID();
+    this.#snapshot = { token, packet, start };
+    return token;
+  }
+
+  public resolve(token: string, offset: number, length: number): Uint8Array | undefined {
+    const snapshot = this.#snapshot;
+    if (
+      typeof token !== "string" ||
+      snapshot?.token !== token ||
+      !Number.isSafeInteger(offset) ||
+      !Number.isSafeInteger(length) ||
+      length <= 0 ||
+      offset < snapshot.start ||
+      offset + length > snapshot.packet.length
+    ) {
+      return undefined;
+    }
+    return snapshot.packet.subarray(offset, offset + length);
+  }
+
   public constructor(executable: string, files: string[]) {
-    this.#child = spawn(executable, files, {
-      stdio: ["pipe", "pipe", "ignore"],
-      windowsHide: true,
-    });
-    this.#stream = this.#child.stdout[Symbol.asyncIterator]();
+    if (process.platform === "linux" && process.env.LICHTBLICK_RECORD_TRANSPORT !== "pipe") {
+      this.#slot = createSlot();
+    }
+    try {
+      this.#child = spawn(executable, files, {
+        stdio: ["pipe", "pipe", "ignore", this.#slot ?? "ignore"],
+        env: {
+          ...process.env,
+          LICHTBLICK_RECORD_SLOT: this.#slot == undefined ? "" : "v1",
+        },
+        windowsHide: true,
+      });
+    } catch (error) {
+      if (this.#slot != undefined) {
+        closeSync(this.#slot);
+      }
+      throw error;
+    }
+    this.#stream = this.#child.stdout![Symbol.asyncIterator]();
     this.#child.on("error", () => {
       this.close();
     });
-    this.#child.stdin.on("error", () => {
+    this.#child.stdin!.on("error", () => {
       this.close();
     });
   }
@@ -56,13 +117,30 @@ export class NativeRecordProcess {
       }, 120000);
       try {
         if (command != undefined) {
-          this.#child.stdin.write(command + "\n");
+          this.#child.stdin!.write(command + "\n");
         }
-        const size = (await this.#read(4)).readUInt32LE();
+        const header = (await this.#read(4)).readUInt32LE();
+        const size = header & 0x7fffffff;
         if (size < 4 || size > 128 * 1024 * 1024) {
           throw new Error("Invalid native response");
         }
-        return await this.#read(size);
+        if (header === size) {
+          return await this.#read(size);
+        }
+        if (this.#slot == undefined) {
+          throw new Error("Unexpected native shared packet");
+        }
+        const packet = Buffer.allocUnsafeSlow(size);
+        let offset = 0;
+        while (offset < size) {
+          const { bytesRead } = await readAt(this.#slot, packet, offset, size - offset, offset);
+          if (bytesRead === 0 || this.#child.killed) {
+            throw new Error("Incomplete native shared packet");
+          }
+          offset += bytesRead;
+        }
+        this.#sharedBytes += size;
+        return packet;
       } finally {
         clearTimeout(timer);
       }
@@ -84,7 +162,15 @@ export class NativeRecordProcess {
       return;
     }
     this.#closed = true;
+    this.#snapshot = undefined;
+    const slot = this.#slot;
+    if (slot != undefined) {
+      // Never recycle a descriptor during an outstanding positional read.
+      void this.#tail.then(() => {
+        closeSync(slot);
+      });
+    }
     this.#child.kill();
-    this.#child.stdout.destroy();
+    this.#child.stdout!.destroy();
   }
 }

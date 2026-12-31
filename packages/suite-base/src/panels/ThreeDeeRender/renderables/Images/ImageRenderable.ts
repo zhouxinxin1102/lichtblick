@@ -19,7 +19,11 @@ import {
 import Logger from "@lichtblick/log";
 import { toNanoSec } from "@lichtblick/rostime";
 import { ICameraModel } from "@lichtblick/suite";
-import { desktopMedia, reportDecoder } from "@lichtblick/suite-base/desktopMedia";
+import {
+  decodeRecordVideo,
+  desktopMedia,
+  reportDecoder,
+} from "@lichtblick/suite-base/desktopMedia";
 import { IRenderer } from "@lichtblick/suite-base/panels/ThreeDeeRender/IRenderer";
 import { BaseUserData, Renderable } from "@lichtblick/suite-base/panels/ThreeDeeRender/Renderable";
 import { stringToRgba } from "@lichtblick/suite-base/panels/ThreeDeeRender/color";
@@ -695,7 +699,7 @@ export class ImageRenderable extends Renderable<ImageUserData> {
           this.videoPlayer = new VideoPlayer(
             fallback
               ? {
-                  decode: fallback.decode,
+                  decode: async (id, data) => await decodeRecordVideo(fallback, id, data),
                   close: fallback.close,
                   status: (message) => {
                     reportDecoder(this.uuid, message);

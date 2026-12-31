@@ -8,7 +8,37 @@
 export type DirectoryGrant = { id: string; name: string };
 export type MediaEntry = { name: string; directory: boolean };
 
+type RecordRef = { session: string; token: string; offset: number; length: number };
+const references = new WeakMap<Uint8Array, RecordRef>();
+
+export function rememberRecordBytes(data: Uint8Array, ref: RecordRef): void {
+  references.set(data, ref);
+}
+
+export async function decodeRecordVideo(
+  bridge: DesktopMedia,
+  id: string,
+  data: Uint8Array,
+): ReturnType<DesktopMedia["decode"]> {
+  const ref = references.get(data);
+  if (ref && bridge.decodeRecord && data.byteLength === ref.length) {
+    const frame = await bridge.decodeRecord(id, ref);
+    if (frame) {
+      return frame;
+    }
+  }
+  return await bridge.decode(id, data);
+}
+
 export type DesktopMedia = {
+  requestPlayback?: (
+    id: string,
+    command: string,
+  ) => Promise<{ packet: Uint8Array; token?: string }>;
+  decodeRecord?: (
+    id: string,
+    ref: RecordRef,
+  ) => Promise<Awaited<ReturnType<DesktopMedia["decode"]>> | undefined>;
   startRecord: (id: string, files: File[]) => Promise<Uint8Array>;
   requestRecord: (id: string, command: string) => Promise<Uint8Array>;
   closeRecord: (id: string) => Promise<void>;

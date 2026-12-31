@@ -240,6 +240,17 @@ export function main(): void {
         files.map((file) => webUtils.getPathForFile(file)),
       ),
     requestRecord: async (id, command) => await ipcRenderer.invoke("record:request", id, command),
+    requestPlayback: async (id, command) =>
+      await ipcRenderer.invoke("record:request", id, command, "playback"),
+    decodeRecord: async (id, ref) =>
+      await ipcRenderer.invoke(
+        "media:decodeRecord",
+        id,
+        ref.session,
+        ref.token,
+        ref.offset,
+        ref.length,
+      ),
     closeRecord: async (id) => await ipcRenderer.invoke("record:close", id),
     choose: async () => await ipcRenderer.invoke("media:choose"),
     list: async (id, parts) => await ipcRenderer.invoke("media:list", id, parts),

@@ -118,15 +118,34 @@ impl Packet {
             }
         })
     }
-    fn send(self, value: J) -> Result<()> {
+    fn send(self, value: J, slot: &mut Option<File>) -> Result<()> {
+        self.write_packet(value, slot, &mut io::stdout().lock())
+    }
+    fn write_packet(self, value: J, slot: &mut Option<File>, out: &mut impl Write) -> Result<()> {
         let meta = serde_json::to_vec(&value)?;
         let len = 4 + meta.len() + self.0.len();
         ensure!(len <= MAX_PACKET, "packet too large");
-        let mut out = io::stdout().lock();
+        let write_body = |dst: &mut dyn Write| -> io::Result<()> {
+            dst.write_all(&(meta.len() as u32).to_le_bytes())?;
+            dst.write_all(&meta)?;
+            dst.write_all(&self.0)
+        };
+        // One request at a time. The next command acknowledges that the reader
+        // has finished copying the previous slot into its own IPC snapshot.
+        if len >= 64 * 1024
+            && let Some(file) = slot
+        {
+            if file.rewind().and_then(|_| write_body(file)).is_ok() {
+                out.write_all(&((len as u32) | (1 << 31)).to_le_bytes())?;
+                out.flush()?;
+                return Ok(());
+            }
+            // A full tmpfs must not leave a partial packet visible.
+            let _ = file.set_len(0);
+            *slot = None;
+        }
         out.write_all(&(len as u32).to_le_bytes())?;
-        out.write_all(&(meta.len() as u32).to_le_bytes())?;
-        out.write_all(&meta)?;
-        out.write_all(&self.0)?;
+        write_body(out)?;
         out.flush()?;
         Ok(())
     }
@@ -269,6 +288,7 @@ impl Engine {
         hi: u64,
         names: &HashSet<String>,
         back: bool,
+        raw: bool,
         p: &mut Packet,
     ) -> Result<Vec<J>> {
         if names.is_empty() {
@@ -320,6 +340,10 @@ impl Engine {
         rows.sort_by_key(|m| m.time);
         let mut output = vec![];
         for m in rows {
+            if raw {
+                output.push(json!({"topic":m.channel_name,"time":m.time.to_string(),"size":m.data.len(),"message":p.blob(&m.data)?}));
+                continue;
+            }
             let desc = self.schemas[&m.channel_name].clone();
             let msg = DynamicMessage::decode(desc, m.data.as_slice())
                 .with_context(|| format!("Invalid payload on {}", m.channel_name))?;
@@ -340,6 +364,7 @@ impl Engine {
                 hi,
                 &names.unwrap_or_default(),
                 cmd["op"] == "backfill",
+                cmd["format"] == "protobuf",
                 p,
             )?;
             return Ok(json!({"messages":messages}));
@@ -384,6 +409,7 @@ impl Engine {
                 self.now,
                 &self.topics.clone(),
                 reset,
+                false,
                 p,
             )?
         } else {
@@ -420,18 +446,34 @@ impl Engine {
 fn run() -> Result<()> {
     let mut p = Packet::default();
     let (mut engine, init) = Engine::open(std::env::args().skip(1), &mut p)?;
-    p.send(init)?;
+    let mut slot = if cfg!(target_os = "linux")
+        && std::env::var("LICHTBLICK_RECORD_SLOT").as_deref() == Ok("v1")
+    {
+        File::options().write(true).open("/proc/self/fd/3").ok()
+    } else {
+        None
+    };
+    p.send(init, &mut slot)?;
     for line in io::stdin().lock().lines() {
         let mut p = Packet::default();
-        let reply = engine.request(serde_json::from_str(&line?)?, &mut p)?;
-        p.send(reply)?;
-        engine.prefetch();
+        let cmd: J = serde_json::from_str(&line?)?;
+        let history = cmd["op"] == "range" || cmd["op"] == "backfill";
+        match engine.request(cmd, &mut p) {
+            Ok(reply) => p.send(reply, &mut slot)?,
+            Err(err) if history => {
+                Packet::default().send(json!({"error":format!("{err:#}")}), &mut slot)?
+            }
+            Err(err) => return Err(err),
+        }
+        if !history {
+            engine.prefetch();
+        }
     }
     Ok(())
 }
 fn main() {
     if let Err(err) = run() {
-        let _ = Packet::default().send(json!({"error":format!("{err:#}")}));
+        let _ = Packet::default().send(json!({"error":format!("{err:#}")}), &mut None);
     }
 }
 
@@ -451,6 +493,48 @@ mod tests {
     }
     fn send(e: &mut Engine, cmd: J) -> J {
         e.request(cmd, &mut Packet::default()).unwrap()
+    }
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn slot_header_and_write_failure_fallback() {
+        let payload = vec![7; 65536];
+        let mut pipe = vec![];
+        Packet(payload.clone())
+            .write_packet(json!({}), &mut None, &mut pipe)
+            .unwrap();
+        let mut slot = Some(File::options().write(true).open("/dev/null").unwrap());
+        let mut header = vec![];
+        Packet(payload.clone())
+            .write_packet(json!({}), &mut slot, &mut header)
+            .unwrap();
+        assert_eq!(
+            u32::from_le_bytes(header.try_into().unwrap()),
+            (pipe.len() as u32 - 4) | (1 << 31)
+        );
+        let mut full = Some(File::options().write(true).open("/dev/full").unwrap());
+        let mut fallback = vec![];
+        Packet(payload)
+            .write_packet(json!({}), &mut full, &mut fallback)
+            .unwrap();
+        assert!(full.is_none());
+        assert_eq!(pipe, fallback);
+    }
+    #[test]
+    fn raw_history_preserves_wire_bytes_and_cursor() {
+        let mut e = open();
+        let mut packet = Packet::default();
+        let reply = e.request(json!({"op":"range","format":"protobuf","topics":["/demo/point"],"end":e.start.to_string()}), &mut packet).unwrap();
+        let original = e.cache[0]
+            .rows
+            .iter()
+            .find(|r| r.channel_name == "/demo/point")
+            .unwrap();
+        assert_eq!(packet.0, original.data);
+        assert_eq!(
+            reply["messages"][0]["message"]["$bytes"],
+            json!([0, original.data.len()])
+        );
+        assert_eq!(e.now, e.start);
     }
     #[test]
     fn subscription_seek_and_history_are_independent() {
