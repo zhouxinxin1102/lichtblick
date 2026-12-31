@@ -15,6 +15,7 @@ import { RemoteLayoutFavoritesStorageContext } from "@lichtblick/suite-base/cont
 import { useRemoteLayoutStorage } from "@lichtblick/suite-base/context/RemoteLayoutStorageContext";
 import { UserProfileStorageContext } from "@lichtblick/suite-base/context/UserProfileStorageContext";
 import LayoutManagerProvider from "@lichtblick/suite-base/providers/LayoutManagerProvider";
+import type { LayoutManagerChangeEvent } from "@lichtblick/suite-base/services/ILayoutManager";
 import LayoutManager from "@lichtblick/suite-base/services/LayoutManager/LayoutManager";
 import MockLayoutManager from "@lichtblick/suite-base/services/LayoutManager/MockLayoutManager";
 
@@ -24,7 +25,9 @@ jest.mock("@lichtblick/hooks");
 jest.mock("@lichtblick/suite-base/context/LayoutStorageContext");
 jest.mock("@lichtblick/suite-base/context/RemoteLayoutStorageContext");
 
-const mockLayoutManager = new MockLayoutManager();
+const mockLayoutManager = Object.assign(new MockLayoutManager(), {
+  refreshFromStorage: jest.fn().mockResolvedValue(undefined),
+});
 
 jest.mock("@lichtblick/suite-base/services/LayoutManager/LayoutManager", () =>
   jest.fn(() => mockLayoutManager),
@@ -39,6 +42,42 @@ describe("LayoutManagerProvider", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it("broadcasts saved layout changes and refreshes on receipt without echoing external events", () => {
+    const channel = {
+      postMessage: jest.fn(),
+      close: jest.fn(),
+      onmessage: undefined as (() => void) | undefined,
+    };
+    const previous = Object.getOwnPropertyDescriptor(window, "BroadcastChannel");
+    Object.defineProperty(window, "BroadcastChannel", {
+      configurable: true,
+      value: jest.fn(() => channel),
+    });
+    try {
+      const root = render(<LayoutManagerProvider />);
+      const listener = mockLayoutManager.on.mock.calls.find(([event]) => event === "change")?.[1] as
+        | ((event: LayoutManagerChangeEvent) => void)
+        | undefined;
+      if (!listener) {
+        throw new Error("Missing layout change listener");
+      }
+      listener({ type: "change", updatedLayout: undefined });
+      expect(channel.postMessage).toHaveBeenCalledWith("changed");
+      channel.onmessage?.();
+      expect(mockLayoutManager.refreshFromStorage).toHaveBeenCalledTimes(1);
+      listener({ type: "change", updatedLayout: undefined, external: true });
+      expect(channel.postMessage).toHaveBeenCalledTimes(1);
+      root.unmount();
+      expect(channel.close).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previous) {
+        Object.defineProperty(window, "BroadcastChannel", previous);
+      } else {
+        Reflect.deleteProperty(window, "BroadcastChannel");
+      }
+    }
   });
 
   it("should call layoutManager.setOnline accordingly with useNetworkState", async () => {

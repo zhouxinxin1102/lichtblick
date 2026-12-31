@@ -62,7 +62,7 @@ describe("<AppBar />", () => {
       JSON.stringify({
         version: 1,
         state: { sidebars: { left: { item: "local-files", open: false } } },
-      }),
+      })!,
     );
     function SidebarState(): React.JSX.Element {
       const left = useWorkspaceStore((state) => state.sidebars.left);
