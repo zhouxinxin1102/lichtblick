@@ -104,3 +104,42 @@ The test requires FFmpeg with libx264 and libx265 encoders to generate the
 fixtures. To exercise the packaged decoder, also set
 `LICHTBLICK_TEST_JPEG_DECODER_DIR` to the prepared `desktop/jpeg/dist/<target>`
 directory. The packaged decoder does not require these encoders.
+
+## File format detection
+
+Local picker and drag/drop recognize Cyber Record by its actual section layout
+and Protobuf Header, even if the filename has no extension or uses .bin, .dat,
+or a different suffix. The probe reads at most 2080 bytes, checks the header
+version and the next section's bounds, and does not initialize the WASM reader.
+It is a format check, not a full integrity check. Initialization continues to
+validate schema and chunks. Multi-file selection requires a common data source.
+The desktop folder browser also probes files with unfamiliar suffixes.
+
+Lichtblick's extension SDK supports an optional `probeFile(reader)` on a file
+Data Loader. Older suffix-only registrations still work. A positive content
+probe takes precedence over suffix-only matching. For a suffix-independent
+loader, register a stable `id` instead of `supportedFileType`:
+
+```ts
+ctx.registerDataLoader({
+  type: "file",
+  id: "custom-format",
+  wasmUrl,
+  supportsMultiFile: true,
+  async probeFile(reader) {
+    if (reader.size < 4) {
+      return false;
+    }
+    const header = await reader.read(0, 4);
+    return header[0] === 0x43 && header[1] === 0x55 &&
+      header[2] === 0x53 && header[3] === 0x54; // example signature
+  },
+});
+```
+
+The reader exposes only the selected file's name, size, and bounded byte reads
+(64 KiB, 16 reads, two-second asynchronous deadline per probe). Do not build an
+index in this callback. This is a Lichtblick SDK addition, not a change to the
+existing Foxglove WASM Data Loader ABI. If several loaders recognize the files,
+the user can explicitly choose one; if no loader recognizes a single file, the
+user can manually try an installed content-aware loader.

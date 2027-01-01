@@ -7,6 +7,8 @@
 
 import { createContext, useContext } from "react";
 
+import type { FileProbe } from "@lichtblick/suite";
+
 import { LayoutData } from "@lichtblick/suite-base/context/CurrentLayoutContext/actions";
 import { Player, PlayerMetricsCollectorInterface } from "@lichtblick/suite-base/players/types";
 import { RegisteredIconNames } from "@lichtblick/suite-base/types/Icons";
@@ -68,6 +70,8 @@ export interface IDataSourceFactory {
   // If data source initialization supports "Open File" workflow, this property lists the supported
   // file types
   supportedFileTypes?: string[];
+  /** Optional bounded format detector; a positive result can override a filename hint. */
+  probeFile?: FileProbe;
 
   supportsMultiFile?: boolean;
   /** Single-file playback can be reconfigured with timestamp rules. */

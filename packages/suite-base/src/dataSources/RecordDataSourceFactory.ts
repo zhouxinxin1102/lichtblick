@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
+import type { FileProbeReader } from "@lichtblick/suite";
+
 import { desktopMedia } from "@lichtblick/suite-base/desktopMedia";
 import { AllowedFileExtensions } from "@lichtblick/suite-base/constants/allowedFileExtensions";
 import type {
@@ -11,6 +13,7 @@ import { IterablePlayer } from "@lichtblick/suite-base/players/IterablePlayer";
 import { WorkerSerializedIterableSource } from "@lichtblick/suite-base/players/IterablePlayer/WorkerSerializedIterableSource";
 import { expandVideoSeekBackfill } from "@lichtblick/suite-base/players/IterablePlayer/videoSeekBackfill";
 import type { Player } from "@lichtblick/suite-base/players/types";
+import { isRecordHeader, RECORD_PROBE_BYTES } from "@lichtblick/suite-base/util/probeRecord";
 import { mergeMultipleFileNames } from "@lichtblick/suite-base/util/mergeMultipleFileName";
 
 export class RecordDataSourceFactory implements IDataSourceFactory {
@@ -21,6 +24,13 @@ export class RecordDataSourceFactory implements IDataSourceFactory {
   public supportedFileTypes = [AllowedFileExtensions.RECORD];
   public supportsMultiFile = true;
   public supportsTimeline = true;
+
+  public async probeFile(reader: FileProbeReader): Promise<boolean> {
+    return (
+      reader.size >= RECORD_PROBE_BYTES &&
+      isRecordHeader(await reader.read(0, RECORD_PROBE_BYTES), reader.size)
+    );
+  }
 
   public initialize(args: DataSourceFactoryInitializeArgs): Player | undefined {
     const files = args.file ? [args.file] : args.files;
