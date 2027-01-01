@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
 // SPDX-License-Identifier: MPL-2.0
 
-import { CompressedImage } from "@foxglove/schemas/jsonschema";
 import { Semaphore } from "async-mutex";
 
 import { canonicalVideoCodec, H264, H264NaluType, H265, VideoCodec } from "@lichtblick/den/video";
@@ -123,20 +122,29 @@ function videoMessage(event: Event, camera: Camera): Video {
 }
 
 function encodeJpeg(event: Event, camera: Camera, video: Video, jpeg: Uint8Array): Event {
-  // JSON schema base64 is decoded by the existing parseChannel path into a Uint8Array.
-  // Limit each call's argument count even for large images.
-  let binary = "";
-  for (let i = 0; i < jpeg.length; i += 8192) {
-    binary += String.fromCharCode(...jpeg.subarray(i, i + 8192));
-  }
-  const message = new TextEncoder().encode(
-    JSON.stringify({
-      timestamp: video.timestamp,
-      frame_id: video.frameId,
-      format: "jpeg",
-      data: btoa(binary),
-    }),
+  const frameId = textEncoder.encode(video.frameId);
+  const message = new Uint8Array(
+    12 + 4 + frameId.length + 4 + JPEG_FORMAT_BYTES.length + 4 + jpeg.length,
   );
+  const view = new DataView(message.buffer);
+  let offset = 0;
+  const writeString = (bytes: Uint8Array) => {
+    view.setUint32(offset, bytes.length, true);
+    offset += 4;
+    message.set(bytes, offset);
+    offset += bytes.length;
+  };
+  view.setUint32(offset, 0, true); // header.seq
+  offset += 4;
+  view.setUint32(offset, video.timestamp.sec, true); // stamp.secs
+  offset += 4;
+  view.setUint32(offset, video.timestamp.nsec, true); // stamp.nsecs
+  offset += 4;
+  writeString(frameId);
+  writeString(JPEG_FORMAT_BYTES);
+  view.setUint32(offset, jpeg.length, true); // data
+  offset += 4;
+  message.set(jpeg, offset);
   return {
     ...event,
     topic: camera.jpegTopic,
