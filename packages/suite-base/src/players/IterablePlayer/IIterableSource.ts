@@ -194,6 +194,13 @@ export interface IIterableSource<MessageType = unknown> {
     args: Immutable<MessageIteratorArgs> & { abort?: AbortSignal },
   ) => IMessageCursor<MessageType>;
 
+  /** Strict adjacent message time on the active playback axis. */
+  getAdjacentMessageTime?: (
+    topic: string,
+    time: Time,
+    direction: "previous" | "next",
+  ) => Promise<Time | undefined>;
+
   getStart?: () => Time | undefined;
 
   getEnd?: () => Time | undefined;

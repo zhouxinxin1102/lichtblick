@@ -29,6 +29,7 @@ const log = Logger.getLogger(__filename);
 
 type DocumentDropListenerProps = {
   allowedExtensions?: string[];
+  allowContentProbe?: boolean;
   onDrop?: (event: {
     files?: File[];
     handles?: FileSystemFileHandle[]; // foxglove-depcheck-used: @types/wicg-file-system-access
@@ -46,7 +47,7 @@ export default function DocumentDropListener(props: DocumentDropListenerProps): 
   const [pendingFiles, setPendingFiles] = useState<PendingFile | undefined>(undefined);
   const [showNamespaceModal, setShowNamespaceModal] = useState(false);
 
-  const { onDrop: onDropProp, allowedExtensions } = props;
+  const { onDrop: onDropProp, allowedExtensions, allowContentProbe } = props;
 
   const { enqueueSnackbar } = useSnackbar();
 
@@ -173,15 +174,17 @@ export default function DocumentDropListener(props: DocumentDropListenerProps): 
         handles = undefined;
       }
 
-      const filteredFiles = allFiles.filter((file) =>
-        allowedExtensions.includes(localFileExtension(file.name)),
+      const filteredFiles = allFiles.filter(
+        (file) =>
+          allowContentProbe === true || allowedExtensions.includes(localFileExtension(file.name)),
       );
-      const filteredHandles = handles?.filter((handle) =>
-        allowedExtensions.includes(localFileExtension(handle.name)),
+      const filteredHandles = handles?.filter(
+        (handle) =>
+          allowContentProbe === true || allowedExtensions.includes(localFileExtension(handle.name)),
       );
 
       // Check for no supported files
-      if (filteredFiles.length === 0 && filteredHandles?.length === 0) {
+      if (filteredFiles.length === 0 && (filteredHandles?.length ?? 0) === 0) {
         enqueueSnackbar("The file format is not supported.", { variant: "error" });
         return;
       }
@@ -196,7 +199,7 @@ export default function DocumentDropListener(props: DocumentDropListenerProps): 
         onDropProp?.({ files: filteredFiles, handles: filteredHandles, namespace: "local" });
       }
     },
-    [enqueueSnackbar, onDropProp, allowedExtensions, shouldShowNamespaceModal],
+    [enqueueSnackbar, onDropProp, allowedExtensions, allowContentProbe, shouldShowNamespaceModal],
   );
 
   const onDragOver = useCallback(

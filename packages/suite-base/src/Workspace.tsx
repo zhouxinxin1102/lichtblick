@@ -203,6 +203,10 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
     return extensions;
   }, [availableSources]);
 
+  const allowContentProbe = availableSources.some(
+    (source) => source.type === "file" && source.probeFile != undefined,
+  );
+
   // We use playerId to detect when a player changes for RemountOnValueChange below
   // see comment below above the RemountOnValueChange component
   const playerId = useMessagePipeline(selectPlayerId);
@@ -279,11 +283,10 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
     }) => {
       const filesArray: File[] = [];
 
-      if (handles?.length === 1) {
-        const fileHandle = handles[0];
-        if (fileHandle) {
-          filesArray.push(await fileHandle.getFile());
-        }
+      if (handles && handles.length > 0) {
+        filesArray.push(
+          ...(await Promise.all(handles.map(async (handle) => await handle.getFile()))),
+        );
       } else if (files?.length != undefined) {
         filesArray.push(...files);
       }
@@ -735,7 +738,11 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
     return (
       <PanelStateContextProvider>
         {dataSourceDialog.open && <DataSourceDialog />}
-        <DocumentDropListener onDrop={dropHandler} allowedExtensions={allowedDropExtensions} />
+        <DocumentDropListener
+          onDrop={dropHandler}
+          allowedExtensions={allowedDropExtensions}
+          allowContentProbe={allowContentProbe}
+        />
         <KeyListener global keyDownHandlers={keyDownHandlers} />
         <div className={classes.container} ref={containerRef} tabIndex={0}>
           {props.workbench?.tabBar ?? appBar}
@@ -749,7 +756,11 @@ function WorkspaceContent(props: WorkspaceProps & { viewerPage: boolean }): Reac
   return (
     <PanelStateContextProvider>
       {dataSourceDialog.open && <DataSourceDialog />}
-      <DocumentDropListener onDrop={dropHandler} allowedExtensions={allowedDropExtensions} />
+      <DocumentDropListener
+        onDrop={dropHandler}
+        allowedExtensions={allowedDropExtensions}
+        allowContentProbe={allowContentProbe}
+      />
       <SyncAdapters isolatedLayout={props.workbench != undefined} />
       <SemanticLayerSync />
       <KeyListener global keyDownHandlers={keyDownHandlers} />

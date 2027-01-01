@@ -92,8 +92,8 @@ it("reads only the relevant chunk for a bounded subscription", async () => {
     messages.push(item);
   }
   expect(messages).toHaveLength(1);
-  expect(read).toHaveBeenCalledTimes(1);
-  expect(read.mock.calls[0]![1]).toBeLessThan(demo.length);
+  expect(read).toHaveBeenCalledTimes(3); // Two deferred section headers and one body.
+  expect(read.mock.calls[2]![1]).toBeLessThan(demo.length);
 });
 
 it("reports unsupported compression instead of playing an empty timeline", async () => {
@@ -101,4 +101,91 @@ it("reports unsupported compression instead of playing an empty timeline", async
   // Field 3 of the fixture header is the compression enum.
   compressed[21] = 1;
   await expect(open(compressed).initialize()).rejects.toThrow("Compressed Cyber Record");
+});
+
+it("steps strictly on the selected topic, reusing the index without further file reads", async () => {
+  const read = jest.fn((offset: number, len: number) => demo.subarray(offset, offset + len));
+  const source = new RecordSource(wasm, demo.length, read);
+  const { start } = await source.initialize();
+  expect(await source.getAdjacentMessageTime("/demo/point", start, "previous")).toBeUndefined();
+  expect(await source.getAdjacentMessageTime("/demo/point", start, "next")).toEqual({
+    sec: 1700000000,
+    nsec: 100000000,
+  });
+  read.mockClear();
+  expect(await source.getAdjacentMessageTime("/demo/status", start, "next")).toEqual({
+    sec: 1700000000,
+    nsec: 10000000,
+  });
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("orders and backfills using configured embedded timestamps and reads raw locators", async () => {
+  const read = jest.fn((offset: number, len: number) => demo.subarray(offset, offset + len));
+  const source = new RecordSource(wasm, demo.length, read, {
+    axis: "measured",
+    rules:
+      "topic /demo/point measured 1 float64 s\ntype demo.Status measured 3 varint s\ntopic /demo/point published 2 float64 s",
+  });
+  const player = new DeserializingIterableSource(source);
+  const init = await player.initialize();
+  expect(init.start).toEqual({ sec: 0, nsec: 0 });
+  expect(init.end).toEqual({ sec: 14, nsec: 0 });
+  read.mockClear();
+  const events = [];
+  for await (const item of player.messageIterator({
+    topics: mockTopicSelection("/demo/point"),
+    start: { sec: 5, nsec: 0 },
+    end: { sec: 5, nsec: 0 },
+  })) {
+    events.push(item);
+  }
+  expect(events).toMatchObject([
+    {
+      msgEvent: {
+        receiveTime: { sec: 5, nsec: 0 },
+        publishTime: { sec: 10, nsec: 0 },
+        message: { label: "point-5" },
+      },
+    },
+  ]);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(read.mock.calls[0]![1]).toBeLessThan(100);
+  expect(await source.getAdjacentMessageTime("/demo/point", { sec: 5, nsec: 0 }, "next")).toEqual({
+    sec: 6,
+    nsec: 0,
+  });
+  const backfill = await player.getBackfillMessages({ topics, time: { sec: 5, nsec: 0 } });
+  expect(backfill).toHaveLength(2);
+  expect(backfill.find((item) => item.topic === "/demo/point")?.message).toMatchObject({
+    label: "point-5",
+  });
+});
+
+it("uses publication time as an independent axis and warns about recording-time fallback", async () => {
+  const source = new RecordSource(
+    wasm,
+    demo.length,
+    (offset, len) => demo.subarray(offset, offset + len),
+    {
+      axis: "published",
+      rules: "topic /demo/point published 2 float64 s",
+    },
+  );
+  const init = await source.initialize();
+  expect(init.alerts.some((alert) => alert.message.includes("/demo/status"))).toBe(true);
+  const items = [];
+  for await (const item of source.messageIterator({
+    topics: mockTopicSelection("/demo/point"),
+    start: { sec: 4, nsec: 0 },
+    end: { sec: 4, nsec: 0 },
+  })) {
+    items.push(item);
+  }
+  expect(items).toMatchObject([
+    { msgEvent: { receiveTime: { sec: 4, nsec: 0 }, publishTime: { sec: 4, nsec: 0 } } },
+  ]);
+  expect(
+    await source.getAdjacentMessageTime("/demo/point", { sec: 4, nsec: 0 }, "previous"),
+  ).toEqual({ sec: 2, nsec: 0 });
 });

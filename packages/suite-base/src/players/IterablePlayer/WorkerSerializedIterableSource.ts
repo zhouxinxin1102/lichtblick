@@ -239,6 +239,16 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     }
   }
 
+  public async getAdjacentMessageTime(
+    topic: string,
+    time: Time,
+    direction: "previous" | "next",
+  ): Promise<Time | undefined> {
+    const remote = this.#sourceWorkerRemote;
+    const result = await remote?.getAdjacentMessageTime(topic, time, direction);
+    return remote === this.#sourceWorkerRemote ? result : undefined;
+  }
+
   public async getBackfillMessages(
     args: GetBackfillMessagesArgs,
   ): Promise<MessageEvent<Uint8Array>[]> {

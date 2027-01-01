@@ -7,6 +7,8 @@
 
 import { createContext, useContext } from "react";
 
+import type { FileProbe } from "@lichtblick/suite";
+
 import { LayoutData } from "@lichtblick/suite-base/context/CurrentLayoutContext/actions";
 import { Player, PlayerMetricsCollectorInterface } from "@lichtblick/suite-base/players/types";
 import { RegisteredIconNames } from "@lichtblick/suite-base/types/Icons";
@@ -68,8 +70,12 @@ export interface IDataSourceFactory {
   // If data source initialization supports "Open File" workflow, this property lists the supported
   // file types
   supportedFileTypes?: string[];
+  /** Optional bounded format detector; a positive result can override a filename hint. */
+  probeFile?: FileProbe;
 
   supportsMultiFile?: boolean;
+  /** Single-file playback can be reconfigured with timestamp rules. */
+  supportsTimeline?: boolean;
 
   // Initialize a player.
   initialize: (args: DataSourceFactoryInitializeArgs) => Player | undefined;
@@ -89,6 +95,7 @@ export type RecentSource = {
 // File data sources accept either file instances or handles
 type FileDataSourceArgs = {
   type: "file";
+  params?: Record<string, string | undefined>;
   files?: File[];
   handles?: FileSystemFileHandle[]; // foxglove-depcheck-used: @types/wicg-file-system-access
 };
@@ -105,7 +112,17 @@ export type DataSourceArgs = FileDataSourceArgs | ConnectionDataSourceArgs;
 /**
  * PlayerSelectionContext exposes the available data sources and a function to set the current data source
  */
+export type TimelineSettings = {
+  axis: "recorded" | "measured" | "published";
+  rules: string;
+};
+
 export interface PlayerSelection {
+  timeline?: {
+    settings: TimelineSettings;
+    apply: (settings: TimelineSettings) => void;
+    seekByTopic: NonNullable<Player["seekByTopic"]>;
+  };
   selectSource: (sourceId: string, args?: DataSourceArgs) => void;
   selectRecent: (recentId: string) => void;
   /** Used only for startup requests delivered to an already-created Viewer. */

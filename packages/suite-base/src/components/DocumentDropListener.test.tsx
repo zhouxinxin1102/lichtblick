@@ -145,6 +145,27 @@ describe("<DocumentDropListener> onDrop useCallback", () => {
     expect(onDropSpy).not.toHaveBeenCalled();
   });
 
+  it("passes an unknown extension through when content detection is enabled", async () => {
+    const root = createRoot(wrapper);
+    await act(async () => {
+      root.render(
+        <SnackbarProvider>
+          <ThemeProvider isDark={false}>
+            <DocumentDropListener allowedExtensions={[".record"]} allowContentProbe onDrop={onDropSpy} />
+          </ThemeProvider>
+        </SnackbarProvider>,
+      );
+    });
+    const file = new File(["content"], "test.dat");
+    const dropEvent = new MouseEvent("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, "dataTransfer", { value: {
+      items: [{ getAsFile: () => file, webkitGetAsEntry: () => ({ isFile: true }) }],
+    } });
+    await act(async () => { document.dispatchEvent(dropEvent); });
+    expect(onDropSpy).toHaveBeenCalledWith({ files: [file], handles: undefined, namespace: "local" });
+    await act(async () => { root.unmount(); });
+  });
+
   it("should not call onDrop when no allowedExtensions are provided", async () => {
     // Given
     const root = createRoot(wrapper);

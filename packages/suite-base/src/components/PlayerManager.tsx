@@ -45,6 +45,7 @@ import PlayerSelectionContext, {
   DataSourceArgs,
   IDataSourceFactory,
   PlayerSelection,
+  TimelineSettings,
 } from "@lichtblick/suite-base/context/PlayerSelectionContext";
 import {
   UserScriptStore,
@@ -194,10 +195,16 @@ export default function PlayerManager(
     }
   }, [playerSources, selectedSource]);
 
+  const [timelineSession, setTimelineSession] = useState<{
+    sourceId: string;
+    file: File;
+    settings: TimelineSettings;
+  }>();
   const latestSourceSelection = useRef(0);
   const selectSource = useCallback(
     async (sourceId: string, args?: DataSourceArgs) => {
       const selection = ++latestSourceSelection.current;
+      setTimelineSession(undefined);
       log.debug(`Select Source: ${sourceId}`);
 
       const matchesSource = (source: IDataSourceFactory) =>
@@ -293,14 +300,26 @@ export default function PlayerManager(
                 file: multiFile ? undefined : file,
                 files: multiFile ? fileList : undefined,
                 metricsCollector,
+                params: args.params,
               });
 
               setBasePlayer(newPlayer);
+              if (foundSource.supportsTimeline === true && fileList.length === 1 && file) {
+                const axis = args.params?.timeAxis;
+                setTimelineSession({
+                  sourceId: foundSource.id,
+                  file,
+                  settings: {
+                    axis: axis === "measured" || axis === "published" ? axis : "recorded",
+                    rules: args.params?.timestampRules ?? "",
+                  },
+                });
+              }
               return;
             } else if (handles) {
               for (const handle of handles) {
                 const permission = await handle.queryPermission({ mode: "read" });
-                if (!isMounted()) {
+                if (!isMounted() || selection !== latestSourceSelection.current) {
                   return;
                 }
 
@@ -312,16 +331,28 @@ export default function PlayerManager(
                 }
               }
               const filesHandled = await Promise.all(handles.map(async (f) => await f.getFile()));
-              if (!isMounted()) {
+              if (!isMounted() || selection !== latestSourceSelection.current) {
                 return;
               }
 
               const newPlayer = foundSource.initialize({
                 files: filesHandled,
+                params: args.params,
                 metricsCollector,
               });
 
               setBasePlayer(newPlayer);
+              if (foundSource.supportsTimeline === true && filesHandled.length === 1) {
+                const axis = args.params?.timeAxis;
+                setTimelineSession({
+                  sourceId: foundSource.id,
+                  file: filesHandled[0]!,
+                  settings: {
+                    axis: axis === "measured" || axis === "published" ? axis : "recorded",
+                    rules: args.params?.timestampRules ?? "",
+                  },
+                });
+              }
               addRecent({
                 type: "file",
                 title: mergeMultipleFileNames(handles.map((h) => h.name)),
@@ -452,6 +483,23 @@ export default function PlayerManager(
     selectedSource,
     availableSources: playerSources,
     recentSources,
+    timeline:
+      timelineSession && basePlayer?.seekByTopic
+        ? {
+            settings: timelineSession.settings,
+            apply: (settings) => {
+              void selectSource(timelineSession.sourceId, {
+                type: "file",
+                files: [timelineSession.file],
+                params: {
+                  timeAxis: settings.axis,
+                  timestampRules: settings.rules,
+                },
+              });
+            },
+            seekByTopic: basePlayer.seekByTopic.bind(basePlayer),
+          }
+        : undefined,
   };
 
   return (

@@ -179,6 +179,7 @@ export class IterablePlayer implements Player {
   // This is the "lastSeekTime" emitted in the playerState. This indicates the emit is due to a seek.
   #lastSeekEmitTime: number = Date.now();
   #seekPending = false;
+  #topicSeekGeneration = 0;
 
   #providerTopics: Topic[] = [];
   #providerTopicStats = new Map<string, TopicStats>();
@@ -308,10 +309,12 @@ export class IterablePlayer implements Player {
   }
 
   public startPlayback(): void {
+    ++this.#topicSeekGeneration;
     this.#startPlayImpl();
   }
 
   public playUntil(time: Time): void {
+    ++this.#topicSeekGeneration;
     this.#startPlayImpl({ untilTime: time });
   }
 
@@ -363,7 +366,28 @@ export class IterablePlayer implements Player {
     this.#queueEmitState();
   }
 
+  public async seekByTopic(topic: string, direction: "previous" | "next"): Promise<boolean> {
+    const current = this.#seekTarget ?? this.#currentTime;
+    if (
+      !current ||
+      !this.#iterableSource.getAdjacentMessageTime ||
+      this.#hasError ||
+      this.#state === "close"
+    ) {
+      return false;
+    }
+    this.pausePlayback();
+    const generation = ++this.#topicSeekGeneration;
+    const target = await this.#iterableSource.getAdjacentMessageTime(topic, current, direction);
+    if (!target || generation !== this.#topicSeekGeneration) {
+      return false;
+    }
+    this.seekPlayback(target);
+    return true;
+  }
+
   public seekPlayback(time: Time): void {
+    ++this.#topicSeekGeneration;
     // Records the request: the seek may still be deferred until initialization or be a no-op.
     this.#emitPhase("seek.requested", "instant");
 
@@ -508,6 +532,7 @@ export class IterablePlayer implements Player {
   }
 
   public close(): void {
+    ++this.#topicSeekGeneration;
     // Telemetry only: a close() after the close phase completed re-runs the close state but does
     // not emit a second start/end pair.
     if (this.#telemetryClose === "pending" && getTelemetry().isEnabled()) {

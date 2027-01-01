@@ -41,6 +41,20 @@ describe("buildContributionPoints", () => {
     error.mockRestore();
   });
 
+  it("registers content-only file loaders with stable IDs", () => {
+    const info = ExtensionBuilder.extensionInfo();
+    const result = buildContributionPoints(
+      info,
+      `module.exports.activate = ctx => ctx.registerDataLoader({
+      type: "file", id: "private-format", probeFile: async reader => (await reader.read(0, 1))[0] === 42,
+      wasmUrl: "data:application/wasm;base64,AGFzbQEAAAA=",
+    })`,
+    );
+    expect(result.dataLoaders).toMatchObject([
+      { id: "private-format", probeFile: expect.any(Function) },
+    ]);
+  });
+
   it("should register a panel", () => {
     const extensionInfo = ExtensionBuilder.extensionInfo();
     const panelName = BasicBuilder.string();
