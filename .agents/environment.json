@@ -1,0 +1,3 @@
+{
+  "install": "export NVM_DIR=\"$HOME/.nvm\"; [ -s \"$NVM_DIR/nvm.sh\" ] && . \"$NVM_DIR/nvm.sh\"; nvm install 24 && nvm alias default 24 && corepack yarn install --immutable --mode=skip-build"
+}
