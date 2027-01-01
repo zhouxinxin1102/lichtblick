@@ -105,6 +105,22 @@ fixtures. To exercise the packaged decoder, also set
 `LICHTBLICK_TEST_JPEG_DECODER_DIR` to the prepared `desktop/jpeg/dist/<target>`
 directory. The packaged decoder does not require these encoders.
 
+### Persistent decoder service (Issue #84)
+
+When a `vdecoder` executable (built by
+[videoDecoder](https://github.com/zhouxinxin1102/videoDecoder), `decoder/`) sits in
+the same directory as the FFmpeg tools, Desktop uses
+`PersistentJpegDecoder` instead of spawning `ffprobe`/`ffmpeg` per GOP. A single
+long-lived process hosts one libavcodec context per request, with a bounded
+queue (backpressure), in-process cancellation and no Base64/JSON transport. The
+contract is unchanged: results are indexed by input packet and any missing,
+damaged or ambiguous frame rejects the whole request. Without `vdecoder` the CLI
+decoder above is used. Supported platforms for the service: Windows and Linux.
+
+Tests: `LICHTBLICK_TEST_VDECODER_DIR=<dir containing vdecoder> ./ci/yarn-cloud.sh test PersistentJpegDecoder.test.ts`
+(needs `ffmpeg`/`ffprobe` with libx264/libx265 on `PATH`; skipped when unset).
+Known limit: libavcodec's HEVC decoder conceals some truncated slices without reporting an error.
+
 ## File format detection
 
 Local picker and drag/drop recognize Cyber Record by its actual section layout
