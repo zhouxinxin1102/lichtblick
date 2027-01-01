@@ -13,7 +13,14 @@ import type {
   MessageIteratorArgs,
 } from "../IIterableSource";
 
-type Chunk = { offset: bigint; size: number; start: bigint; end: bigint; lazy: boolean };
+type Chunk = {
+  offset: bigint;
+  size: number;
+  start: bigint;
+  end: bigint;
+  lazy: boolean;
+  locators?: Locator[];
+};
 export type RecordTimeAxis = "recorded" | "measured" | "published";
 export type RecordTimelineOptions = { axis: RecordTimeAxis; rules: string };
 type Locator = {
@@ -268,37 +275,179 @@ export class RecordSource implements ISerializedIterableSource {
     };
   }
 
-  #visit(chunk: Chunk, visitor: Visitor): void {
-    if (chunk.lazy) {
-      const header = (offset: bigint, expected: number): bigint => {
-        if (offset < 0n || offset + 16n > BigInt(this.#size)) {
-          throw new Error("Invalid Cyber Record section offset");
-        }
-        const bytes = this.read(Number(offset), 16);
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        if (bytes.length !== 16 || view.getUint32(0, true) !== expected) {
-          throw new Error("Invalid Cyber Record section header");
-        }
-        return view.getBigUint64(8, true);
-      };
-      const body = chunk.offset + 16n + header(chunk.offset, 1);
-      const size = header(body, 2);
-      if (size > 256n * 1024n * 1024n || body + 16n + size > BigInt(this.#size)) {
-        throw new Error("Invalid or oversized Cyber Record chunk");
-      }
-      chunk.offset = body + 16n;
-      chunk.size = Number(size);
-      chunk.lazy = false;
+  #resolveChunk(chunk: Chunk): void {
+    if (!chunk.lazy) {
+      return;
     }
+    const header = (offset: bigint, expected: number): bigint => {
+      if (offset < 0n || offset + 16n > BigInt(this.#size)) {
+        throw new Error("Invalid Cyber Record section offset");
+      }
+      const bytes = this.read(Number(offset), 16);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (bytes.length !== 16 || view.getUint32(0, true) !== expected) {
+        throw new Error("Invalid Cyber Record section header");
+      }
+      return view.getBigUint64(8, true);
+    };
+    const body = chunk.offset + 16n + header(chunk.offset, 1);
+    const size = header(body, 2);
+    if (size > 256n * 1024n * 1024n || body + 16n + size > BigInt(this.#size)) {
+      throw new Error("Invalid or oversized Cyber Record chunk");
+    }
+    chunk.offset = body + 16n;
+    chunk.size = Number(size);
+    chunk.lazy = false;
+  }
 
-    this.#visitor = visitor;
-    try {
-      if (this.#reader.load(chunk.offset, chunk.size) === 0) {
+  #indexChunk(chunk: Chunk): Locator[] {
+    if (chunk.locators) {
+      return chunk.locators;
+    }
+    this.#resolveChunk(chunk);
+
+    const chunkStart = Number(chunk.offset);
+    const chunkEnd = chunkStart + chunk.size;
+    const decoder = new TextDecoder();
+    const locators: Locator[] = [];
+
+    // Small buffered window avoids excessive read() calls on tiny headers while
+    // skipping large message payloads via offset arithmetic without reading them.
+    const WINDOW_SIZE = 4096;
+    let buf = new Uint8Array(0);
+    let bufStart = 0;
+
+    const ensure = (pos: number, needed: number, limit: number): void => {
+      const avail = bufStart + buf.length - pos;
+      if (avail >= needed) {
+        return;
+      }
+      const toRead = Math.min(Math.max(needed, WINDOW_SIZE), limit - pos);
+      if (toRead <= 0) {
         throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
       }
-    } finally {
-      this.#visitor = undefined;
+      buf = this.read(pos, toRead);
+      bufStart = pos;
+      if (buf.length < needed) {
+        throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+      }
+    };
+
+    const readByte = (pos: number, limit: number): number => {
+      ensure(pos, 1, limit);
+      return buf[pos - bufStart]!;
+    };
+
+    const readVarint = (pos: number, limit: number): [bigint, number] => {
+      let value = 0n;
+      let shift = 0n;
+      let cur = pos;
+      while (shift < 70n) {
+        if (cur >= limit) {
+          throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+        }
+        const byte = readByte(cur++, limit);
+        value |= BigInt(byte & 0x7f) << shift;
+        if ((byte & 0x80) === 0) {
+          return [value, cur];
+        }
+        shift += 7n;
+      }
+      throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+    };
+
+    const readBytes = (pos: number, len: number, limit: number): Uint8Array => {
+      if (pos + len > limit) {
+        throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+      }
+      if (pos >= bufStart && pos + len <= bufStart + buf.length) {
+        return buf.subarray(pos - bufStart, pos - bufStart + len);
+      }
+      return this.read(pos, len);
+    };
+
+    const skipField = (pos: number, wire: number, limit: number): number => {
+      switch (wire) {
+        case 0: {
+          const [, next] = readVarint(pos, limit);
+          return next;
+        }
+        case 1:
+          if (pos + 8 > limit) {
+            throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+          }
+          return pos + 8;
+        case 2: {
+          const [len, afterLen] = readVarint(pos, limit);
+          const next = afterLen + Number(len);
+          if (next > limit) {
+            throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+          }
+          return next;
+        }
+        case 5:
+          if (pos + 4 > limit) {
+            throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+          }
+          return pos + 4;
+        default:
+          throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+      }
+    };
+
+    let pos = chunkStart;
+    while (pos < chunkEnd) {
+      const [tag, afterTag] = readVarint(pos, chunkEnd);
+      const field = Number(tag >> 3n);
+      const wire = Number(tag & 7n);
+      if (field === 1 && wire === 2) {
+        const [msgLen, msgStart] = readVarint(afterTag, chunkEnd);
+        const msgEnd = msgStart + Number(msgLen);
+        if (msgEnd > chunkEnd) {
+          throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+        }
+        let mpos = msgStart;
+        let topic = "";
+        let time = 0n;
+        let payloadOffset = msgEnd;
+        let payloadLength = 0;
+        while (mpos < msgEnd) {
+          const [mtag, mafterTag] = readVarint(mpos, msgEnd);
+          const mfield = Number(mtag >> 3n);
+          const mwire = Number(mtag & 7n);
+          if (mfield === 1 && mwire === 2) {
+            const [len, afterLen] = readVarint(mafterTag, msgEnd);
+            const n = Number(len);
+            topic = decoder.decode(readBytes(afterLen, n, msgEnd));
+            mpos = afterLen + n;
+          } else if (mfield === 2 && mwire === 0) {
+            const [val, next] = readVarint(mafterTag, msgEnd);
+            time = val;
+            mpos = next;
+          } else if (mfield === 3 && mwire === 2) {
+            const [len, afterLen] = readVarint(mafterTag, msgEnd);
+            payloadOffset = afterLen;
+            payloadLength = Number(len);
+            mpos = afterLen + payloadLength;
+            if (mpos > msgEnd) {
+              throw new Error("Malformed Cyber Record chunk at " + String(chunk.offset));
+            }
+          } else {
+            mpos = skipField(mafterTag, mwire, msgEnd);
+          }
+        }
+        if (this.#schemas.has(topic)) {
+          locators.push({ topic, time, offset: payloadOffset, length: payloadLength });
+        }
+        pos = msgEnd;
+      } else {
+        pos = skipField(afterTag, wire, chunkEnd);
+      }
     }
+
+    locators.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+    chunk.locators = locators;
+    return locators;
   }
 
   #event(topic: string, time: bigint, data: Uint8Array): Event {
@@ -339,26 +488,32 @@ export class RecordSource implements ISerializedIterableSource {
       }
       return;
     }
-    const pending: Event[] = [];
+    const pending: Locator[] = [];
     const chunks = this.#chunks.filter((c) => c.end >= start && c.start <= end);
     for (const [i, chunk] of chunks.entries()) {
       if (args.abort?.aborted === true) {
         return;
       }
-      this.#visit(chunk, (topic, time, data) => {
-        if (time >= start && time <= end && args.topics.has(topic) && this.#schemas.has(topic)) {
-          pending.push(this.#event(topic, time, data));
+      const locators = this.#indexChunk(chunk);
+      const last = boundary(locators, end, true);
+      for (let j = boundary(locators, start, false); j < last; j++) {
+        const entry = locators[j]!;
+        if (args.topics.has(entry.topic)) {
+          pending.push(entry);
         }
-      });
+      }
       // Hold only the tail that can overlap the following chunk.
-      pending.sort((a, b) => compare(a.receiveTime, b.receiveTime));
+      pending.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
       const next = chunks[i + 1]?.start;
       let count = 0;
-      for (const msgEvent of pending) {
-        if (next != undefined && toNanoSec(msgEvent.receiveTime) >= next) {
+      for (const entry of pending) {
+        if (next != undefined && entry.time >= next) {
           break;
         }
-        yield { type: "message-event", msgEvent };
+        if (args.abort?.aborted === true) {
+          return;
+        }
+        yield { type: "message-event", msgEvent: this.#indexedEvent(entry) };
         ++count;
       }
       pending.splice(0, count);
@@ -382,7 +537,7 @@ export class RecordSource implements ISerializedIterableSource {
       }
       return events.sort((a, b) => compare(a.receiveTime, b.receiveTime));
     }
-    const latest = new Map<string, Event>();
+    const latest = new Map<string, Locator>();
     const chunks = this.#chunks
       .filter((c) => c.start <= target)
       .sort((a, b) => Number(b.end - a.end));
@@ -392,21 +547,26 @@ export class RecordSource implements ISerializedIterableSource {
       }
       if (
         latest.size === args.topics.size &&
-        [...latest.values()].every((m) => toNanoSec(m.receiveTime) >= chunk.end)
+        [...latest.values()].every((m) => m.time >= chunk.end)
       ) {
         break;
       }
-      this.#visit(chunk, (topic, time, data) => {
-        if (time > target || !args.topics.has(topic) || !this.#schemas.has(topic)) {
-          return;
+      const locators = this.#indexChunk(chunk);
+      const last = boundary(locators, target, true);
+      for (let j = last - 1; j >= 0; j--) {
+        const entry = locators[j]!;
+        if (!args.topics.has(entry.topic)) {
+          continue;
         }
-        const old = latest.get(topic);
-        if (!old || time >= toNanoSec(old.receiveTime)) {
-          latest.set(topic, this.#event(topic, time, data));
+        const old = latest.get(entry.topic);
+        if (!old || entry.time > old.time) {
+          latest.set(entry.topic, entry);
         }
-      });
+      }
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
-    return [...latest.values()].sort((a, b) => compare(a.receiveTime, b.receiveTime));
+    return [...latest.values()]
+      .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
+      .map((entry) => this.#indexedEvent(entry));
   }
 }
