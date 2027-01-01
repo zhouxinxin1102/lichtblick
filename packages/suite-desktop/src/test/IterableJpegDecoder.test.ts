@@ -9,6 +9,7 @@ import path from "path";
 
 import { CompressedVideo } from "@foxglove/schemas/jsonschema";
 
+import { parseChannel } from "@lichtblick/mcap-support";
 import { compare } from "@lichtblick/rostime";
 import { MessageEvent } from "@lichtblick/suite";
 import type { ISerializedIterableSource } from "@lichtblick/suite-base/src/players/IterablePlayer/IIterableSource";
@@ -239,15 +240,28 @@ for (const codec of ["h264", "hevc"] as const) {
         topics: jpeg,
         time: time(2),
       });
+      const jpegTopic = init.topics.find((t) => t.name === "/front/video/jpeg")!;
+      expect(jpegTopic.messageEncoding).toBe("ros1");
+      expect(jpegTopic.schemaEncoding).toBe("ros1msg");
+      const { deserialize: deserializeJpeg } = parseChannel({
+        messageEncoding: jpegTopic.messageEncoding!,
+        schema: {
+          name: jpegTopic.schemaName!,
+          encoding: jpegTopic.schemaEncoding!,
+          data: jpegTopic.schemaData!,
+        },
+      });
+      const readJpeg = (msg: Uint8Array) =>
+        deserializeJpeg(msg) as {
+          header: { stamp: unknown; frame_id: string };
+          format: string;
+          data: Uint8Array;
+        };
       expect(seek?.receiveTime).toEqual(time(2));
-      const seekJson = JSON.parse(new TextDecoder().decode(seek?.message)) as {
-        data: string;
-        timestamp: unknown;
-        frame_id: string;
-      };
-      expect(seekJson.timestamp).toEqual(time(2));
-      expect(seekJson.frame_id).toBe("front");
-      checkColor(Buffer.from(seekJson.data, "base64"), colors[displayIndices[2]!]!);
+      const seekMsg = readJpeg(seek!.message);
+      expect(seekMsg.header.stamp).toEqual(time(2));
+      expect(seekMsg.header.frame_id).toBe("front");
+      checkColor(Buffer.from(seekMsg.data), colors[displayIndices[2]!]!);
       let count = 0;
       for await (const item of source.messageIterator({
         topics: new Map([...raw, ...jpeg]),
@@ -259,15 +273,11 @@ for (const codec of ["h264", "hevc"] as const) {
         if (item.msgEvent.topic !== "/front/video/jpeg") {
           continue;
         }
-        const json = JSON.parse(new TextDecoder().decode(item.msgEvent.message)) as {
-          data: string;
-          format: string;
-          timestamp: unknown;
-        };
-        expect(json.format).toBe("jpeg");
-        expect(json.timestamp).toEqual(time(count));
+        const msg = readJpeg(item.msgEvent.message);
+        expect(msg.format).toBe("jpeg");
+        expect(msg.header.stamp).toEqual(time(count));
         expect(item.msgEvent.publishTime).toEqual(time(count));
-        checkColor(Buffer.from(json.data, "base64"), colors[displayIndices[count]!]!);
+        checkColor(Buffer.from(msg.data), colors[displayIndices[count]!]!);
         count++;
       }
       expect(count).toBe(8);
@@ -280,13 +290,10 @@ for (const codec of ["h264", "hevc"] as const) {
       expect(both).toHaveLength(2);
       expect(both.map((event) => event.topic)).toEqual(["/front/video/jpeg", "/rear/video/jpeg"]);
       for (const event of both) {
-        const json = JSON.parse(new TextDecoder().decode(event.message)) as {
-          data: string;
-          frame_id: string;
-        };
+        const msg = readJpeg(event.message);
         expect(event.receiveTime).toEqual(time(1));
-        expect(json.frame_id).toBe(event.topic.split("/")[1]);
-        checkColor(Buffer.from(json.data, "base64"), colors[displayIndices[1]!]!);
+        expect(msg.header.frame_id).toBe(event.topic.split("/")[1]);
+        checkColor(Buffer.from(msg.data), colors[displayIndices[1]!]!);
       }
       expect(decode).toHaveBeenCalledTimes(3);
       const id = randomUUID();
