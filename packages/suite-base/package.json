@@ -16,6 +16,9 @@
   "homepage": "https://github.com/lichtblick-suite",
   "main": "src/index",
   "devDependencies": {
+    "@deck.gl/core": "10.0.0",
+    "@deck.gl/layers": "10.0.0",
+    "@deck.gl/mesh-layers": "10.0.0",
     "@emotion/cache": "11.14.0",
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",

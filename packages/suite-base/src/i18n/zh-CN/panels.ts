@@ -8,6 +8,8 @@
 export const panels = {
   "3D": "3D",
   "3DPanelDescription": "在三维场景中显示标记、相机图像、网格、URDF 等内容。",
+  "3DDeck": "3D (deck.gl)",
+  "3DDeckPanelDescription": "基于 deck.gl 与 Worker 二进制图元的高吞吐实验性三维面板。",
   callService: "服务调用",
   callServiceDescription: "调用服务并查看结果",
   dataSourceInfo: "数据源信息",

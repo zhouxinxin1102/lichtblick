@@ -41,6 +41,13 @@ export const getBuiltin: (t: TFunction<"panels">) => PanelInfo[] = (t) => [
     module: async () => await import("./ThreeDeeRender"),
   },
   {
+    title: t("3DDeck"),
+    type: "3DDeck",
+    description: t("3DDeckPanelDescription"),
+    thumbnail: threeDeeRenderThumbnail,
+    module: async () => await import("./ThreeDeeDeck"),
+  },
+  {
     title: t("ROSDiagnosticsDetail"),
     type: "DiagnosticStatusPanel",
     description: t("ROSDiagnosticsDetailDescription"),
