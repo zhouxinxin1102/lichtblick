@@ -41,6 +41,12 @@ export const getBuiltin: (t: TFunction<"panels">) => PanelInfo[] = (t) => [
     module: async () => await import("./ThreeDeeRender"),
   },
   {
+    title: "Buffer 3D",
+    type: "Buffer3D",
+    description: "Binary-buffer 3D panel with live SceneUpdate, TF, and GPU ID picking (RFC #85)",
+    module: async () => await import("./Buffer3D"),
+  },
+  {
     title: t("ROSDiagnosticsDetail"),
     type: "DiagnosticStatusPanel",
     description: t("ROSDiagnosticsDetailDescription"),

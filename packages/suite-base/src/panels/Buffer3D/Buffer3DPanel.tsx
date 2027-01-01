@@ -1,0 +1,555 @@
+// SPDX-FileCopyrightText: Copyright (C) 2023-2027 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
+// SPDX-License-Identifier: MPL-2.0
+
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { Time } from "@lichtblick/rostime";
+import { Immutable, Subscription } from "@lichtblick/suite";
+import { BuiltinPanelExtensionContext } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
+import { BuiltinRenderState } from "@lichtblick/suite-base/components/PanelExtensionAdapter/types";
+import {
+  FRAME_TRANSFORM_DATATYPES,
+  FRAME_TRANSFORMS_DATATYPES,
+  SCENE_UPDATE_DATATYPES,
+} from "@lichtblick/suite-base/panels/ThreeDeeRender/foxglove";
+import { TF_DATATYPES, TRANSFORM_STAMPED_DATATYPES } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
+
+import { useStyles } from "./Buffer3DPanel.style";
+import { BUFFER_3D_DEFAULT_CONFIG, PICK_HOVER_THROTTLE_MS } from "./constants";
+import { LiveSceneAdapter, RawSceneUpdateMessage } from "./liveSceneAdapter";
+import { Buffer3DRenderer } from "./renderer";
+import type {
+  Buffer3DConfig,
+  EntityMetadata,
+  PickedEntity,
+  SlotKey,
+  TopicInfoItem,
+} from "./types";
+
+type Props = {
+  context: BuiltinPanelExtensionContext;
+};
+
+interface HudMetrics {
+  fps: number;
+  drawCalls: number;
+  packMs: number;
+  copyMs: number;
+  pickMs: number;
+  activeCounts: Record<SlotKey, number>;
+  tfUpdates: number;
+  sceneTopicCount: number;
+  tfTopicCount: number;
+}
+
+function isTransformSchema(schemaName: string | undefined): boolean {
+  if (schemaName == undefined) {
+    return false;
+  }
+  return (
+    FRAME_TRANSFORM_DATATYPES.has(schemaName) ||
+    FRAME_TRANSFORMS_DATATYPES.has(schemaName) ||
+    TF_DATATYPES.has(schemaName) ||
+    TRANSFORM_STAMPED_DATATYPES.has(schemaName)
+  );
+}
+
+function isSceneUpdateSchema(schemaName: string | undefined): boolean {
+  return schemaName != undefined && SCENE_UPDATE_DATATYPES.has(schemaName);
+}
+
+function findConvertibleSchema(
+  convertibleTo: readonly string[] | undefined,
+  matcher: (schema: string) => boolean,
+): string | undefined {
+  if (!convertibleTo) {
+    return undefined;
+  }
+  for (const target of convertibleTo) {
+    if (matcher(target)) {
+      return target;
+    }
+  }
+  return undefined;
+}
+
+function mergeConfig(raw: unknown): Buffer3DConfig {
+  const partial = (raw ?? {}) as Partial<Buffer3DConfig>;
+  return {
+    fixedFrame: typeof partial.fixedFrame === "string" ? partial.fixedFrame : undefined,
+    showGrid: partial.showGrid ?? BUFFER_3D_DEFAULT_CONFIG.showGrid,
+    topicVisible: partial.topicVisible ?? {},
+    topicHighlight: partial.topicHighlight ?? {},
+  };
+}
+
+export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
+  const { classes } = useStyles();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<Buffer3DRenderer | undefined>(undefined);
+  const adapterRef = useRef<LiveSceneAdapter | undefined>(undefined);
+  const currentTimeRef = useRef<Time>({ sec: 0, nsec: 0 });
+  const latestPackMsRef = useRef(0);
+  const subscribedKeyRef = useRef<string>("");
+  const tfTopicsRef = useRef<Set<string>>(new Set());
+  const sceneTopicsRef = useRef<Set<string>>(new Set());
+
+  const [config, setConfig] = useState<Buffer3DConfig>(() => mergeConfig(context.initialState));
+  const configRef = useRef(config);
+  configRef.current = config;
+
+  const updateConfig = useCallback(
+    (patch: Partial<Buffer3DConfig>) => {
+      setConfig((prev) => {
+        const next: Buffer3DConfig = { ...prev, ...patch };
+        context.saveState(next);
+        return next;
+      });
+    },
+    [context],
+  );
+
+  const [webglError, setWebglError] = useState<string | undefined>(undefined);
+  const [selected, setSelected] = useState<PickedEntity | undefined>(undefined);
+  const [hovered, setHovered] = useState<PickedEntity | undefined>(undefined);
+  const [inspectedMeta, setInspectedMeta] = useState<EntityMetadata | undefined>(undefined);
+  const [topicInfos, setTopicInfos] = useState<TopicInfoItem[]>([]);
+  const [availableFrames, setAvailableFrames] = useState<string[]>([]);
+
+  const [hud, setHud] = useState<HudMetrics>({
+    fps: 0,
+    drawCalls: 0,
+    packMs: 0,
+    copyMs: 0,
+    pickMs: 0,
+    activeCounts: { lines: 0, boxes: 0, arrows: 0 },
+    tfUpdates: 0,
+    sceneTopicCount: 0,
+    tfTopicCount: 0,
+  });
+
+  const dragRef = useRef<{ active: boolean; moved: boolean; lastX: number; lastY: number }>({
+    active: false,
+    moved: false,
+    lastX: 0,
+    lastY: 0,
+  });
+  const lastHoverPickRef = useRef(0);
+
+  // Create adapter + WebGL renderer + render loop
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const root = rootRef.current;
+    if (!canvas || !root) {
+      return;
+    }
+
+    const adapter = new LiveSceneAdapter();
+    adapterRef.current = adapter;
+
+    let renderer: Buffer3DRenderer;
+    try {
+      renderer = new Buffer3DRenderer(canvas);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setWebglError(`WebGL unavailable: ${msg}`);
+      return;
+    }
+    rendererRef.current = renderer;
+
+    const rect = root.getBoundingClientRect();
+    renderer.resize(rect.width, rect.height);
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) {
+        return;
+      }
+      renderer.resize(entry.contentRect.width, entry.contentRect.height);
+    });
+    ro.observe(root);
+
+    let rafId = 0;
+    let lastFrameMs = performance.now();
+    let hudAccumMs = 0;
+    let hudFrames = 0;
+
+    const tick = (nowMs: number): void => {
+      rafId = requestAnimationFrame(tick);
+      const frameMs = nowMs - lastFrameMs;
+      lastFrameMs = nowMs;
+      const stats = renderer.render();
+      hudAccumMs += frameMs;
+      hudFrames += 1;
+
+      if (hudAccumMs >= 250) {
+        setHud({
+          fps: (hudFrames * 1000) / hudAccumMs,
+          drawCalls: stats.drawCalls,
+          packMs: latestPackMsRef.current,
+          copyMs: stats.copyDurationMs,
+          pickMs: stats.pickLatencyMs,
+          activeCounts: stats.activeCounts,
+          tfUpdates: adapter.getTfUpdateCount(),
+          sceneTopicCount: sceneTopicsRef.current.size,
+          tfTopicCount: tfTopicsRef.current.size,
+        });
+        hudAccumMs = 0;
+        hudFrames = 0;
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      renderer.dispose();
+      rendererRef.current = undefined;
+      adapterRef.current = undefined;
+    };
+  }, []);
+
+  // Wire into Lichtblick MessagePipeline via PanelExtensionContext
+  useLayoutEffect(() => {
+    context.onRender = (renderState: Immutable<BuiltinRenderState>, done) => {
+      const adapter = adapterRef.current;
+      const renderer = rendererRef.current;
+
+      if (renderState.currentTime) {
+        currentTimeRef.current = renderState.currentTime;
+      }
+
+      if (renderState.topics) {
+        const nextSceneTopics = new Set<string>();
+        const nextTfTopics = new Set<string>();
+        const subscriptions: Subscription[] = [];
+
+        for (const topic of renderState.topics) {
+          if (isSceneUpdateSchema(topic.schemaName)) {
+            nextSceneTopics.add(topic.name);
+            subscriptions.push({ topic: topic.name });
+            continue;
+          }
+          const sceneConv = findConvertibleSchema(topic.convertibleTo, isSceneUpdateSchema);
+          if (sceneConv != undefined) {
+            nextSceneTopics.add(topic.name);
+            subscriptions.push({ topic: topic.name, convertTo: sceneConv });
+            continue;
+          }
+          if (isTransformSchema(topic.schemaName)) {
+            nextTfTopics.add(topic.name);
+            subscriptions.push({ topic: topic.name });
+            continue;
+          }
+          const tfConv = findConvertibleSchema(topic.convertibleTo, isTransformSchema);
+          if (tfConv != undefined) {
+            nextTfTopics.add(topic.name);
+            subscriptions.push({ topic: topic.name, convertTo: tfConv });
+          }
+        }
+
+        const key = subscriptions
+          .map((s) => `${s.topic}=>${s.convertTo ?? ""}`)
+          .sort()
+          .join("|");
+        if (key !== subscribedKeyRef.current) {
+          subscribedKeyRef.current = key;
+          sceneTopicsRef.current = nextSceneTopics;
+          tfTopicsRef.current = nextTfTopics;
+          context.subscribe(subscriptions);
+        }
+      }
+
+      if (adapter && renderState.didSeek === true) {
+        adapter.reset();
+        setSelected(undefined);
+        setHovered(undefined);
+        setInspectedMeta(undefined);
+      }
+
+      let dirty = renderState.didSeek === true;
+      if (adapter && renderState.currentFrame) {
+        for (const event of renderState.currentFrame) {
+          if (tfTopicsRef.current.has(event.topic)) {
+            adapter.addTransformMessage(event.message, event.receiveTime);
+            dirty = true;
+          } else if (sceneTopicsRef.current.has(event.topic)) {
+            adapter.addSceneUpdateMessage(
+              event.topic,
+              event.message as RawSceneUpdateMessage,
+              event.receiveTime,
+            );
+            dirty = true;
+          }
+        }
+      }
+
+      if (adapter && renderer && dirty) {
+        const t0 = performance.now();
+        const packets = adapter.packFrame(configRef.current.fixedFrame, currentTimeRef.current);
+        latestPackMsRef.current = performance.now() - t0;
+        for (const packet of packets) {
+          renderer.applyPacket(packet);
+          adapter.recycle(packet.slotKey, packet.buffer);
+        }
+
+        const infos = adapter.getTopicInfos();
+        for (const info of infos) {
+          renderer.setTopicMask(info.topicIndex, {
+            visible: configRef.current.topicVisible[info.topic] ?? true,
+            highlight: configRef.current.topicHighlight[info.topic] ?? false,
+          });
+        }
+        setTopicInfos(infos);
+        setAvailableFrames(adapter.getAvailableFrames());
+      }
+
+      done();
+    };
+
+    context.watch("topics");
+    context.watch("currentFrame");
+    context.watch("currentTime");
+    context.watch("didSeek");
+  }, [context]);
+
+  // Sync UI config changes to GPU uniforms & DataTexture masks
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) {
+      return;
+    }
+    renderer.setGridVisible({ visible: config.showGrid });
+    for (const info of topicInfos) {
+      renderer.setTopicMask(info.topicIndex, {
+        visible: config.topicVisible[info.topic] ?? true,
+        highlight: config.topicHighlight[info.topic] ?? false,
+      });
+    }
+  }, [config, topicInfos]);
+
+  // Re-pack immediately when fixedFrame changes
+  useEffect(() => {
+    const adapter = adapterRef.current;
+    const renderer = rendererRef.current;
+    if (!adapter || !renderer) {
+      return;
+    }
+    const packets = adapter.packFrame(config.fixedFrame, currentTimeRef.current);
+    for (const packet of packets) {
+      renderer.applyPacket(packet);
+      adapter.recycle(packet.slotKey, packet.buffer);
+    }
+  }, [config.fixedFrame]);
+
+  useEffect(() => {
+    rendererRef.current?.setSelection(selected, hovered);
+  }, [selected, hovered]);
+
+  const handlePointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    dragRef.current = { active: true, moved: false, lastX: e.clientX, lastY: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }, []);
+
+  const handlePointerMove = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const renderer = rendererRef.current;
+    const canvas = canvasRef.current;
+    if (!renderer || !canvas) {
+      return;
+    }
+    if (dragRef.current.active) {
+      const dx = e.clientX - dragRef.current.lastX;
+      const dy = e.clientY - dragRef.current.lastY;
+      if (Math.abs(dx) + Math.abs(dy) > 2) {
+        dragRef.current.moved = true;
+      }
+      dragRef.current.lastX = e.clientX;
+      dragRef.current.lastY = e.clientY;
+      renderer.orbit(dx, dy);
+      return;
+    }
+    const now = performance.now();
+    if (now - lastHoverPickRef.current < PICK_HOVER_THROTTLE_MS) {
+      return;
+    }
+    lastHoverPickRef.current = now;
+    setHovered(renderer.pick(e.clientX, e.clientY, canvas.getBoundingClientRect()));
+  }, []);
+
+  const handlePointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const wasMoved = dragRef.current.moved;
+    dragRef.current.active = false;
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (wasMoved) {
+      return;
+    }
+    const renderer = rendererRef.current;
+    const canvas = canvasRef.current;
+    const adapter = adapterRef.current;
+    if (!renderer || !canvas || !adapter) {
+      return;
+    }
+    const picked = renderer.pick(e.clientX, e.clientY, canvas.getBoundingClientRect());
+    setSelected(picked);
+    setInspectedMeta(picked ? adapter.inspect(picked.stableId) : undefined);
+  }, []);
+
+  const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
+    rendererRef.current?.zoom(e.deltaY);
+  }, []);
+
+  const hasAnyGeometry =
+    hud.activeCounts.lines > 0 || hud.activeCounts.boxes > 0 || hud.activeCounts.arrows > 0;
+
+  return (
+    <div ref={rootRef} className={classes.root}>
+      <canvas
+        ref={canvasRef}
+        className={classes.canvas}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onWheel={handleWheel}
+      />
+
+      {webglError && (
+        <div className={classes.errorBox}>
+          <div>
+            <strong>Buffer 3D</strong>
+            <div>{webglError}</div>
+          </div>
+        </div>
+      )}
+
+      {!webglError && (
+        <>
+          <div className={classes.hud}>
+            <div className={classes.hudTitle}>Buffer 3D (Live SceneUpdate + TF)</div>
+            <div>
+              FPS: {hud.fps.toFixed(1)} | Draws: {hud.drawCalls}
+            </div>
+            <div>
+              Topics: {hud.sceneTopicCount} scene / {hud.tfTopicCount} tf ({hud.tfUpdates})
+            </div>
+            <div>
+              Pack: {hud.packMs.toFixed(2)}ms | Copy: {hud.copyMs.toFixed(2)}ms
+            </div>
+            <div>Pick: {hud.pickMs.toFixed(2)}ms</div>
+            <div>
+              Lines: {hud.activeCounts.lines}v | Boxes: {hud.activeCounts.boxes} | Arrows:{" "}
+              {hud.activeCounts.arrows}
+            </div>
+          </div>
+
+          <div className={classes.controls}>
+            <div className={classes.controlRow}>
+              <label className={classes.checkboxLabel}>
+                <input
+                  type="checkbox"
+                  checked={config.showGrid}
+                  onChange={(e) => {
+                    updateConfig({ showGrid: e.target.checked });
+                  }}
+                />
+                Grid &amp; Axes
+              </label>
+              <button
+                type="button"
+                className={classes.button}
+                onClick={() => {
+                  rendererRef.current?.resetCamera();
+                }}
+              >
+                Cam
+              </button>
+            </div>
+
+            <div className={classes.sectionLabel}>Fixed Frame</div>
+            <select
+              className={classes.select}
+              value={config.fixedFrame ?? ""}
+              onChange={(e) => {
+                updateConfig({ fixedFrame: e.target.value.length > 0 ? e.target.value : undefined });
+              }}
+            >
+              <option value="">Auto ({availableFrames[0] ?? "none"})</option>
+              {availableFrames.map((frame) => (
+                <option key={frame} value={frame}>
+                  {frame}
+                </option>
+              ))}
+            </select>
+
+            <div className={classes.sectionLabel}>SceneUpdate Topics ({topicInfos.length})</div>
+            {topicInfos.length === 0 && (
+              <div className={classes.emptyHint}>Waiting for SceneUpdate messages...</div>
+            )}
+            {topicInfos.map((info) => (
+              <div key={info.topic} className={classes.nsRow}>
+                <label className={classes.checkboxLabel} title={info.topic}>
+                  <input
+                    type="checkbox"
+                    checked={config.topicVisible[info.topic] ?? true}
+                    onChange={(e) => {
+                      updateConfig({
+                        topicVisible: { ...config.topicVisible, [info.topic]: e.target.checked },
+                      });
+                    }}
+                  />
+                  <span className={classes.topicName}>
+                    {info.topic} ({info.entityCount})
+                  </span>
+                </label>
+                <label className={classes.checkboxLabel}>
+                  <input
+                    type="checkbox"
+                    checked={config.topicHighlight[info.topic] ?? false}
+                    onChange={(e) => {
+                      updateConfig({
+                        topicHighlight: {
+                          ...config.topicHighlight,
+                          [info.topic]: e.target.checked,
+                        },
+                      });
+                    }}
+                  />
+                  Hi
+                </label>
+              </div>
+            ))}
+          </div>
+
+          {!hasAnyGeometry && (
+            <div className={classes.emptyOverlay}>
+              {hud.sceneTopicCount === 0
+                ? "No SceneUpdate (or convertible) topics in current data source."
+                : "Subscribed to live topics — play or seek to render SceneUpdate entities."}
+            </div>
+          )}
+
+          {selected && inspectedMeta && (
+            <div className={classes.inspector}>
+              <div className={classes.hudTitle}>Selected Entity</div>
+              <div>Topic: {inspectedMeta.topic}</div>
+              <div>ID: {inspectedMeta.entityId || "(empty)"}</div>
+              <div>Frame: {inspectedMeta.frameId || "(none)"}</div>
+              <div>
+                Cubes: {inspectedMeta.cubeCount} | Arrows: {inspectedMeta.arrowCount} | Lines:{" "}
+                {inspectedMeta.lineCount}
+              </div>
+              {inspectedMeta.metadata.slice(0, 6).map((m) => (
+                <div key={`${m.key}=${m.value}`}>
+                  {m.key}: {m.value}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
