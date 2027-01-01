@@ -5,16 +5,17 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { enqueueSnackbar } from "notistack";
+import { closeSnackbar, enqueueSnackbar } from "notistack";
 import { useCallback, useMemo } from "react";
 
 import {
   IDataSourceFactory,
   usePlayerSelection,
 } from "@lichtblick/suite-base/context/PlayerSelectionContext";
+import { FileSourceChoice } from "@lichtblick/suite-base/components/FileSourceChoice";
 import { FILE_ACCEPT_TYPE } from "@lichtblick/suite-base/context/Workspace/constants";
 import { normalizeExtensions } from "@lichtblick/suite-base/context/Workspace/utils";
-import { localFileExtension } from "@lichtblick/suite-base/util/localFileExtension";
+import { resolveFileSources } from "@lichtblick/suite-base/util/resolveFileSource";
 import showOpenFilePicker from "@lichtblick/suite-base/util/showOpenFilePicker";
 
 export function useOpenFile(sources: readonly IDataSourceFactory[]): () => Promise<void> {
@@ -41,70 +42,73 @@ export function useOpenFile(sources: readonly IDataSourceFactory[]): () => Promi
   );
 
   return useCallback(async () => {
+    const hasProbe = sources.some(
+      (source) => source.type === "file" && source.probeFile != undefined,
+    );
     const filesHandle = await showOpenFilePicker({
       multiple: true,
-      types: [
-        {
-          description: normalizeExtensionsArray.join(", "),
-          accept: {
-            [FILE_ACCEPT_TYPE]: normalizeExtensionsArray,
-          },
-        },
-      ],
+      // A filter is only a hint; content-aware loaders must be able to pick any file.
+      types:
+        !hasProbe && normalizeExtensionsArray.length > 0
+          ? [
+              {
+                description: normalizeExtensionsArray.join(", "),
+                accept: { [FILE_ACCEPT_TYPE]: normalizeExtensionsArray },
+              },
+            ]
+          : undefined,
     });
     if (filesHandle.length === 0) {
       return;
     }
-
-    const processedFiles = await Promise.all(
-      filesHandle.map(async (handle) => {
-        const file = await handle.getFile();
-        return {
-          file,
-          extension: localFileExtension(file.name),
-        };
-      }),
-    );
-
-    const uniqueExtensions = new Set(processedFiles.map(({ extension }) => extension));
-    if (uniqueExtensions.size > 1) {
-      throwErrorAndSnackbar(
-        `Multiple file extensions detected: ${[...uniqueExtensions].join(
-          ", ",
-        )}. All files must have the same extension.`,
-      );
+    const files = await Promise.all(filesHandle.map(async (handle) => await handle.getFile()));
+    const result = await resolveFileSources(sources, files);
+    const select = (source: IDataSourceFactory) => {
+      selectSource(source.id, { type: "file", handles: filesHandle });
+    };
+    if (result.candidates.length === 1) {
+      select(result.candidates[0]!);
+    } else if (result.candidates.length > 1) {
+      enqueueSnackbar("Multiple data sources recognize these files", {
+        variant: "info",
+        persist: true,
+        action: (key) => (
+          <FileSourceChoice
+            sources={result.candidates}
+            onCancel={() => closeSnackbar(key)}
+            onSelect={(source) => {
+              closeSnackbar(key);
+              select(source);
+            }}
+          />
+        ),
+      });
+    } else {
+      const manual =
+        files.length === 1
+          ? sources.filter(
+              (source) =>
+                source.type === "file" && !source.disabledReason && source.probeFile != undefined,
+            )
+          : [];
+      if (manual.length > 0) {
+        enqueueSnackbar(result.error ?? "No data source recognized this file", {
+          variant: "error",
+          persist: true,
+          action: (key) => (
+            <FileSourceChoice
+              sources={manual}
+              onCancel={() => closeSnackbar(key)}
+              onSelect={(source) => {
+                closeSnackbar(key);
+                select(source);
+              }}
+            />
+          ),
+        });
+        return;
+      }
+      throwErrorAndSnackbar(result.error ?? "No data source recognized these files");
     }
-
-    const [extension] = uniqueExtensions;
-
-    const matchingSources = sources.filter(
-      (source) =>
-        (source.supportedFileTypes &&
-          source.type === "file" &&
-          source.supportedFileTypes.includes(extension!)) ??
-        false,
-    );
-
-    if (matchingSources.length === 0) {
-      throwErrorAndSnackbar(`Cannot find a source to handle files with extension ${extension}`);
-    }
-
-    if (matchingSources.length > 1) {
-      throwErrorAndSnackbar(
-        `The file extension "${extension}" is not supported. Please select files with the following extensions: ${allExtensions.join(", ")}.`,
-      );
-    }
-
-    if (
-      extension !== ".mcap" &&
-      matchingSources[0]?.supportsMultiFile !== true &&
-      processedFiles.length > 1
-    ) {
-      throwErrorAndSnackbar(`The selected source does not support multiple files.`);
-    }
-    selectSource(matchingSources[0]!.id, {
-      type: "file",
-      handles: filesHandle,
-    });
-  }, [allExtensions, normalizeExtensionsArray, selectSource, sources]);
+  }, [normalizeExtensionsArray, selectSource, sources]);
 }

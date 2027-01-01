@@ -17,6 +17,8 @@ import { useLayoutTransfer } from "@lichtblick/suite-base/hooks/useLayoutTransfe
 import MockLayoutManager from "@lichtblick/suite-base/services/LayoutManager/MockLayoutManager";
 import { BasicBuilder } from "@lichtblick/test-builders";
 
+jest.mock("notistack", () => ({ enqueueSnackbar: jest.fn(), closeSnackbar: jest.fn() }));
+
 jest.mock("@lichtblick/suite-base/context/ExtensionCatalogContext", () => ({
   useExtensionCatalog: jest.fn(),
 }));
@@ -200,6 +202,24 @@ describe("useHandleFiles", () => {
     });
 
     expect(selectSource).toHaveBeenCalled();
+  });
+
+  it("routes an unknown suffix through a content detector on drop", async () => {
+    const source: IDataSourceFactory = {
+      ...availableSources[0]!,
+      id: "content",
+      supportsMultiFile: true,
+      probeFile: jest.fn().mockResolvedValue(true),
+    };
+    const selected = [new File(["data"], "drive"), new File(["data"], "drive.json")];
+    const { result } = renderHook(() =>
+      useHandleFiles({ ...useHandleFilesProps, availableSources: [source] }),
+    );
+    await act(async () => {
+      await result.current.handleFiles(selected);
+    });
+    expect(selectSource).toHaveBeenCalledWith("content", { type: "file", files: selected });
+    expect(parseAndInstallLayoutMock).not.toHaveBeenCalled();
   });
 
   it("does not select source if no file type matches availableSources", async () => {

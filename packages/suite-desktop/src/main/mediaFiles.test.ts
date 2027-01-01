@@ -5,7 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 
@@ -37,6 +37,29 @@ it("lists directories, Record segments and MCAPs and validates again on open", a
     await expect(listMedia(root, ["link"])).rejects.toThrow();
     await rm(path.join(root, "a.mcap"));
     await expect(resolveMediaFile(root, ["a.mcap"])).rejects.toThrow();
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+it("lists and opens actual Record files without a known suffix, without exposing unrelated files", async () => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), "media-probe-"));
+  try {
+    const root = await realpath(temp);
+    const record = await readFile(
+      path.resolve(__dirname, "../../../suite-base/src/players/IterablePlayer/Record/demo.record"),
+    );
+    for (const name of ["drive", "drive.dat", "drive.json"]) {
+      await writeFile(path.join(root, name), record);
+      expect(await resolveMediaFile(root, [name])).toBe(path.join(root, name));
+    }
+    await writeFile(path.join(root, "unrelated.dat"), Buffer.alloc(record.length));
+    expect((await listMedia(root, [])).map((entry) => entry.name)).toEqual([
+      "drive",
+      "drive.dat",
+      "drive.json",
+    ]);
+    await expect(resolveMediaFile(root, ["unrelated.dat"])).rejects.toThrow();
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

@@ -99,6 +99,25 @@ describe("useOpenFile", () => {
     });
   });
 
+  it("allows all file names and selects a content-aware loader for mixed suffixes", async () => {
+    const source: IDataSourceFactory = {
+      id: "record-content",
+      displayName: "Record",
+      type: "file",
+      supportedFileTypes: [".record"],
+      supportsMultiFile: true,
+      probeFile: jest.fn().mockResolvedValue(true),
+      initialize: jest.fn(),
+    };
+    const { result, fsHandles } = setup({
+      sourcesOverride: [source],
+      filesOverride: [buildFile("dat", FILE_ACCEPT_TYPE), buildFile("unknown", FILE_ACCEPT_TYPE)],
+    });
+    await result.current();
+    expect(showOpenFilePicker).toHaveBeenCalledWith({ multiple: true, types: undefined });
+    expect(selectSource).toHaveBeenCalledWith(source.id, { type: "file", handles: fsHandles });
+  });
+
   it("should select a valid file source", async () => {
     const { result, sources, fsHandles } = setup();
 
@@ -134,7 +153,7 @@ describe("useOpenFile", () => {
     });
 
     await expect(result.current()).rejects.toThrow(
-      "Multiple file extensions detected: .mcap, .txt. All files must have the same extension.",
+      "Multiple file extensions detected: .mcap, .txt. No common data source recognized all selected files.",
     );
     expect(enqueueSnackbar).toHaveBeenCalledWith(
       expect.stringContaining("Multiple file extensions detected"),

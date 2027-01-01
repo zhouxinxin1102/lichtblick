@@ -734,12 +734,33 @@ export type TopicAliasFunction = (
   }>,
 ) => TopicAlias[];
 
+/** Read-only, bounded access for format detection, before a player is initialized. */
+export type FileProbeReader = {
+  readonly name: string;
+  readonly size: number;
+  /** At most 64 KiB total and 16 reads per probe. Out-of-range reads reject. */
+  read(offset: number, length: number): Promise<Uint8Array>;
+};
+
+export type FileProbe = (reader: FileProbeReader) => boolean | Promise<boolean>;
+
 export type FileDataLoader = {
   type: "file";
   wasmUrl: string;
-  supportedFileType: string;
   supportsMultiFile?: boolean;
-};
+} & (
+  | {
+      /** A filename hint; if probeFile is provided, content is authoritative. */
+      supportedFileType: string;
+      probeFile?: FileProbe;
+    }
+  | {
+      /** Stable registration ID when the loader has no filename hint. */
+      id: string;
+      supportedFileType?: undefined;
+      probeFile: FileProbe;
+    }
+);
 
 /** Version 1 accepts a self-contained CommonJS bundle exporting createSource. */
 export type RecordedSourceRegistration = {

@@ -74,7 +74,8 @@ export function buildContributionPoints(
       }
       const fields = registration.fields;
       if (
-        typeof registration.id !== "string" || !validId.test(registration.id) ||
+        typeof registration.id !== "string" ||
+        !validId.test(registration.id) ||
         !registration.displayName.trim() ||
         !registration.workerSource.trim() ||
         fields.some((field) => typeof field.id !== "string" || !validId.test(field.id)) ||
@@ -91,15 +92,22 @@ export function buildContributionPoints(
     },
     registerDataLoader(registration) {
       const suffix = registration.supportedFileType;
+      const probe = registration.probeFile;
+      const id = suffix ?? ("id" in registration ? registration.id : undefined);
       if (
         String(registration.type) !== "file" ||
-        !/^\.[a-zA-Z0-9_-]+$/.test(suffix) ||
+        (suffix != undefined && !/^\.[a-zA-Z0-9_-]+$/.test(suffix)) ||
+        (probe != undefined && typeof probe !== "function") ||
+        (suffix == undefined &&
+          (typeof probe !== "function" || !id || !/^[a-zA-Z][a-zA-Z0-9._-]*$/.test(id))) ||
         !registration.wasmUrl.startsWith("data:application/wasm;base64,")
       ) {
-        throw new Error("Expected a file suffix and embedded WASM Data Loader");
+        throw new Error(
+          "Expected an embedded WASM Data Loader with a suffix or a named content probe",
+        );
       }
-      if (dataLoaders.some((d) => d.supportedFileType === suffix)) {
-        throw new Error("Duplicate Data Loader for " + suffix);
+      if (dataLoaders.some((d) => (d.supportedFileType ?? ("id" in d ? d.id : undefined)) === id)) {
+        throw new Error("Duplicate Data Loader for " + id);
       }
       dataLoaders.push({
         ...registration,
@@ -180,8 +188,10 @@ export function buildContributionPoints(
     },
 
     registerMessageConverter: <Src>(messageConverter: RegisterMessageConverterArgs<Src>) => {
-      if (messageConverter.fromTopic != undefined &&
-          (typeof messageConverter.fromTopic !== "string" || messageConverter.fromTopic.length === 0)) {
+      if (
+        messageConverter.fromTopic != undefined &&
+        (typeof messageConverter.fromTopic !== "string" || messageConverter.fromTopic.length === 0)
+      ) {
         throw new Error("Converter fromTopic must be a nonempty topic name");
       }
       const suffix = messageConverter.outputTopicSuffix;
