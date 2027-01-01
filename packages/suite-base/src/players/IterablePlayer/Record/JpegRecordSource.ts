@@ -28,8 +28,21 @@ import {
 } from "./jpegDecodeTypes";
 
 const log = Logger.getLogger(__filename);
-const JPEG_SCHEMA = "foxglove.CompressedImage";
-const schemaData = new TextEncoder().encode(JSON.stringify(CompressedImage));
+const JPEG_SCHEMA = "sensor_msgs/CompressedImage";
+const JPEG_FORMAT_BYTES = new TextEncoder().encode("jpeg");
+const textEncoder = new TextEncoder();
+const schemaData = textEncoder.encode(
+  [
+    "std_msgs/Header header",
+    "string format",
+    "uint8[] data",
+    "================================================================================",
+    "MSG: std_msgs/Header",
+    "uint32 seq",
+    "time stamp",
+    "string frame_id",
+  ].join("\n"),
+);
 const CACHE_BYTES = 64 * 1024 * 1024;
 type Event = MessageEvent<Uint8Array>;
 type Video = {
@@ -198,8 +211,8 @@ export class JpegRecordSource implements ISerializedIterableSource {
       topics.push({
         name: jpegTopic,
         schemaName: JPEG_SCHEMA,
-        messageEncoding: "json",
-        schemaEncoding: "jsonschema",
+        messageEncoding: "ros1",
+        schemaEncoding: "ros1msg",
         schemaData,
       });
       const stats = init.topicStats.get(topic.name);
@@ -210,8 +223,8 @@ export class JpegRecordSource implements ISerializedIterableSource {
     }
     if (this.#byJpeg.size > 0) {
       const parsed = parseChannel({
-        messageEncoding: "json",
-        schema: { name: JPEG_SCHEMA, encoding: "jsonschema", data: schemaData },
+        messageEncoding: "ros1",
+        schema: { name: JPEG_SCHEMA, encoding: "ros1msg", data: schemaData },
       });
       for (const [name, definition] of parsed.datatypes) {
         if (!datatypes.has(name)) {
