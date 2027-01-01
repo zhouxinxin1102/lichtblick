@@ -82,7 +82,7 @@ it("rejects non-record input", async () => {
   await expect(open(Buffer.from("invalid")).initialize()).rejects.toThrow();
 });
 
-it("reads only the relevant chunk for a bounded subscription", async () => {
+it("reads only the relevant chunk and reuses cached locators for direct payload reads", async () => {
   const read = jest.fn((offset: number, len: number) => demo.subarray(offset, offset + len));
   const source = new RecordSource(wasm, demo.length, read);
   const { start } = await source.initialize();
@@ -92,8 +92,17 @@ it("reads only the relevant chunk for a bounded subscription", async () => {
     messages.push(item);
   }
   expect(messages).toHaveLength(1);
-  expect(read).toHaveBeenCalledTimes(3); // Two deferred section headers and one body.
-  expect(read.mock.calls[2]![1]).toBeLessThan(demo.length);
+  const firstReadBytes = read.mock.calls.reduce((sum, [, len]) => sum + len, 0);
+  expect(firstReadBytes).toBeLessThan(demo.length);
+
+  read.mockClear();
+  const replay = [];
+  for await (const item of source.messageIterator({ topics, start, end: start })) {
+    replay.push(item);
+  }
+  expect(replay).toHaveLength(1);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(read.mock.calls[0]![1]).toBeLessThan(100);
 });
 
 it("reports unsupported compression instead of playing an empty timeline", async () => {
