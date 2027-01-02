@@ -49,11 +49,16 @@ export type DeckPanelConfig = {
 
 export const DEFAULT_DECK_VIEW_STATE: DeckOrbitViewState = {
   target: [0, 0, 0],
-  zoom: 4,
+  zoom: 2.5,
   rotationX: 35,
   rotationOrbit: -45,
   minZoom: -6,
   maxZoom: 14,
+};
+
+export type FrameOption = {
+  label: string;
+  value: string;
 };
 
 export const DEFAULT_DECK_PANEL_CONFIG: DeckPanelConfig = {
@@ -218,5 +223,6 @@ export type WorkerResponse = {
   workerCompletedAtMs: number;
   resolvedRenderFrameId: string;
   availableFrames: string[];
+  frameOptions: FrameOption[];
   batches: TopicGeometryBatch[];
 };

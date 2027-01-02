@@ -103,6 +103,7 @@ describe("DeckWorkerClient", () => {
           workerCompletedAtMs: 2,
           resolvedRenderFrameId: "base_link",
           availableFrames: ["base_link"],
+          frameOptions: [{ label: "base_link", value: "base_link" }],
           batches: [],
         },
       } as MessageEvent<WorkerResponse>);
@@ -120,6 +121,7 @@ describe("DeckWorkerClient", () => {
           workerCompletedAtMs: 5,
           resolvedRenderFrameId: "base_link",
           availableFrames: ["base_link"],
+          frameOptions: [{ label: "base_link", value: "base_link" }],
           batches: [],
         },
       } as MessageEvent<WorkerResponse>);
@@ -225,6 +227,7 @@ describe("DeckWorkerClient", () => {
           workerCompletedAtMs: 2,
           resolvedRenderFrameId: "base_link",
           availableFrames: ["base_link"],
+          frameOptions: [{ label: "base_link", value: "base_link" }],
           batches: [],
         },
       } as MessageEvent<WorkerResponse>);

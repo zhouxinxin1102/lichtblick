@@ -56,6 +56,7 @@ import {
   DEFAULT_DECK_PANEL_CONFIG,
   DeckOrbitViewState,
   DeckPanelConfig,
+  FrameOption,
   SelectedEntityInfo,
   TopicGeometryBatch,
   TopicSourceRecord,
@@ -129,7 +130,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
   const [dataSourceId, setDataSourceId] = useState<string | undefined>();
   const [renderDone, setRenderDone] = useState<(() => void) | undefined>();
 
-  const [availableFrames, setAvailableFrames] = useState<string[]>([]);
+  const [frameOptions, setFrameOptions] = useState<FrameOption[]>([]);
   const [resolvedRenderFrameId, setResolvedRenderFrameId] = useState<string>("");
   const [missingTransformFrames, setMissingTransformFrames] = useState<string[]>([]);
   const [selectedEntity, setSelectedEntity] = useState<SelectedEntityInfo | undefined>();
@@ -166,6 +167,9 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
       onStaleDrop: () => {
         perfTrackerRef.current.recordStaleDrop();
       },
+      onError: (msg) => {
+        setWebglError(`Worker error: ${msg}`);
+      },
       onBatches: (response, meta) => {
         const nowTimeNs = currentTimeRef.current ? toNanoSec(currentTimeRef.current) : 0n;
         let maxClockLagMs = 0;
@@ -194,7 +198,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
           }
         }
 
-        setAvailableFrames(response.availableFrames);
+        setFrameOptions(response.frameOptions);
         setResolvedRenderFrameId(response.resolvedRenderFrameId);
         setMissingTransformFrames(Array.from(missingSet).sort());
         perfTrackerRef.current.recordWorkerResult({
@@ -265,7 +269,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
       perfTrackerRef.current.reset();
       setSelectedEntity(undefined);
       setMissingTransformFrames([]);
-      setAvailableFrames([]);
+      setFrameOptions([]);
       workerClientRef.current?.bumpGeneration({ clearTransforms: true });
       setBatchesVersion((v) => v + 1);
     }
@@ -310,7 +314,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
     }
   }, [config.renderFrameId, currentTimeRef]);
 
-  // Subscriptions: subscribe to all TF topics + all visible SceneUpdate-compatible topics
+  // Subscriptions: subscribe to all native + convertible TF topics and visible SceneUpdate topics
   const prevSubscriptionsRef = useRef<Subscription[]>([]);
   const subscriptions = useMemo<Subscription[]>(() => {
     if (!topics) {
@@ -318,8 +322,20 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
     }
     const next: Subscription[] = [];
     for (const topic of topics) {
-      if (TRANSFORM_TOPIC_SCHEMAS.has(topic.schemaName)) {
-        next.push({ topic: topic.name });
+      if (topicIsConvertibleToSchema(topic, TRANSFORM_TOPIC_SCHEMAS)) {
+        const isStatic = topic.name === "/tf_static" || topic.name === "tf_static";
+        if (TRANSFORM_TOPIC_SCHEMAS.has(topic.schemaName)) {
+          next.push({ topic: topic.name, preload: isStatic ? true : undefined });
+        } else {
+          const convertTarget = topic.convertibleTo?.find((schema) =>
+            TRANSFORM_TOPIC_SCHEMAS.has(schema),
+          );
+          next.push({
+            topic: topic.name,
+            preload: isStatic ? true : undefined,
+            convertTo: convertTarget ?? "foxglove.FrameTransforms",
+          });
+        }
         continue;
       }
       if (!topicIsConvertibleToSchema(topic, SCENE_UPDATE_DATATYPES)) {
@@ -446,6 +462,19 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
     [configRef, context, staticBenchmarkBatch],
   );
 
+  const orbitView = useMemo(
+    () =>
+      new OrbitView({
+        id: "orbit",
+        orbitAxis: "Z",
+        orthographic: config.scene.orthographic === true,
+        near: 0.1,
+        far: 10000,
+      }),
+    [config.scene.orthographic],
+  );
+  const orbitViewRef = useLatest(orbitView);
+
   // Initialize deck.gl Deck instance
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -457,16 +486,14 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
     try {
       deck = new Deck<OrbitView>({
         canvas,
-        views: new OrbitView({
-          id: "orbit",
-          orbitAxis: "Z",
-          orthographic: configRef.current.scene.orthographic === true,
-          near: 0.1,
-          far: 10000,
-        }),
+        views: orbitViewRef.current,
         viewState: configRef.current.viewState,
         controller: true,
         useDevicePixels: true,
+        onError: (error, layer) => {
+          const layerInfo = layer ? ` [${layer.id}]` : "";
+          setWebglError(`deck.gl error${layerInfo}: ${error.message}`);
+        },
         onViewStateChange: ({ viewState }) => {
           const next = viewState as DeckOrbitViewState;
           deck?.setProps({ viewState: next });
@@ -497,7 +524,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
       deck?.finalize();
       deckRef.current = undefined;
     };
-  }, [configRef, handleDeckClick]);
+  }, [configRef, handleDeckClick, orbitViewRef]);
 
   // Synchronize deck.gl layers, view projection, and camera immediately on any state or batch change
   useEffect(() => {
@@ -520,13 +547,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
     });
 
     deck.setProps({
-      views: new OrbitView({
-        id: "orbit",
-        orbitAxis: "Z",
-        orthographic: config.scene.orthographic === true,
-        near: 0.1,
-        far: 10000,
-      }),
+      views: orbitView,
       viewState: config.viewState,
       onClick: handleDeckClick,
       layers,
@@ -544,7 +565,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
     if (config.scene.enableStats === true) {
       setPerfSnapshot(perfTrackerRef.current.snapshot());
     }
-  }, [config, selectedEntity, batchesVersion, staticBenchmarkBatch, handleDeckClick]);
+  }, [config, selectedEntity, batchesVersion, staticBenchmarkBatch, handleDeckClick, orbitView]);
 
   // Keep missing transform warnings accurate when topics are toggled while paused
   useEffect(() => {
@@ -676,9 +697,9 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
       };
     }
 
-    const frameOptions = [
+    const displayFrameOptions = [
       { label: `Auto (${resolvedRenderFrameId || "none"})`, value: "" },
-      ...availableFrames.map((f) => ({ label: f, value: f })),
+      ...frameOptions,
     ];
 
     const baseNodes: SettingsTreeNodes = {
@@ -690,7 +711,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
             label: "Display frame",
             input: "select",
             value: config.renderFrameId ?? "",
-            options: frameOptions,
+            options: displayFrameOptions,
           },
           backgroundColor: {
             label: "Background color",
@@ -758,7 +779,7 @@ export function ThreeDeeDeck(props: Readonly<ThreeDeeDeckProps>): React.JSX.Elem
       enableFilter: true,
     });
   }, [
-    availableFrames,
+    frameOptions,
     config.renderFrameId,
     config.scene.backgroundColor,
     config.scene.enableStats,
