@@ -30,6 +30,7 @@ import {
 import { projectLayers } from "@lichtblick/suite-base/panels/ThreeDeeRender/semanticLayers";
 
 import { useStyles } from "./Buffer3DPanel.style";
+import { createAdDemoSceneUpdates } from "./adPrimitives";
 import { BUFFER_3D_DEFAULT_CONFIG, PICK_HOVER_THROTTLE_MS } from "./constants";
 import { LiveSceneAdapter, RawSceneUpdateMessage } from "./liveSceneAdapter";
 import { Buffer3DRenderer } from "./renderer";
@@ -95,6 +96,7 @@ function mergeConfig(raw: unknown): Buffer3DConfig {
     fixedFrame: typeof partial.fixedFrame === "string" ? partial.fixedFrame : undefined,
     showGrid: partial.showGrid ?? BUFFER_3D_DEFAULT_CONFIG.showGrid,
     showHud: partial.showHud ?? true,
+    demoMode: partial.demoMode ?? BUFFER_3D_DEFAULT_CONFIG.demoMode,
     topicVisible: partial.topicVisible ?? {},
     topicHighlight: partial.topicHighlight ?? {},
   };
@@ -111,6 +113,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
   const subscribedKeyRef = useRef<string>("");
   const tfTopicsRef = useRef<Set<string>>(new Set());
   const sceneTopicsRef = useRef<Set<string>>(new Set());
+  const demoTopicsRef = useRef<string[]>([]);
 
   const [config, setConfig] = useState<Buffer3DConfig>(() => mergeConfig(context.initialState));
   const configRef = useRef(config);
@@ -142,7 +145,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
     packMs: 0,
     copyMs: 0,
     pickMs: 0,
-    activeCounts: { lines: 0, boxes: 0, arrows: 0 },
+    activeCounts: { lines: 0, boxes: 0, arrows: 0, triangles: 0, spheres: 0, cylinders: 0 },
     tfUpdates: 0,
     sceneTopicCount: 0,
     tfTopicCount: 0,
@@ -298,6 +301,18 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
         setSelected(undefined);
         setHovered(undefined);
         setInspectedMeta(undefined);
+        if (configRef.current.demoMode === true) {
+          const demoUpdates = createAdDemoSceneUpdates();
+          demoTopicsRef.current = demoUpdates.map((item) => item.topic);
+          for (const item of demoUpdates) {
+            adapter.addSceneUpdateMessage(
+              item.topic,
+              item.message,
+              currentTimeRef.current,
+              "snapshot",
+            );
+          }
+        }
       }
 
       let dirty = renderState.didSeek === true;
@@ -363,6 +378,47 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
     }
   }, [config, topicInfos]);
 
+  // Load or unload built-in AD Primitives showcase when demoMode toggles
+  useEffect(() => {
+    const adapter = adapterRef.current;
+    const renderer = rendererRef.current;
+    if (!adapter || !renderer) {
+      return;
+    }
+    if (config.demoMode === true) {
+      const demoUpdates = createAdDemoSceneUpdates();
+      demoTopicsRef.current = demoUpdates.map((item) => item.topic);
+      for (const item of demoUpdates) {
+        adapter.addSceneUpdateMessage(item.topic, item.message, currentTimeRef.current, "snapshot");
+      }
+    } else if (demoTopicsRef.current.length > 0) {
+      for (const topic of demoTopicsRef.current) {
+        adapter.removeTopic(topic);
+      }
+      demoTopicsRef.current = [];
+    } else {
+      return;
+    }
+
+    const t0 = performance.now();
+    const packets = adapter.packFrame(configRef.current.fixedFrame, currentTimeRef.current);
+    latestPackMsRef.current = performance.now() - t0;
+    for (const packet of packets) {
+      renderer.applyPacket(packet);
+      adapter.recycle(packet.slotKey, packet.buffer);
+    }
+    const infos = adapter.getTopicInfos();
+    for (const info of infos) {
+      renderer.setTopicMask(info.topicIndex, {
+        visible: configRef.current.topicVisible[info.topic] ?? true,
+        highlight: configRef.current.topicHighlight[info.topic] ?? false,
+      });
+    }
+    setTopicInfos(infos);
+    setFrameOptions(adapter.getFrameOptions());
+    setResolvedFixedFrame(adapter.getResolvedFixedFrame(configRef.current.fixedFrame));
+  }, [config.demoMode]);
+
   // Re-pack immediately and focus camera on the new coordinate frame when fixedFrame changes
   useEffect(() => {
     const adapter = adapterRef.current;
@@ -383,7 +439,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
     rendererRef.current?.setSelection(selected, hovered);
   }, [selected, hovered]);
 
-  // Settings tree action handler (frame switching, focus/reset camera, grid/HUD, topic visibility/highlight)
+  // Settings tree action handler (frame switching, focus/reset camera, grid/HUD/demo, topic visibility/highlight)
   const settingsActionHandler = useCallback(
     (action: SettingsTreeAction) => {
       if (action.action === "perform-node-action") {
@@ -407,6 +463,8 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
           updateConfig({ showGrid: value !== false });
         } else if (path[1] === "showHud") {
           updateConfig({ showHud: value !== false });
+        } else if (path[1] === "demoMode") {
+          updateConfig({ demoMode: value === true });
         }
         return;
       }
@@ -489,6 +547,11 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
             input: "boolean",
             value: config.showHud !== false,
           },
+          demoMode: {
+            label: "AD Primitives Demo",
+            input: "boolean",
+            value: config.demoMode === true,
+          },
         },
       },
       topics: {
@@ -519,6 +582,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
       enableFilter: true,
     });
   }, [
+    config.demoMode,
     config.fixedFrame,
     config.showGrid,
     config.showHud,
@@ -595,7 +659,12 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
   }, []);
 
   const hasAnyGeometry =
-    hud.activeCounts.lines > 0 || hud.activeCounts.boxes > 0 || hud.activeCounts.arrows > 0;
+    hud.activeCounts.lines > 0 ||
+    hud.activeCounts.boxes > 0 ||
+    hud.activeCounts.arrows > 0 ||
+    hud.activeCounts.triangles > 0 ||
+    hud.activeCounts.spheres > 0 ||
+    hud.activeCounts.cylinders > 0;
 
   return (
     <div ref={rootRef} className={classes.root}>
@@ -634,8 +703,11 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
               </div>
               <div>Pick: {hud.pickMs.toFixed(2)}ms</div>
               <div>
-                Lines: {hud.activeCounts.lines}v | Boxes: {hud.activeCounts.boxes} | Arrows:{" "}
-                {hud.activeCounts.arrows}
+                Lines: {hud.activeCounts.lines}v | Tris: {hud.activeCounts.triangles}v
+              </div>
+              <div>
+                Boxes: {hud.activeCounts.boxes} | Arrows: {hud.activeCounts.arrows} | Sph:{" "}
+                {hud.activeCounts.spheres} | Cyl: {hud.activeCounts.cylinders}
               </div>
             </div>
           )}
@@ -650,7 +722,20 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
                     updateConfig({ showGrid: e.target.checked });
                   }}
                 />
-                Grid &amp; Axes
+                Grid
+              </label>
+              <label
+                className={classes.checkboxLabel}
+                title="Preview all autonomous driving primitives"
+              >
+                <input
+                  type="checkbox"
+                  checked={config.demoMode === true}
+                  onChange={(e) => {
+                    updateConfig({ demoMode: e.target.checked });
+                  }}
+                />
+                AD Demo
               </label>
               <button
                 type="button"
@@ -734,7 +819,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
           {!hasAnyGeometry && (
             <div className={classes.emptyOverlay}>
               {hud.sceneTopicCount === 0
-                ? "No SceneUpdate (or convertible) topics in current data source."
+                ? "No SceneUpdate (or convertible) topics in current data source. Enable AD Demo to preview primitives."
                 : "Subscribed to live topics — play or seek to render SceneUpdate entities."}
             </div>
           )}
@@ -749,6 +834,14 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
                 Cubes: {inspectedMeta.cubeCount} | Arrows: {inspectedMeta.arrowCount} | Lines:{" "}
                 {inspectedMeta.lineCount}
               </div>
+              {(inspectedMeta.sphereCount > 0 ||
+                inspectedMeta.cylinderCount > 0 ||
+                inspectedMeta.triangleCount > 0) && (
+                <div>
+                  Spheres: {inspectedMeta.sphereCount} | Cyls: {inspectedMeta.cylinderCount} | Tris:{" "}
+                  {inspectedMeta.triangleCount}
+                </div>
+              )}
               {inspectedMeta.metadata.slice(0, 6).map((m) => (
                 <div key={`${m.key}=${m.value}`}>
                   {m.key}: {m.value}

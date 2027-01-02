@@ -14,6 +14,13 @@ import {
   TransformTree,
 } from "@lichtblick/suite-base/panels/ThreeDeeRender/transforms";
 
+import {
+  buildRoadArrowTriangles,
+  parseFillPattern,
+  parseLineStyle,
+  parseRoadArrowType,
+  triangulatePolygon,
+} from "./adPrimitives";
 import { BufferPool } from "./bufferPool";
 import { DEFAULT_TOPIC_PALETTE, SLOT_LAYOUTS } from "./constants";
 import {
@@ -57,6 +64,28 @@ interface RawCube {
   color?: Partial<Rgba>;
 }
 
+interface RawSphere {
+  pose?: RawPose;
+  size?: Partial<Vec3>;
+  color?: Partial<Rgba>;
+}
+
+interface RawCylinder {
+  pose?: RawPose;
+  size?: Partial<Vec3>;
+  bottom_scale?: number;
+  top_scale?: number;
+  color?: Partial<Rgba>;
+}
+
+interface RawTriangleList {
+  pose?: RawPose;
+  points?: ReadonlyArray<Partial<Vec3>>;
+  color?: Partial<Rgba>;
+  colors?: ReadonlyArray<Partial<Rgba>>;
+  indices?: ReadonlyArray<number>;
+}
+
 interface RawArrow {
   pose?: RawPose;
   shaft_length?: number;
@@ -81,6 +110,9 @@ interface RawEntity {
   frame_locked?: boolean;
   metadata?: ReadonlyArray<{ key?: string; value?: string }>;
   cubes?: ReadonlyArray<RawCube>;
+  spheres?: ReadonlyArray<RawSphere>;
+  cylinders?: ReadonlyArray<RawCylinder>;
+  triangles?: ReadonlyArray<RawTriangleList>;
   arrows?: ReadonlyArray<RawArrow>;
   lines?: ReadonlyArray<RawLine>;
 }
@@ -117,6 +149,9 @@ interface StoredEntity {
   readonly timestamp: Time;
   readonly frameLocked: boolean;
   readonly cubes: ReadonlyArray<RawCube>;
+  readonly spheres: ReadonlyArray<RawSphere>;
+  readonly cylinders: ReadonlyArray<RawCylinder>;
+  readonly triangles: ReadonlyArray<RawTriangleList>;
   readonly arrows: ReadonlyArray<RawArrow>;
   readonly lines: ReadonlyArray<RawLine>;
   readonly metadata: ReadonlyArray<{ readonly key: string; readonly value: string }>;
@@ -270,6 +305,17 @@ export class LiveSceneAdapter {
     this.#tfUpdateCount = 0;
   }
 
+  public removeTopic(topic: string): void {
+    const bucket = this.#topicEntities.get(topic);
+    if (bucket) {
+      for (const old of bucket.values()) {
+        this.#entityByStableId.delete(old.stableId);
+      }
+      this.#topicEntities.delete(topic);
+    }
+    this.#topicIndices.delete(topic);
+  }
+
   public recycle(slotKey: SlotKey, buffer: ArrayBuffer): boolean {
     return this.#pool.recycle(slotKey, buffer);
   }
@@ -289,6 +335,9 @@ export class LiveSceneAdapter {
       cubeCount: entity.cubes.length,
       arrowCount: entity.arrows.length,
       lineCount: entity.lines.length,
+      sphereCount: entity.spheres.length,
+      cylinderCount: entity.cylinders.length,
+      triangleCount: entity.triangles.length,
       metadata: entity.metadata,
     };
   }
@@ -408,6 +457,9 @@ export class LiveSceneAdapter {
         timestamp,
         frameLocked: raw.frame_locked === true,
         cubes: Array.isArray(raw.cubes) ? raw.cubes : [],
+        spheres: Array.isArray(raw.spheres) ? raw.spheres : [],
+        cylinders: Array.isArray(raw.cylinders) ? raw.cylinders : [],
+        triangles: Array.isArray(raw.triangles) ? raw.triangles : [],
         arrows: Array.isArray(raw.arrows) ? raw.arrows : [],
         lines: Array.isArray(raw.lines) ? raw.lines : [],
         metadata,
@@ -437,8 +489,11 @@ export class LiveSceneAdapter {
     const lineBuf = this.#pool.acquire("lines");
     const boxBuf = this.#pool.acquire("boxes");
     const arrBuf = this.#pool.acquire("arrows");
+    const triBuf = this.#pool.acquire("triangles");
+    const sphBuf = this.#pool.acquire("spheres");
+    const cylBuf = this.#pool.acquire("cylinders");
 
-    if (!lineBuf || !boxBuf || !arrBuf) {
+    if (!lineBuf || !boxBuf || !arrBuf || !triBuf || !sphBuf || !cylBuf) {
       if (lineBuf) {
         this.#pool.recycle("lines", lineBuf);
       }
@@ -448,24 +503,73 @@ export class LiveSceneAdapter {
       if (arrBuf) {
         this.#pool.recycle("arrows", arrBuf);
       }
+      if (triBuf) {
+        this.#pool.recycle("triangles", triBuf);
+      }
+      if (sphBuf) {
+        this.#pool.recycle("spheres", sphBuf);
+      }
+      if (cylBuf) {
+        this.#pool.recycle("cylinders", cylBuf);
+      }
       return [];
     }
 
     const lineView = new Float32Array(lineBuf);
     const boxView = new Float32Array(boxBuf);
     const arrView = new Float32Array(arrBuf);
+    const triView = new Float32Array(triBuf);
+    const sphView = new Float32Array(sphBuf);
+    const cylView = new Float32Array(cylBuf);
 
     const lineStride = SLOT_LAYOUTS.lines.floatsPerRecord;
     const boxStride = SLOT_LAYOUTS.boxes.floatsPerRecord;
     const arrStride = SLOT_LAYOUTS.arrows.floatsPerRecord;
+    const triStride = SLOT_LAYOUTS.triangles.floatsPerRecord;
+    const sphStride = SLOT_LAYOUTS.spheres.floatsPerRecord;
+    const cylStride = SLOT_LAYOUTS.cylinders.floatsPerRecord;
 
     const lineCap = SLOT_LAYOUTS.lines.capacity;
     const boxCap = SLOT_LAYOUTS.boxes.capacity;
     const arrCap = SLOT_LAYOUTS.arrows.capacity;
+    const triCap = SLOT_LAYOUTS.triangles.capacity;
+    const sphCap = SLOT_LAYOUTS.spheres.capacity;
+    const cylCap = SLOT_LAYOUTS.cylinders.capacity;
 
     let lineVerts = 0;
     let boxCount = 0;
     let arrCount = 0;
+    let triVerts = 0;
+    let sphCount = 0;
+    let cylCount = 0;
+
+    const pushTriangleVertex = (
+      x: number,
+      y: number,
+      z: number,
+      u: number,
+      v: number,
+      r: number,
+      g: number,
+      b: number,
+      packed: number,
+      stableId: number,
+      alpha: number,
+    ): void => {
+      const off = triVerts * triStride;
+      triView[off] = x;
+      triView[off + 1] = y;
+      triView[off + 2] = z;
+      triView[off + 3] = u;
+      triView[off + 4] = v;
+      triView[off + 5] = r;
+      triView[off + 6] = g;
+      triView[off + 7] = b;
+      triView[off + 8] = packed;
+      triView[off + 9] = stableId;
+      triView[off + 10] = alpha;
+      triVerts += 1;
+    };
 
     const resolvedFixed =
       fixedFrame != undefined && fixedFrame.length > 0
@@ -484,11 +588,12 @@ export class LiveSceneAdapter {
         this.#transformTree.hasFrame(resolvedFixed) &&
         this.#transformTree.hasFrame(entity.frameId);
 
-      // Cubes -> instanced boxes: center(3), scale(3), quat(4), color(3), stableId(1), packed(1)
+      const lineStyle = parseLineStyle(entity.metadata);
+      const fillPattern = parseFillPattern(entity.metadata);
+      const roadArrowType = parseRoadArrowType(entity.metadata);
+
+      // Cubes -> instanced boxes (or flat crosswalk quad if metadata requests crosswalk)
       for (const cube of entity.cubes) {
-        if (boxCount >= boxCap) {
-          break;
-        }
         applyRawPose(this.#tmpInputPose, cube.pose);
         const pose = this.#resolvePose(
           this.#tmpInputPose,
@@ -501,33 +606,62 @@ export class LiveSceneAdapter {
         if (!pose) {
           continue;
         }
+        const sx = cube.size?.x ?? 1;
+        const sy = cube.size?.y ?? 1;
+        const sz = cube.size?.z ?? 1;
+        const cr = cube.color?.r ?? paletteColor[0];
+        const cg = cube.color?.g ?? paletteColor[1];
+        const cb = cube.color?.b ?? paletteColor[2];
+        const alpha = cube.color?.a ?? 1;
+
+        if (fillPattern != undefined && fillPattern !== 0 && triVerts + 6 <= triCap) {
+          const hx = sx * 0.5;
+          const hy = sy * 0.5;
+          const packed = packTopicAndStyle(entity.topicIndex, fillPattern);
+          const corners: readonly [number, number, number, number][] = [
+            [-hx, -hy, 0, 0],
+            [hx, -hy, sx, 0],
+            [hx, hy, sx, sy],
+            [-hx, -hy, 0, 0],
+            [hx, hy, sx, sy],
+            [-hx, hy, 0, sy],
+          ];
+          for (const [lx, ly, u, v] of corners) {
+            const [wx, wy, wz] = composePoint(lx, ly, 0, pose);
+            pushTriangleVertex(wx, wy, wz, u, v, cr, cg, cb, packed, entity.stableId, alpha);
+          }
+          continue;
+        }
+
+        if (boxCount >= boxCap) {
+          continue;
+        }
         const [qx, qy, qz, qw] = normalizeQuat(pose.orientation);
         const off = boxCount * boxStride;
-        const alpha = cube.color?.a ?? 1;
         boxView[off] = pose.position.x;
         boxView[off + 1] = pose.position.y;
         boxView[off + 2] = pose.position.z;
-        boxView[off + 3] = cube.size?.x ?? 1;
-        boxView[off + 4] = cube.size?.y ?? 1;
-        boxView[off + 5] = cube.size?.z ?? 1;
+        boxView[off + 3] = sx;
+        boxView[off + 4] = sy;
+        boxView[off + 5] = sz;
         boxView[off + 6] = qx;
         boxView[off + 7] = qy;
         boxView[off + 8] = qz;
         boxView[off + 9] = qw;
-        boxView[off + 10] = cube.color?.r ?? paletteColor[0];
-        boxView[off + 11] = cube.color?.g ?? paletteColor[1];
-        boxView[off + 12] = cube.color?.b ?? paletteColor[2];
+        boxView[off + 10] = cr;
+        boxView[off + 11] = cg;
+        boxView[off + 12] = cb;
         boxView[off + 13] = entity.stableId;
         boxView[off + 14] = packTopicAndAlpha(entity.topicIndex, alpha);
         boxCount += 1;
       }
 
-      // Arrows -> instanced cones: center(3), len(1), radius(1), quat(4), color(3), stableId(1), packed(1)
-      for (const arrow of entity.arrows) {
-        if (arrCount >= arrCap) {
+      // Spheres -> instanced ellipsoids
+      for (const sphere of entity.spheres) {
+        if (sphCount >= sphCap) {
           break;
         }
-        applyRawPose(this.#tmpInputPose, arrow.pose);
+        applyRawPose(this.#tmpInputPose, sphere.pose);
         const pose = this.#resolvePose(
           this.#tmpInputPose,
           entity.frameId,
@@ -540,10 +674,110 @@ export class LiveSceneAdapter {
           continue;
         }
         const [qx, qy, qz, qw] = normalizeQuat(pose.orientation);
+        const off = sphCount * sphStride;
+        const alpha = sphere.color?.a ?? 1;
+        sphView[off] = pose.position.x;
+        sphView[off + 1] = pose.position.y;
+        sphView[off + 2] = pose.position.z;
+        sphView[off + 3] = sphere.size?.x ?? 1;
+        sphView[off + 4] = sphere.size?.y ?? 1;
+        sphView[off + 5] = sphere.size?.z ?? 1;
+        sphView[off + 6] = qx;
+        sphView[off + 7] = qy;
+        sphView[off + 8] = qz;
+        sphView[off + 9] = qw;
+        sphView[off + 10] = sphere.color?.r ?? paletteColor[0];
+        sphView[off + 11] = sphere.color?.g ?? paletteColor[1];
+        sphView[off + 12] = sphere.color?.b ?? paletteColor[2];
+        sphView[off + 13] = entity.stableId;
+        sphView[off + 14] = packTopicAndAlpha(entity.topicIndex, alpha);
+        sphCount += 1;
+      }
+
+      // Cylinders -> instanced tapered cylinders / traffic cones
+      for (const cyl of entity.cylinders) {
+        if (cylCount >= cylCap) {
+          break;
+        }
+        applyRawPose(this.#tmpInputPose, cyl.pose);
+        const pose = this.#resolvePose(
+          this.#tmpInputPose,
+          entity.frameId,
+          resolvedFixed,
+          srcTime,
+          currentTime,
+          { canTransform },
+        );
+        if (!pose) {
+          continue;
+        }
+        const [qx, qy, qz, qw] = normalizeQuat(pose.orientation);
+        const sx = cyl.size?.x ?? 1;
+        const sy = cyl.size?.y ?? sx;
+        const baseRadius = Math.max(0.02, (sx + sy) * 0.25);
+        const bottomRadius = Math.max(0.005, baseRadius * (cyl.bottom_scale ?? 1));
+        const topRadius = Math.max(0.005, baseRadius * (cyl.top_scale ?? 1));
+        const height = Math.max(0.02, cyl.size?.z ?? 1);
+        const alpha = cyl.color?.a ?? 1;
+        const off = cylCount * cylStride;
+        cylView[off] = pose.position.x;
+        cylView[off + 1] = pose.position.y;
+        cylView[off + 2] = pose.position.z;
+        cylView[off + 3] = bottomRadius;
+        cylView[off + 4] = topRadius;
+        cylView[off + 5] = height;
+        cylView[off + 6] = qx;
+        cylView[off + 7] = qy;
+        cylView[off + 8] = qz;
+        cylView[off + 9] = qw;
+        cylView[off + 10] = cyl.color?.r ?? paletteColor[0];
+        cylView[off + 11] = cyl.color?.g ?? paletteColor[1];
+        cylView[off + 12] = cyl.color?.b ?? paletteColor[2];
+        cylView[off + 13] = entity.stableId;
+        cylView[off + 14] = packTopicAndAlpha(entity.topicIndex, alpha);
+        cylCount += 1;
+      }
+
+      // Arrows -> either flat road-surface guidance arrows (triangles) or 3D instanced arrows
+      for (const arrow of entity.arrows) {
+        applyRawPose(this.#tmpInputPose, arrow.pose);
+        const pose = this.#resolvePose(
+          this.#tmpInputPose,
+          entity.frameId,
+          resolvedFixed,
+          srcTime,
+          currentTime,
+          { canTransform },
+        );
+        if (!pose) {
+          continue;
+        }
+        const ar = arrow.color?.r ?? paletteColor[0];
+        const ag = arrow.color?.g ?? paletteColor[1];
+        const ab = arrow.color?.b ?? paletteColor[2];
+        const alpha = arrow.color?.a ?? 1;
+
+        if (roadArrowType != undefined) {
+          const len = Math.max(0.8, (arrow.shaft_length ?? 3.0) + (arrow.head_length ?? 1.0));
+          const width = Math.max(0.4, arrow.head_diameter ?? 1.6);
+          const arrowTris = buildRoadArrowTriangles(roadArrowType, len, width);
+          if (triVerts + arrowTris.length <= triCap) {
+            const packed = packTopicAndStyle(entity.topicIndex, 0);
+            for (const v of arrowTris) {
+              const [wx, wy, wz] = composePoint(v.x, v.y, v.z, pose);
+              pushTriangleVertex(wx, wy, wz, v.u, v.v, ar, ag, ab, packed, entity.stableId, alpha);
+            }
+          }
+          continue;
+        }
+
+        if (arrCount >= arrCap) {
+          continue;
+        }
+        const [qx, qy, qz, qw] = normalizeQuat(pose.orientation);
         const off = arrCount * arrStride;
         const len = Math.max(0.2, (arrow.shaft_length ?? 1.0) + (arrow.head_length ?? 0.35));
         const radius = Math.max(0.05, (arrow.head_diameter ?? 0.56) * 0.5);
-        const alpha = arrow.color?.a ?? 1;
         arrView[off] = pose.position.x;
         arrView[off + 1] = pose.position.y;
         arrView[off + 2] = pose.position.z;
@@ -553,15 +787,111 @@ export class LiveSceneAdapter {
         arrView[off + 6] = qy;
         arrView[off + 7] = qz;
         arrView[off + 8] = qw;
-        arrView[off + 9] = arrow.color?.r ?? paletteColor[0];
-        arrView[off + 10] = arrow.color?.g ?? paletteColor[1];
-        arrView[off + 11] = arrow.color?.b ?? paletteColor[2];
+        arrView[off + 9] = ar;
+        arrView[off + 10] = ag;
+        arrView[off + 11] = ab;
         arrView[off + 12] = entity.stableId;
         arrView[off + 13] = packTopicAndAlpha(entity.topicIndex, alpha);
         arrCount += 1;
       }
 
-      // Lines -> ribbon triangles in lines slot: x, y, z, s, side, r, g, b, packed, stableId, alpha
+      // TriangleListPrimitive -> triangles slot (supports optional indices, per-vertex colors, and fillPattern)
+      for (const triList of entity.triangles) {
+        const pts = triList.points;
+        if (!pts || pts.length < 3) {
+          continue;
+        }
+        applyRawPose(this.#tmpInputPose, triList.pose);
+        const pose = this.#resolvePose(
+          this.#tmpInputPose,
+          entity.frameId,
+          resolvedFixed,
+          srcTime,
+          currentTime,
+          { canTransform },
+        );
+        if (!pose) {
+          continue;
+        }
+        const packed = packTopicAndStyle(entity.topicIndex, fillPattern ?? 0);
+        const defR = triList.color?.r ?? paletteColor[0];
+        const defG = triList.color?.g ?? paletteColor[1];
+        const defB = triList.color?.b ?? paletteColor[2];
+        const defA = triList.color?.a ?? 1;
+        const indices = triList.indices;
+        const colors = triList.colors;
+
+        if (indices && indices.length >= 3) {
+          const triCount = Math.floor(indices.length / 3);
+          for (let t = 0; t < triCount && triVerts + 3 <= triCap; t++) {
+            const i0 = indices[t * 3]!;
+            const i1 = indices[t * 3 + 1]!;
+            const i2 = indices[t * 3 + 2]!;
+            const p0 = pts[i0];
+            const p1 = pts[i1];
+            const p2 = pts[i2];
+            if (!p0 || !p1 || !p2) {
+              continue;
+            }
+            const verts: readonly [Partial<Vec3>, number][] = [
+              [p0, i0],
+              [p1, i1],
+              [p2, i2],
+            ];
+            for (const [p, vi] of verts) {
+              const lx = p.x ?? 0;
+              const ly = p.y ?? 0;
+              const lz = p.z ?? 0;
+              const [wx, wy, wz] = composePoint(lx, ly, lz, pose);
+              const vc = colors?.[vi];
+              pushTriangleVertex(
+                wx,
+                wy,
+                wz,
+                lx,
+                ly,
+                vc?.r ?? defR,
+                vc?.g ?? defG,
+                vc?.b ?? defB,
+                packed,
+                entity.stableId,
+                vc?.a ?? defA,
+              );
+            }
+          }
+        } else {
+          const triCount = Math.floor(pts.length / 3);
+          for (let t = 0; t < triCount && triVerts + 3 <= triCap; t++) {
+            for (let k = 0; k < 3; k++) {
+              const vi = t * 3 + k;
+              const p = pts[vi];
+              if (!p) {
+                continue;
+              }
+              const lx = p.x ?? 0;
+              const ly = p.y ?? 0;
+              const lz = p.z ?? 0;
+              const [wx, wy, wz] = composePoint(lx, ly, lz, pose);
+              const vc = colors?.[vi];
+              pushTriangleVertex(
+                wx,
+                wy,
+                wz,
+                lx,
+                ly,
+                vc?.r ?? defR,
+                vc?.g ?? defG,
+                vc?.b ?? defB,
+                packed,
+                entity.stableId,
+                vc?.a ?? defA,
+              );
+            }
+          }
+        }
+      }
+
+      // Lines -> ribbon triangles in lines slot (with 9 AD lane styles) and/or filled polygons
       for (const line of entity.lines) {
         const pts = line.points;
         if (!pts || pts.length < 2) {
@@ -579,12 +909,53 @@ export class LiveSceneAdapter {
         if (!pose) {
           continue;
         }
-        const halfWidth = Math.max(0.03, (line.thickness ?? 0.12) * 0.5);
         const lr = line.color?.r ?? paletteColor[0];
         const lg = line.color?.g ?? paletteColor[1];
         const lb = line.color?.b ?? paletteColor[2];
         const alpha = line.color?.a ?? 1;
-        const packed = packTopicAndStyle(entity.topicIndex, 0);
+
+        // Filled polygon (crosswalk / diversion hatch / yellow grid / drivable area)
+        if (fillPattern != undefined && pts.length >= 3) {
+          const worldPts = pts.map((p) => {
+            const [wx, wy, wz] = composePoint(p.x ?? 0, p.y ?? 0, p.z ?? 0, pose);
+            return { x: wx, y: wy, z: wz };
+          });
+          const polyTris = triangulatePolygon(worldPts);
+          if (triVerts + polyTris.length <= triCap) {
+            const packedTri = packTopicAndStyle(entity.topicIndex, fillPattern);
+            for (const v of polyTris) {
+              pushTriangleVertex(
+                v.x,
+                v.y,
+                v.z,
+                v.u,
+                v.v,
+                lr,
+                lg,
+                lb,
+                packedTri,
+                entity.stableId,
+                alpha,
+              );
+            }
+          }
+          // Keep crisp solid outline for hatched diversion zones and no-parking grids;
+          // crosswalks and solid drivable areas render purely as filled triangles.
+          if (fillPattern === 0 || fillPattern === 1) {
+            continue;
+          }
+        }
+
+        const effectiveStyle = fillPattern != undefined ? 0 : lineStyle;
+        const isCompositeLane =
+          effectiveStyle === 2 ||
+          effectiveStyle === 3 ||
+          effectiveStyle === 4 ||
+          effectiveStyle === 5 ||
+          effectiveStyle === 8;
+        const defaultThickness = isCompositeLane ? 0.36 : 0.14;
+        const halfWidth = Math.max(0.03, (line.thickness ?? defaultThickness) * 0.5);
+        const packed = packTopicAndStyle(entity.topicIndex, effectiveStyle);
         const isList = line.type === 2;
         const isLoop = line.type === 1;
         const step = isList ? 2 : 1;
@@ -639,6 +1010,9 @@ export class LiveSceneAdapter {
       { slotKey: "lines", count: lineVerts, buffer: lineBuf },
       { slotKey: "boxes", count: boxCount, buffer: boxBuf },
       { slotKey: "arrows", count: arrCount, buffer: arrBuf },
+      { slotKey: "triangles", count: triVerts, buffer: triBuf },
+      { slotKey: "spheres", count: sphCount, buffer: sphBuf },
+      { slotKey: "cylinders", count: cylCount, buffer: cylBuf },
     ];
   }
 

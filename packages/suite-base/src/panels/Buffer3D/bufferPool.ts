@@ -20,11 +20,17 @@ export class BufferPool {
       lines: [],
       boxes: [],
       arrows: [],
+      triangles: [],
+      spheres: [],
+      cylinders: [],
     };
     this.#expectedByteLength = {
       lines: SLOT_LAYOUTS.lines.strideBytes * SLOT_LAYOUTS.lines.capacity,
       boxes: SLOT_LAYOUTS.boxes.strideBytes * SLOT_LAYOUTS.boxes.capacity,
       arrows: SLOT_LAYOUTS.arrows.strideBytes * SLOT_LAYOUTS.arrows.capacity,
+      triangles: SLOT_LAYOUTS.triangles.strideBytes * SLOT_LAYOUTS.triangles.capacity,
+      spheres: SLOT_LAYOUTS.spheres.strideBytes * SLOT_LAYOUTS.spheres.capacity,
+      cylinders: SLOT_LAYOUTS.cylinders.strideBytes * SLOT_LAYOUTS.cylinders.capacity,
     };
 
     for (const key of SLOT_KEYS) {
@@ -52,6 +58,9 @@ export class BufferPool {
       lines: this.#available.lines.length,
       boxes: this.#available.boxes.length,
       arrows: this.#available.arrows.length,
+      triangles: this.#available.triangles.length,
+      spheres: this.#available.spheres.length,
+      cylinders: this.#available.cylinders.length,
     };
   }
 }

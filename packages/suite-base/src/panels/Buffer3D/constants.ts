@@ -31,9 +31,34 @@ export const SLOT_LAYOUTS: Record<SlotKey, SlotLayout> = {
     floatsPerRecord: 14,
     capacity: 4_096,
   },
+  // x, y, z, u, v, r, g, b, packedTopicPattern, stableId, alpha
+  triangles: {
+    strideBytes: 44,
+    floatsPerRecord: 11,
+    capacity: 180_000,
+  },
+  // x, y, z, sx, sy, sz, qx, qy, qz, qw, r, g, b, stableId, packedTopicAlpha
+  spheres: {
+    strideBytes: 60,
+    floatsPerRecord: 15,
+    capacity: 4_096,
+  },
+  // x, y, z, bottomRadius, topRadius, height, qx, qy, qz, qw, r, g, b, stableId, packedTopicAlpha
+  cylinders: {
+    strideBytes: 60,
+    floatsPerRecord: 15,
+    capacity: 4_096,
+  },
 };
 
-export const SLOT_KEYS: readonly SlotKey[] = ["lines", "boxes", "arrows"];
+export const SLOT_KEYS: readonly SlotKey[] = [
+  "lines",
+  "boxes",
+  "arrows",
+  "triangles",
+  "spheres",
+  "cylinders",
+];
 
 export const BUFFER_COPIES_PER_SLOT = 2;
 
@@ -52,6 +77,8 @@ export const DEFAULT_TOPIC_PALETTE: readonly (readonly [number, number, number])
 
 export const BUFFER_3D_DEFAULT_CONFIG: Buffer3DConfig = {
   showGrid: true,
+  showHud: true,
+  demoMode: false,
   topicVisible: {},
   topicHighlight: {},
 };

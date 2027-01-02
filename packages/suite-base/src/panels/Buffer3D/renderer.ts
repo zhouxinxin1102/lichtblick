@@ -29,6 +29,41 @@ vec3 rotateByQuat(vec3 v, vec4 q) {
 }
 `;
 
+function createCompositeArrowGeometry(): THREE.BufferGeometry {
+  const shaft = new THREE.CylinderGeometry(0.32, 0.32, 0.68, 12);
+  shaft.rotateZ(-Math.PI / 2);
+  shaft.translate(0.34, 0, 0);
+  const shaftNonIdx = shaft.toNonIndexed();
+
+  const head = new THREE.ConeGeometry(1.0, 0.32, 12);
+  head.rotateZ(-Math.PI / 2);
+  head.translate(0.84, 0, 0);
+  const headNonIdx = head.toNonIndexed();
+
+  const shaftPos = shaftNonIdx.attributes.position!.array as Float32Array;
+  const headPos = headNonIdx.attributes.position!.array as Float32Array;
+  const shaftNorm = shaftNonIdx.attributes.normal!.array as Float32Array;
+  const headNorm = headNonIdx.attributes.normal!.array as Float32Array;
+
+  const mergedPos = new Float32Array(shaftPos.length + headPos.length);
+  mergedPos.set(shaftPos, 0);
+  mergedPos.set(headPos, shaftPos.length);
+
+  const mergedNorm = new Float32Array(shaftNorm.length + headNorm.length);
+  mergedNorm.set(shaftNorm, 0);
+  mergedNorm.set(headNorm, shaftNorm.length);
+
+  shaft.dispose();
+  shaftNonIdx.dispose();
+  head.dispose();
+  headNonIdx.dispose();
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(mergedPos, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(mergedNorm, 3));
+  return merged;
+}
+
 export interface Buffer3DRenderStats {
   drawCalls: number;
   activeCounts: Record<SlotKey, number>;
@@ -38,8 +73,8 @@ export interface Buffer3DRenderStats {
 
 /**
  * WebGL renderer for the RFC #85 binary-buffer 3D panel.
- * Maintains 3 persistent dynamic batches (lines, boxes, arrows) fed by real
- * Lichtblick SceneUpdate + TF streams, plus a 1x1 GPU ID-picking scene.
+ * Maintains 6 persistent dynamic batches (lines, boxes, arrows, triangles, spheres, cylinders)
+ * fed by real Lichtblick SceneUpdate + TF streams, plus a 1x1 GPU ID-picking scene.
  */
 export class Buffer3DRenderer {
   readonly #renderer: THREE.WebGLRenderer;
@@ -57,6 +92,9 @@ export class Buffer3DRenderer {
   readonly #lineGeo: THREE.BufferGeometry;
   readonly #boxGeo: THREE.InstancedBufferGeometry;
   readonly #arrowGeo: THREE.InstancedBufferGeometry;
+  readonly #triangleGeo: THREE.BufferGeometry;
+  readonly #sphereGeo: THREE.InstancedBufferGeometry;
+  readonly #cylinderGeo: THREE.InstancedBufferGeometry;
   readonly #disposables: { dispose(): void }[] = [];
 
   readonly #topicMaskData: Uint8Array;
@@ -72,6 +110,9 @@ export class Buffer3DRenderer {
     lines: 0,
     boxes: 0,
     arrows: 0,
+    triangles: 0,
+    spheres: 0,
+    cylinders: 0,
   };
 
   #width = 640;
@@ -141,11 +182,20 @@ export class Buffer3DRenderer {
       lines: new Float32Array(SLOT_LAYOUTS.lines.floatsPerRecord * SLOT_LAYOUTS.lines.capacity),
       boxes: new Float32Array(SLOT_LAYOUTS.boxes.floatsPerRecord * SLOT_LAYOUTS.boxes.capacity),
       arrows: new Float32Array(SLOT_LAYOUTS.arrows.floatsPerRecord * SLOT_LAYOUTS.arrows.capacity),
+      triangles: new Float32Array(
+        SLOT_LAYOUTS.triangles.floatsPerRecord * SLOT_LAYOUTS.triangles.capacity,
+      ),
+      spheres: new Float32Array(
+        SLOT_LAYOUTS.spheres.floatsPerRecord * SLOT_LAYOUTS.spheres.capacity,
+      ),
+      cylinders: new Float32Array(
+        SLOT_LAYOUTS.cylinders.floatsPerRecord * SLOT_LAYOUTS.cylinders.capacity,
+      ),
     };
     this.#interleaved = {
       lines: new THREE.InterleavedBuffer(this.#arrays.lines, SLOT_LAYOUTS.lines.floatsPerRecord),
       // InstancedInterleavedBuffer with meshPerAttribute = 1 ensures WebGL advances
-      // box/arrow attributes once per instance rather than once per cube/cone vertex.
+      // per-instance attributes once per instance rather than once per vertex.
       boxes: new THREE.InstancedInterleavedBuffer(
         this.#arrays.boxes,
         SLOT_LAYOUTS.boxes.floatsPerRecord,
@@ -156,10 +206,27 @@ export class Buffer3DRenderer {
         SLOT_LAYOUTS.arrows.floatsPerRecord,
         1,
       ),
+      triangles: new THREE.InterleavedBuffer(
+        this.#arrays.triangles,
+        SLOT_LAYOUTS.triangles.floatsPerRecord,
+      ),
+      spheres: new THREE.InstancedInterleavedBuffer(
+        this.#arrays.spheres,
+        SLOT_LAYOUTS.spheres.floatsPerRecord,
+        1,
+      ),
+      cylinders: new THREE.InstancedInterleavedBuffer(
+        this.#arrays.cylinders,
+        SLOT_LAYOUTS.cylinders.floatsPerRecord,
+        1,
+      ),
     };
     this.#interleaved.lines.setUsage(THREE.DynamicDrawUsage);
     this.#interleaved.boxes.setUsage(THREE.DynamicDrawUsage);
     this.#interleaved.arrows.setUsage(THREE.DynamicDrawUsage);
+    this.#interleaved.triangles.setUsage(THREE.DynamicDrawUsage);
+    this.#interleaved.spheres.setUsage(THREE.DynamicDrawUsage);
+    this.#interleaved.cylinders.setUsage(THREE.DynamicDrawUsage);
 
     // 1. Line ribbon batch: x, y, z, s, side, r, g, b, packed, stableId, alpha
     this.#lineGeo = new THREE.BufferGeometry();
@@ -242,13 +309,10 @@ export class Buffer3DRenderer {
     boxMesh.frustumCulled = false;
     boxPickMesh.frustumCulled = false;
 
-    // 3. Instanced velocity/direction arrows batch: center(3), lenRadius(2), quat(4), color(3), stableId(1), packed(1)
-    const baseArrow = new THREE.ConeGeometry(1.0, 1.0, 8);
-    baseArrow.rotateZ(-Math.PI / 2);
-    baseArrow.translate(0.5, 0, 0);
+    // 3. Instanced velocity/direction arrows batch (composite shaft + conical head)
+    const baseArrow = createCompositeArrowGeometry();
     this.#disposables.push(baseArrow);
     this.#arrowGeo = new THREE.InstancedBufferGeometry();
-    this.#arrowGeo.index = baseArrow.index;
     this.#arrowGeo.attributes.position = baseArrow.attributes.position;
     this.#arrowGeo.attributes.normal = baseArrow.attributes.normal;
     this.#arrowGeo.setAttribute(
@@ -285,8 +349,134 @@ export class Buffer3DRenderer {
     arrowMesh.frustumCulled = false;
     arrowPickMesh.frustumCulled = false;
 
-    this.#scene.add(lineMesh, boxMesh, arrowMesh);
-    this.#pickScene.add(linePickMesh, boxPickMesh, arrowPickMesh);
+    // 4. Filled triangles / polygons / crosswalks / road arrows batch:
+    //    x, y, z, u, v, r, g, b, packedTopicPattern, stableId, alpha
+    this.#triangleGeo = new THREE.BufferGeometry();
+    this.#triangleGeo.setAttribute(
+      "position",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.triangles, 3, 0),
+    );
+    this.#triangleGeo.setAttribute(
+      "aUV",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.triangles, 2, 3),
+    );
+    this.#triangleGeo.setAttribute(
+      "aColor",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.triangles, 3, 5),
+    );
+    this.#triangleGeo.setAttribute(
+      "aPacked",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.triangles, 1, 8),
+    );
+    this.#triangleGeo.setAttribute(
+      "aStableId",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.triangles, 1, 9),
+    );
+    this.#triangleGeo.setAttribute(
+      "aAlpha",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.triangles, 1, 10),
+    );
+    this.#triangleGeo.setDrawRange(0, 0);
+
+    const triMat = this.#createTriangleMaterial({ forPicking: false });
+    const triPickMat = this.#createTriangleMaterial({ forPicking: true });
+    this.#disposables.push(triMat, triPickMat);
+    const triMesh = new THREE.Mesh(this.#triangleGeo, triMat);
+    const triPickMesh = new THREE.Mesh(this.#triangleGeo, triPickMat);
+    triMesh.frustumCulled = false;
+    triPickMesh.frustumCulled = false;
+
+    // 5. Instanced spheres / ellipsoids batch
+    const baseSphere = new THREE.SphereGeometry(0.5, 16, 12);
+    this.#disposables.push(baseSphere);
+    this.#sphereGeo = new THREE.InstancedBufferGeometry();
+    this.#sphereGeo.index = baseSphere.index;
+    this.#sphereGeo.attributes.position = baseSphere.attributes.position;
+    this.#sphereGeo.attributes.normal = baseSphere.attributes.normal;
+    this.#sphereGeo.setAttribute(
+      "iCenter",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.spheres, 3, 0),
+    );
+    this.#sphereGeo.setAttribute(
+      "iScale",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.spheres, 3, 3),
+    );
+    this.#sphereGeo.setAttribute(
+      "iQuat",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.spheres, 4, 6),
+    );
+    this.#sphereGeo.setAttribute(
+      "iColor",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.spheres, 3, 10),
+    );
+    this.#sphereGeo.setAttribute(
+      "iStableId",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.spheres, 1, 13),
+    );
+    this.#sphereGeo.setAttribute(
+      "iPacked",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.spheres, 1, 14),
+    );
+    this.#sphereGeo.instanceCount = 0;
+
+    const sphereMat = this.#createSphereMaterial({ forPicking: false });
+    const spherePickMat = this.#createSphereMaterial({ forPicking: true });
+    this.#disposables.push(sphereMat, spherePickMat);
+    const sphereMesh = new THREE.Mesh(this.#sphereGeo, sphereMat);
+    const spherePickMesh = new THREE.Mesh(this.#sphereGeo, spherePickMat);
+    sphereMesh.frustumCulled = false;
+    spherePickMesh.frustumCulled = false;
+
+    // 6. Instanced tapered cylinders / traffic cones batch
+    const baseCylinder = new THREE.CylinderGeometry(1, 1, 1, 16);
+    this.#disposables.push(baseCylinder);
+    this.#cylinderGeo = new THREE.InstancedBufferGeometry();
+    this.#cylinderGeo.index = baseCylinder.index;
+    this.#cylinderGeo.attributes.position = baseCylinder.attributes.position;
+    this.#cylinderGeo.attributes.normal = baseCylinder.attributes.normal;
+    this.#cylinderGeo.setAttribute(
+      "iCenter",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.cylinders, 3, 0),
+    );
+    this.#cylinderGeo.setAttribute(
+      "iDims",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.cylinders, 3, 3),
+    );
+    this.#cylinderGeo.setAttribute(
+      "iQuat",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.cylinders, 4, 6),
+    );
+    this.#cylinderGeo.setAttribute(
+      "iColor",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.cylinders, 3, 10),
+    );
+    this.#cylinderGeo.setAttribute(
+      "iStableId",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.cylinders, 1, 13),
+    );
+    this.#cylinderGeo.setAttribute(
+      "iPacked",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.cylinders, 1, 14),
+    );
+    this.#cylinderGeo.instanceCount = 0;
+
+    const cylinderMat = this.#createCylinderMaterial({ forPicking: false });
+    const cylinderPickMat = this.#createCylinderMaterial({ forPicking: true });
+    this.#disposables.push(cylinderMat, cylinderPickMat);
+    const cylinderMesh = new THREE.Mesh(this.#cylinderGeo, cylinderMat);
+    const cylinderPickMesh = new THREE.Mesh(this.#cylinderGeo, cylinderPickMat);
+    cylinderMesh.frustumCulled = false;
+    cylinderPickMesh.frustumCulled = false;
+
+    this.#scene.add(triMesh, lineMesh, boxMesh, arrowMesh, sphereMesh, cylinderMesh);
+    this.#pickScene.add(
+      triPickMesh,
+      linePickMesh,
+      boxPickMesh,
+      arrowPickMesh,
+      spherePickMesh,
+      cylinderPickMesh,
+    );
   }
 
   #createLineMaterial({ forPicking }: { forPicking: boolean }): THREE.ShaderMaterial {
@@ -340,12 +530,37 @@ export class Buffer3DRenderer {
             forPicking
               ? `gl_FragColor = encodePickId(vStableId);`
               : `
-          if (vStyle > 0.5 && vStyle < 1.5) {
-            if (fract(vS / 6.0) > 0.52) discard;
-          } else if (vStyle >= 1.5) {
-            if (abs(vSide) < 0.28) discard;
-          }
           vec3 col = vColor;
+          if (vStyle > 0.5 && vStyle < 1.5) {
+            // 1: dashed
+            if (fract(vS / 6.0) > 0.5) discard;
+          } else if (vStyle >= 1.5 && vStyle < 2.5) {
+            // 2: double solid
+            if (abs(vSide) < 0.25) discard;
+          } else if (vStyle >= 2.5 && vStyle < 3.5) {
+            // 3: double dashed
+            if (abs(vSide) < 0.25 || fract(vS / 6.0) > 0.5) discard;
+          } else if (vStyle >= 3.5 && vStyle < 4.5) {
+            // 4: left solid (+side), right dashed (-side)
+            if (abs(vSide) < 0.25) discard;
+            if (vSide < 0.0 && fract(vS / 6.0) > 0.5) discard;
+          } else if (vStyle >= 4.5 && vStyle < 5.5) {
+            // 5: left dashed (+side), right solid (-side)
+            if (abs(vSide) < 0.25) discard;
+            if (vSide > 0.0 && fract(vS / 6.0) > 0.5) discard;
+          } else if (vStyle >= 5.5 && vStyle < 6.5) {
+            // 6: short dashed (intersection guide line)
+            if (fract(vS / 2.2) > 0.45) discard;
+          } else if (vStyle >= 6.5 && vStyle < 7.5) {
+            // 7: curb (alternating high-contrast blocks)
+            if (fract(vS / 1.6) > 0.5) col *= 0.22;
+          } else if (vStyle >= 7.5) {
+            // 8: fishbone (inner solid + outer speed-reduction dashes)
+            float a = abs(vSide);
+            bool innerSolid = a < 0.22;
+            bool outerDash = a > 0.48 && fract(vS / 2.4) < 0.45;
+            if (!innerSolid && !outerDash) discard;
+          }
           if (mask.g > 0.5) col = mix(col, vec3(0.22, 0.98, 0.72), 0.75);
           bool isSel = abs(vStableId - uSelectedId) < 0.5;
           bool isHov = abs(vStableId - uHoveredId) < 0.5;
@@ -374,6 +589,8 @@ export class Buffer3DRenderer {
         attribute float iPacked;
         varying vec3 vColor;
         varying vec3 vNormal;
+        varying vec3 vLocalPos;
+        varying vec3 vScale;
         varying float vStableId;
         varying float vTopicIdx;
         varying float vAlpha;
@@ -382,6 +599,8 @@ export class Buffer3DRenderer {
           vTopicIdx = floor(raw / 1024.0);
           vAlpha = (raw - vTopicIdx * 1024.0) / 1000.0;
           vColor = iColor;
+          vLocalPos = position;
+          vScale = iScale;
           vStableId = iStableId;
           vec3 scaled = position * iScale;
           vec3 rotated = rotateByQuat(scaled, iQuat);
@@ -396,6 +615,8 @@ export class Buffer3DRenderer {
         uniform sampler2D uTopicMask;
         varying vec3 vColor;
         varying vec3 vNormal;
+        varying vec3 vLocalPos;
+        varying vec3 vScale;
         varying float vStableId;
         varying float vTopicIdx;
         varying float vAlpha;
@@ -408,12 +629,26 @@ export class Buffer3DRenderer {
               : `
           float shade = 0.55 + 0.45 * max(dot(vNormal, normalize(vec3(0.4, -0.3, 0.85))), 0.0);
           vec3 col = vColor * shade;
+          float alpha = clamp(vAlpha, 0.2, 1.0);
+
+          // Crisp world-scaled edge outline on 3D bounding boxes
+          vec3 edgeDist = (0.5 - abs(vLocalPos)) * vScale;
+          float minDim = max(0.05, min(vScale.x, min(vScale.y, vScale.z)));
+          float edgeW = min(0.055, 0.14 * minDim);
+          float bx = 1.0 - step(edgeW, edgeDist.x);
+          float by = 1.0 - step(edgeW, edgeDist.y);
+          float bz = 1.0 - step(edgeW, edgeDist.z);
+          if (bx + by + bz >= 1.5) {
+            col = mix(vColor, vec3(1.0), 0.35);
+            alpha = max(alpha, 0.92);
+          }
+
           if (mask.g > 0.5) col = mix(col, vec3(0.22, 0.98, 0.72), 0.55);
           bool isSel = abs(vStableId - uSelectedId) < 0.5;
           bool isHov = abs(vStableId - uHoveredId) < 0.5;
           if (isSel) col = mix(col, vec3(1.0, 0.25, 0.72), 0.75);
           else if (isHov) col = mix(col, vec3(0.45, 1.0, 0.95), 0.65);
-          gl_FragColor = vec4(col, clamp(vAlpha, 0.2, 1.0));
+          gl_FragColor = vec4(col, alpha);
           `
           }
         }
@@ -483,6 +718,206 @@ export class Buffer3DRenderer {
     });
   }
 
+  #createTriangleMaterial({ forPicking }: { forPicking: boolean }): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      uniforms: this.#shaderUniforms,
+      side: THREE.DoubleSide,
+      transparent: !forPicking,
+      depthWrite: forPicking,
+      vertexShader: `
+        attribute vec2 aUV;
+        attribute vec3 aColor;
+        attribute float aPacked;
+        attribute float aStableId;
+        attribute float aAlpha;
+        varying vec2 vUV;
+        varying vec3 vColor;
+        varying float vTopicIdx;
+        varying float vPattern;
+        varying float vStableId;
+        varying float vAlpha;
+        void main() {
+          vUV = aUV;
+          vColor = aColor;
+          float raw = floor(aPacked + 0.5);
+          vTopicIdx = floor(raw / 16.0);
+          vPattern = raw - vTopicIdx * 16.0;
+          vStableId = aStableId;
+          vAlpha = aAlpha;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        ${PICK_ID_ENCODING_GLSL}
+        uniform float uSelectedId;
+        uniform float uHoveredId;
+        uniform sampler2D uTopicMask;
+        varying vec2 vUV;
+        varying vec3 vColor;
+        varying float vTopicIdx;
+        varying float vPattern;
+        varying float vStableId;
+        varying float vAlpha;
+        void main() {
+          vec4 mask = texture2D(uTopicMask, vec2((vTopicIdx + 0.5) / 256.0, 0.5));
+          if (mask.r < 0.5) discard;
+          ${
+            forPicking
+              ? `gl_FragColor = encodePickId(vStableId);`
+              : `
+          if (vPattern > 0.5 && vPattern < 1.5) {
+            // 1: crosswalk zebra stripes
+            if (fract(vUV.x / 0.9) > 0.5) discard;
+          } else if (vPattern >= 1.5 && vPattern < 2.5) {
+            // 2: 45-degree diagonal hatch (diversion / gore zone)
+            if (fract((vUV.x + vUV.y) / 1.2) > 0.35) discard;
+          } else if (vPattern >= 2.5) {
+            // 3: yellow no-parking grid
+            if (fract(vUV.x / 1.0) > 0.14 && fract(vUV.y / 1.0) > 0.14) discard;
+          }
+          vec3 col = vColor;
+          if (mask.g > 0.5) col = mix(col, vec3(0.22, 0.98, 0.72), 0.65);
+          bool isSel = abs(vStableId - uSelectedId) < 0.5;
+          bool isHov = abs(vStableId - uHoveredId) < 0.5;
+          if (isSel) col = vec3(1.0, 0.35, 0.82);
+          else if (isHov) col = vec3(0.35, 1.0, 0.95);
+          gl_FragColor = vec4(col, clamp(vAlpha, 0.12, 1.0));
+          `
+          }
+        }
+      `,
+    });
+  }
+
+  #createSphereMaterial({ forPicking }: { forPicking: boolean }): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      uniforms: this.#shaderUniforms,
+      transparent: !forPicking,
+      depthWrite: true,
+      vertexShader: `
+        ${QUAT_ROTATE_GLSL}
+        attribute vec3 iCenter;
+        attribute vec3 iScale;
+        attribute vec4 iQuat;
+        attribute vec3 iColor;
+        attribute float iStableId;
+        attribute float iPacked;
+        varying vec3 vColor;
+        varying vec3 vNormal;
+        varying float vStableId;
+        varying float vTopicIdx;
+        varying float vAlpha;
+        void main() {
+          float raw = floor(iPacked + 0.5);
+          vTopicIdx = floor(raw / 1024.0);
+          vAlpha = (raw - vTopicIdx * 1024.0) / 1000.0;
+          vColor = iColor;
+          vStableId = iStableId;
+          vec3 scaled = position * iScale;
+          vec3 rotated = rotateByQuat(scaled, iQuat);
+          vNormal = normalize(rotateByQuat(normal, iQuat));
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(iCenter + rotated, 1.0);
+        }
+      `,
+      fragmentShader: `
+        ${PICK_ID_ENCODING_GLSL}
+        uniform float uSelectedId;
+        uniform float uHoveredId;
+        uniform sampler2D uTopicMask;
+        varying vec3 vColor;
+        varying vec3 vNormal;
+        varying float vStableId;
+        varying float vTopicIdx;
+        varying float vAlpha;
+        void main() {
+          vec4 mask = texture2D(uTopicMask, vec2((vTopicIdx + 0.5) / 256.0, 0.5));
+          if (mask.r < 0.5) discard;
+          ${
+            forPicking
+              ? `gl_FragColor = encodePickId(vStableId);`
+              : `
+          float shade = 0.55 + 0.45 * max(dot(vNormal, normalize(vec3(0.4, -0.3, 0.85))), 0.0);
+          vec3 col = vColor * shade;
+          if (mask.g > 0.5) col = mix(col, vec3(0.22, 0.98, 0.72), 0.55);
+          bool isSel = abs(vStableId - uSelectedId) < 0.5;
+          bool isHov = abs(vStableId - uHoveredId) < 0.5;
+          if (isSel) col = mix(col, vec3(1.0, 0.25, 0.72), 0.75);
+          else if (isHov) col = mix(col, vec3(0.45, 1.0, 0.95), 0.65);
+          gl_FragColor = vec4(col, clamp(vAlpha, 0.2, 1.0));
+          `
+          }
+        }
+      `,
+    });
+  }
+
+  #createCylinderMaterial({ forPicking }: { forPicking: boolean }): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      uniforms: this.#shaderUniforms,
+      transparent: !forPicking,
+      depthWrite: true,
+      vertexShader: `
+        ${QUAT_ROTATE_GLSL}
+        attribute vec3 iCenter;
+        attribute vec3 iDims;
+        attribute vec4 iQuat;
+        attribute vec3 iColor;
+        attribute float iStableId;
+        attribute float iPacked;
+        varying vec3 vColor;
+        varying vec3 vNormal;
+        varying float vStableId;
+        varying float vTopicIdx;
+        varying float vAlpha;
+        void main() {
+          float raw = floor(iPacked + 0.5);
+          vTopicIdx = floor(raw / 1024.0);
+          vAlpha = (raw - vTopicIdx * 1024.0) / 1000.0;
+          vColor = iColor;
+          vStableId = iStableId;
+          // Three.js CylinderGeometry has height along Y in [-0.5, 0.5];
+          // rotate +90deg around X into Z-up ROS/Foxglove coordinates: (x, -z, y)
+          float t = clamp(position.y + 0.5, 0.0, 1.0);
+          float rad = mix(iDims.x, iDims.y, t);
+          vec3 scaled = vec3(position.x * rad, -position.z * rad, position.y * iDims.z);
+          vec3 localNormal = vec3(normal.x, -normal.z, normal.y);
+          vec3 rotated = rotateByQuat(scaled, iQuat);
+          vNormal = normalize(rotateByQuat(localNormal, iQuat));
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(iCenter + rotated, 1.0);
+        }
+      `,
+      fragmentShader: `
+        ${PICK_ID_ENCODING_GLSL}
+        uniform float uSelectedId;
+        uniform float uHoveredId;
+        uniform sampler2D uTopicMask;
+        varying vec3 vColor;
+        varying vec3 vNormal;
+        varying float vStableId;
+        varying float vTopicIdx;
+        varying float vAlpha;
+        void main() {
+          vec4 mask = texture2D(uTopicMask, vec2((vTopicIdx + 0.5) / 256.0, 0.5));
+          if (mask.r < 0.5) discard;
+          ${
+            forPicking
+              ? `gl_FragColor = encodePickId(vStableId);`
+              : `
+          float shade = 0.55 + 0.45 * max(dot(vNormal, normalize(vec3(0.4, -0.3, 0.85))), 0.0);
+          vec3 col = vColor * shade;
+          if (mask.g > 0.5) col = mix(col, vec3(0.22, 0.98, 0.72), 0.55);
+          bool isSel = abs(vStableId - uSelectedId) < 0.5;
+          bool isHov = abs(vStableId - uHoveredId) < 0.5;
+          if (isSel) col = mix(col, vec3(1.0, 0.25, 0.72), 0.75);
+          else if (isHov) col = mix(col, vec3(0.45, 1.0, 0.95), 0.65);
+          gl_FragColor = vec4(col, clamp(vAlpha, 0.2, 1.0));
+          `
+          }
+        }
+      `,
+    });
+  }
+
   public applyPacket(packet: FramePacket): void {
     const t0 = performance.now();
     const layout = SLOT_LAYOUTS[packet.slotKey];
@@ -498,12 +933,25 @@ export class Buffer3DRenderer {
     }
 
     this.#activeCounts[packet.slotKey] = clampedCount;
-    if (packet.slotKey === "lines") {
-      this.#lineGeo.setDrawRange(0, clampedCount);
-    } else if (packet.slotKey === "boxes") {
-      this.#boxGeo.instanceCount = clampedCount;
-    } else {
-      this.#arrowGeo.instanceCount = clampedCount;
+    switch (packet.slotKey) {
+      case "lines":
+        this.#lineGeo.setDrawRange(0, clampedCount);
+        break;
+      case "boxes":
+        this.#boxGeo.instanceCount = clampedCount;
+        break;
+      case "arrows":
+        this.#arrowGeo.instanceCount = clampedCount;
+        break;
+      case "triangles":
+        this.#triangleGeo.setDrawRange(0, clampedCount);
+        break;
+      case "spheres":
+        this.#sphereGeo.instanceCount = clampedCount;
+        break;
+      case "cylinders":
+        this.#cylinderGeo.instanceCount = clampedCount;
+        break;
     }
     this.#lastCopyMs = performance.now() - t0;
   }
@@ -632,6 +1080,9 @@ export class Buffer3DRenderer {
     this.#lineGeo.dispose();
     this.#boxGeo.dispose();
     this.#arrowGeo.dispose();
+    this.#triangleGeo.dispose();
+    this.#sphereGeo.dispose();
+    this.#cylinderGeo.dispose();
     for (const resource of this.#disposables) {
       resource.dispose();
     }

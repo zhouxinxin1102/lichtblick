@@ -62,7 +62,7 @@ describe("LiveSceneAdapter", () => {
     expect(adapter.chooseDefaultFixedFrame()).toBe("world");
 
     const packets = adapter.packFrame("world", t0);
-    expect(packets).toHaveLength(3);
+    expect(packets).toHaveLength(6);
 
     const boxPacket = packets.find((p) => p.slotKey === "boxes")!;
     expect(boxPacket.count).toBe(1);
@@ -83,6 +83,9 @@ describe("LiveSceneAdapter", () => {
       cubeCount: 1,
       arrowCount: 1,
       lineCount: 1,
+      sphereCount: 0,
+      cylinderCount: 0,
+      triangleCount: 0,
       metadata: [{ key: "class", value: "vehicle" }],
     });
 
@@ -174,31 +177,147 @@ describe("LiveSceneAdapter", () => {
     adapter.addSceneUpdateMessage("/lanes", {
       entities: [{ id: "lane-1", frame_id: "ego", timestamp: t0, cubes: [{}] }],
     });
-    const [lines1, boxes1, arrows1] = adapter.packFrame("ego", t0);
-    const id1 = new Float32Array(boxes1!.buffer)[13]!;
-    adapter.recycle(lines1!.slotKey, lines1!.buffer);
-    adapter.recycle(boxes1!.slotKey, boxes1!.buffer);
-    adapter.recycle(arrows1!.slotKey, arrows1!.buffer);
+    const packets1 = adapter.packFrame("ego", t0);
+    const boxes1 = packets1.find((p) => p.slotKey === "boxes")!;
+    const id1 = new Float32Array(boxes1.buffer)[13]!;
+    for (const p of packets1) {
+      adapter.recycle(p.slotKey, p.buffer);
+    }
 
     adapter.addSceneUpdateMessage("/lanes", {
       entities: [{ id: "lane-1", frame_id: "ego", timestamp: t0, cubes: [{}, {}] }],
     });
-    const [lines2, boxes2, arrows2] = adapter.packFrame("ego", t0);
-    const id2 = new Float32Array(boxes2!.buffer)[13]!;
-    expect(boxes2!.count).toBe(2);
+    const packets2 = adapter.packFrame("ego", t0);
+    const boxes2 = packets2.find((p) => p.slotKey === "boxes")!;
+    const id2 = new Float32Array(boxes2.buffer)[13]!;
+    expect(boxes2.count).toBe(2);
     expect(id2).toBe(id1);
-    adapter.recycle(lines2!.slotKey, lines2!.buffer);
-    adapter.recycle(boxes2!.slotKey, boxes2!.buffer);
-    adapter.recycle(arrows2!.slotKey, arrows2!.buffer);
+    for (const p of packets2) {
+      adapter.recycle(p.slotKey, p.buffer);
+    }
 
     adapter.addSceneUpdateMessage("/lanes", {
       deletions: [{ type: 0, id: "lane-1" }],
     });
-    const [lines3, boxes3, arrows3] = adapter.packFrame("ego", t0);
-    expect(boxes3!.count).toBe(0);
+    const packets3 = adapter.packFrame("ego", t0);
+    const boxes3 = packets3.find((p) => p.slotKey === "boxes")!;
+    expect(boxes3.count).toBe(0);
     expect(adapter.inspect(id1)).toBeUndefined();
-    adapter.recycle(lines3!.slotKey, lines3!.buffer);
-    adapter.recycle(boxes3!.slotKey, boxes3!.buffer);
-    adapter.recycle(arrows3!.slotKey, arrows3!.buffer);
+    for (const p of packets3) {
+      adapter.recycle(p.slotKey, p.buffer);
+    }
+  });
+
+  it("packs AD lane styles, crosswalk polygons, road guidance arrows, spheres, cylinders, and triangles", () => {
+    const adapter = new LiveSceneAdapter(new BufferPool(2));
+    const t0 = { sec: 5, nsec: 0 };
+
+    adapter.addSceneUpdateMessage("/ad_map", {
+      entities: [
+        {
+          id: "lane-lsrd",
+          frame_id: "base_link",
+          timestamp: t0,
+          metadata: [{ key: "line_style", value: "left_solid_right_dashed" }],
+          lines: [
+            {
+              type: 0,
+              points: [
+                { x: 0, y: 0, z: 0 },
+                { x: 10, y: 0, z: 0 },
+              ],
+            },
+          ],
+        },
+        {
+          id: "zebra-1",
+          frame_id: "base_link",
+          timestamp: t0,
+          metadata: [{ key: "marking_type", value: "crosswalk" }],
+          lines: [
+            {
+              type: 1,
+              points: [
+                { x: 0, y: -4, z: 0 },
+                { x: 0, y: 4, z: 0 },
+                { x: 3, y: 4, z: 0 },
+                { x: 3, y: -4, z: 0 },
+              ],
+            },
+          ],
+        },
+        {
+          id: "road-arrow-1",
+          frame_id: "base_link",
+          timestamp: t0,
+          metadata: [{ key: "arrow_type", value: "straight_left" }],
+          arrows: [
+            {
+              pose: { position: { x: 5, y: 0, z: 0 } },
+              shaft_length: 3,
+              head_length: 1,
+              head_diameter: 1.6,
+            },
+          ],
+        },
+        {
+          id: "cone-and-wp",
+          frame_id: "base_link",
+          timestamp: t0,
+          spheres: [
+            { pose: { position: { x: 1, y: 2, z: 0.5 } }, size: { x: 0.4, y: 0.4, z: 0.4 } },
+          ],
+          cylinders: [
+            {
+              pose: { position: { x: 2, y: 3, z: 0.35 } },
+              size: { x: 0.5, y: 0.5, z: 0.7 },
+              bottom_scale: 1.0,
+              top_scale: 0.15,
+            },
+          ],
+          triangles: [
+            {
+              points: [
+                { x: 0, y: 0, z: 0 },
+                { x: 1, y: 0, z: 0 },
+                { x: 0, y: 1, z: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const packets = adapter.packFrame("base_link", t0);
+    const linePkt = packets.find((p) => p.slotKey === "lines")!;
+    const triPkt = packets.find((p) => p.slotKey === "triangles")!;
+    const sphPkt = packets.find((p) => p.slotKey === "spheres")!;
+    const cylPkt = packets.find((p) => p.slotKey === "cylinders")!;
+    const arrPkt = packets.find((p) => p.slotKey === "arrows")!;
+
+    // Only the lane line goes into lines (crosswalk emits purely to triangles)
+    expect(linePkt.count).toBe(6);
+    const lineView = new Float32Array(linePkt.buffer);
+    // packedTopicStyle at offset 8: topicIndex(1) * 16 + style(4) = 20
+    expect(lineView[8]).toBe(20);
+
+    // Crosswalk (6 verts) + straight_left road arrow (> 0 verts) + TriangleListPrimitive (3 verts)
+    expect(triPkt.count).toBeGreaterThan(9);
+    // Road arrow went to triangles, not 3D arrows
+    expect(arrPkt.count).toBe(0);
+    expect(sphPkt.count).toBe(1);
+    expect(cylPkt.count).toBe(1);
+
+    const cylView = new Float32Array(cylPkt.buffer);
+    expect(cylView[3]).toBeCloseTo(0.25); // bottomRadius = 0.5 * 0.5 * 1.0
+    expect(cylView[4]).toBeCloseTo(0.0375); // topRadius = 0.5 * 0.5 * 0.15
+    expect(cylView[5]).toBeCloseTo(0.7); // height
+
+    for (const p of packets) {
+      adapter.recycle(p.slotKey, p.buffer);
+    }
+
+    adapter.removeTopic("/ad_map");
+    expect(adapter.getTopicInfos()).toHaveLength(0);
   });
 });

@@ -5,9 +5,39 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
-export type SlotKey = "lines" | "boxes" | "arrows";
+export type SlotKey = "lines" | "boxes" | "arrows" | "triangles" | "spheres" | "cylinders";
 
-export type LineStyle = 0 | 1 | 2; // 0: solid, 1: dashed, 2: double
+/**
+ * Autonomous-driving lane line styles (4-bit value 0..15 packed into line vertices):
+ * 0: solid
+ * 1: dashed
+ * 2: double_solid
+ * 3: double_dashed
+ * 4: left_solid_right_dashed
+ * 5: left_dashed_right_solid
+ * 6: short_dashed (intersection guide line)
+ * 7: curb (alternating high-contrast road edge blocks)
+ * 8: fishbone (speed-reduction outer dashed + inner solid)
+ */
+export type LineStyle = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
+/**
+ * Procedural ground/polygon fill patterns (4-bit value 0..15 packed into triangle vertices):
+ * 0: solid fill (drivable area, stop bar, road arrow, generic polygon)
+ * 1: crosswalk (zebra stripes along U)
+ * 2: hatch (45-deg diagonal diversion / no-entry stripes)
+ * 3: grid (criss-cross no-parking box)
+ */
+export type FillPattern = 0 | 1 | 2 | 3;
+
+export type RoadArrowType =
+  | "straight"
+  | "left"
+  | "right"
+  | "straight_left"
+  | "straight_right"
+  | "u_turn"
+  | "left_right";
 
 export interface SlotLayout {
   readonly strideBytes: number;
@@ -31,6 +61,9 @@ export interface EntityMetadata {
   readonly cubeCount: number;
   readonly arrowCount: number;
   readonly lineCount: number;
+  readonly sphereCount: number;
+  readonly cylinderCount: number;
+  readonly triangleCount: number;
   readonly metadata: ReadonlyArray<{ readonly key: string; readonly value: string }>;
 }
 
@@ -47,6 +80,7 @@ export interface Buffer3DConfig {
   fixedFrame?: string;
   showGrid: boolean;
   showHud?: boolean;
+  demoMode?: boolean;
   topicVisible: Record<string, boolean>;
   topicHighlight: Record<string, boolean>;
 }
@@ -61,9 +95,9 @@ export interface TopicInfoItem {
 export const PICK_STABLE_ID_MASK = 0x00ffffff; // 24-bit unique entity ID (~16.7M entities)
 
 /**
- * Pack a topic index (0..255) and line style (0..15) into a float32-safe integer.
+ * Pack a topic index (0..255) and 4-bit style/pattern (0..15) into a float32-safe integer.
  */
-export function packTopicAndStyle(topicIndex: number, style: LineStyle): number {
+export function packTopicAndStyle(topicIndex: number, style: number): number {
   const ns = Math.max(0, Math.min(255, Math.floor(topicIndex)));
   const st = Math.max(0, Math.min(15, Math.floor(style)));
   return ns * 16 + st;
@@ -73,7 +107,7 @@ export function unpackTopicAndStyle(packed: number): { topicIndex: number; style
   const raw = Math.floor(packed);
   const topicIndex = Math.floor(raw / 16) & 0xff;
   const styleRaw = raw & 0x0f;
-  const style: LineStyle = styleRaw === 1 || styleRaw === 2 ? styleRaw : 0;
+  const style = (styleRaw <= 8 ? styleRaw : 0) as LineStyle;
   return { topicIndex, style };
 }
 
