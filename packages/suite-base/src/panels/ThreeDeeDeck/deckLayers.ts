@@ -24,12 +24,28 @@ type ColorCacheEntry = {
   buffer: Uint8Array;
 };
 
+const textDecoder = new TextDecoder();
+
+type DecodedTextItem = {
+  text: string;
+  position: [number, number, number];
+  color: [number, number, number, number];
+  size: number;
+};
+
+type DecodedTextCacheEntry = {
+  batchVersion: number;
+  colorKey: string;
+  items: DecodedTextItem[];
+};
+
 /**
- * Caches per-topic color override Uint8Arrays so changing color while paused updates GPU style
- * immediately without re-running the geometry worker, and tracks exact style upload bytes.
+ * Caches per-topic color override Uint8Arrays and decoded UTF-8 text items so changing color
+ * or orbiting camera while paused never re-runs the geometry worker or re-decodes unchanged labels.
  */
 export class StyleColorCache {
   #cache = new Map<string, ColorCacheEntry>();
+  #textCache = new Map<string, DecodedTextCacheEntry>();
 
   public getOverrideBuffer(
     cacheKey: string,
@@ -53,16 +69,61 @@ export class StyleColorCache {
     return { buffer, uploadedBytes: buffer.byteLength };
   }
 
+  public getDecodedTexts(
+    topic: string,
+    batch: TopicGeometryBatch,
+    overrideRgba: [number, number, number, number] | undefined,
+  ): { items: DecodedTextItem[]; uploadedBytes: number } {
+    const colorKey = overrideRgba
+      ? `${overrideRgba[0]},${overrideRgba[1]},${overrideRgba[2]},255`
+      : "default";
+    const existing = this.#textCache.get(topic);
+    if (existing?.batchVersion === batch.batchVersion && existing.colorKey === colorKey) {
+      return { items: existing.items, uploadedBytes: 0 };
+    }
+
+    const { count, startIndices, textBytes, positions, colors, sizes } = batch.texts;
+    const items: DecodedTextItem[] = new Array<DecodedTextItem>(count);
+    for (let i = 0; i < count; i++) {
+      const byteStart = startIndices[i] ?? 0;
+      const byteEnd =
+        i + 1 < count ? (startIndices[i + 1] ?? textBytes.byteLength) : textBytes.byteLength;
+      const text = textDecoder.decode(textBytes.subarray(byteStart, byteEnd));
+      const pBase = i * 3;
+      const cBase = i * 4;
+      items[i] = {
+        text,
+        position: [positions[pBase] ?? 0, positions[pBase + 1] ?? 0, positions[pBase + 2] ?? 0],
+        color: overrideRgba
+          ? [overrideRgba[0], overrideRgba[1], overrideRgba[2], 255]
+          : [
+              colors[cBase] ?? 255,
+              colors[cBase + 1] ?? 255,
+              colors[cBase + 2] ?? 255,
+              colors[cBase + 3] ?? 255,
+            ],
+        size: sizes[i] ?? 14,
+      };
+    }
+
+    this.#textCache.set(topic, { batchVersion: batch.batchVersion, colorKey, items });
+    return { items, uploadedBytes: overrideRgba ? count * 4 : 0 };
+  }
+
   public deletePrefix(prefix: string): void {
     for (const key of this.#cache.keys()) {
       if (key.startsWith(prefix)) {
         this.#cache.delete(key);
       }
     }
+    if (prefix.startsWith("texts:")) {
+      this.#textCache.delete(prefix.slice("texts:".length));
+    }
   }
 
   public clear(): void {
     this.#cache.clear();
+    this.#textCache.clear();
   }
 }
 
@@ -255,6 +316,7 @@ export function buildDeckLayers(params: {
           id: `cubes:${topic}`,
           coordinateSystem: "cartesian",
           mesh: UNIT_CUBE_MESH,
+          material: { ambient: 0.65, diffuse: 0.5, shininess: 16 },
           pickable: true,
           autoHighlight: false,
           data: {
@@ -310,7 +372,7 @@ export function buildDeckLayers(params: {
       }
     }
 
-    // 2. Trajectory Polylines (PathLayer with binary startIndices + positions/colors/widths)
+    // 2. Trajectory Polylines (PathLayer with binary startIndices + _pathType "open")
     if (batch.paths.pathCount > 0 && batch.paths.vertexCount > 0) {
       totalPaths += batch.paths.pathCount;
       let pathColorValue = batch.paths.colors;
@@ -328,6 +390,7 @@ export function buildDeckLayers(params: {
         new PathLayer({
           id: `paths:${topic}`,
           coordinateSystem: "cartesian",
+          _pathType: "open",
           pickable: true,
           widthUnits: "meters",
           widthMinPixels: 2,
@@ -350,22 +413,18 @@ export function buildDeckLayers(params: {
       );
     }
 
-    // 3. Dynamic ID Text Labels (TextLayer with binary UTF-8 textBytes + startIndices)
+    // 3. Dynamic ID Text Labels (decoded from Worker UTF-8 binary buffer, cached per batch/style)
     if (batch.texts.count > 0) {
       totalTexts += batch.texts.count;
-      let textColorValue = batch.texts.colors;
-      if (overrideRgba) {
-        const res = styleColorCache.getOverrideBuffer(
-          `texts:${topic}`,
-          [overrideRgba[0], overrideRgba[1], overrideRgba[2], 255],
-          batch.texts.count,
-        );
-        textColorValue = res.buffer;
-        styleUploadBytes += res.uploadedBytes;
-      }
+      const { items: textItems, uploadedBytes } = styleColorCache.getDecodedTexts(
+        topic,
+        batch,
+        overrideRgba,
+      );
+      styleUploadBytes += uploadedBytes;
 
       layers.push(
-        new TextLayer({
+        new TextLayer<DecodedTextItem>({
           id: `texts:${topic}`,
           coordinateSystem: "cartesian",
           pickable: true,
@@ -376,16 +435,11 @@ export function buildDeckLayers(params: {
           background: true,
           getBackgroundColor: [16, 18, 24, 180],
           backgroundPadding: [4, 2],
-          data: {
-            length: batch.texts.count,
-            startIndices: batch.texts.startIndices,
-            attributes: {
-              getText: { value: batch.texts.textBytes, size: 1 },
-              getPosition: { value: batch.texts.positions, size: 3 },
-              getColor: { value: textColorValue, size: 4, normalized: true },
-              getSize: { value: batch.texts.sizes, size: 1 },
-            },
-          },
+          data: textItems,
+          getText: (d) => d.text,
+          getPosition: (d) => d.position,
+          getColor: (d) => d.color,
+          getSize: (d) => d.size,
           updateTriggers: {
             getColor: [batch.batchVersion, colorTrigger],
             getText: [batch.batchVersion],

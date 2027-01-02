@@ -104,6 +104,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     workerCompletedAtMs,
     resolvedRenderFrameId,
     availableFrames: engine.getAvailableFrames(),
+    frameOptions: engine.getFrameOptions(),
     batches,
   };
 

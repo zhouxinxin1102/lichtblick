@@ -28,6 +28,7 @@ export type WorkerBatchCallback = (
 export type DeckWorkerClientOptions = {
   onBatches: WorkerBatchCallback;
   onStaleDrop?: () => void;
+  onError?: (message: string) => void;
   /** Disable Web Worker creation (useful for deterministic unit tests). */
   forceSync?: boolean;
 };
@@ -44,6 +45,7 @@ export class DeckWorkerClient {
   #syncEngine: DeckGeometryEngine | undefined;
   #onBatches: WorkerBatchCallback;
   #onStaleDrop?: () => void;
+  #onError?: (message: string) => void;
   #generation = 1;
   #inFlight = false;
   #disposed = false;
@@ -60,12 +62,17 @@ export class DeckWorkerClient {
   public constructor(options: DeckWorkerClientOptions) {
     this.#onBatches = options.onBatches;
     this.#onStaleDrop = options.onStaleDrop;
+    this.#onError = options.onError;
 
     if (options.forceSync !== true && typeof Worker !== "undefined") {
       try {
         const worker = new Worker(new URL("./deckGeometry.worker", import.meta.url));
         worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
           this.#handleWorkerResponse(event.data);
+        };
+        worker.onerror = (event: ErrorEvent) => {
+          this.#inFlight = false;
+          this.#onError?.(event.message || "Geometry worker error");
         };
         this.#worker = worker;
       } catch {
@@ -283,6 +290,7 @@ export class DeckWorkerClient {
         workerCompletedAtMs,
         resolvedRenderFrameId,
         availableFrames: this.#syncEngine.getAvailableFrames(),
+        frameOptions: this.#syncEngine.getFrameOptions(),
         batches,
       };
       this.#handleWorkerResponse(response, coalescedInClient);

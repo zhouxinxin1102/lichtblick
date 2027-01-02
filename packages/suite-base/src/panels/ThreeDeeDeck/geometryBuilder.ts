@@ -134,13 +134,17 @@ function normalizeText(raw: Partial<TextPrimitive>): NormalizedText {
   };
 }
 
+export function normalizeFrameId(frameId: string): string {
+  return frameId.startsWith("/") ? frameId.slice(1) : frameId;
+}
+
 function normalizeEntity(
   raw: Partial<SceneEntity>,
   receiveTimeNs: bigint,
   fallbackIndex: number,
 ): NormalizedEntity {
   const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : `entity-${fallbackIndex}`;
-  const frameId = typeof raw.frame_id === "string" ? raw.frame_id : "";
+  const frameId = typeof raw.frame_id === "string" ? normalizeFrameId(raw.frame_id) : "";
   const timestamp = normalizeTime(raw.timestamp);
   const timestampNs = toNanoSec(timestamp);
   const lifetime = normalizeTime(raw.lifetime);
@@ -268,9 +272,19 @@ export class DeckGeometryEngine {
     return Array.from(frames).sort();
   }
 
+  public getFrameOptions(): { label: string; value: string }[] {
+    const treeList = this.#transformTree.frameList();
+    const seen = new Set(treeList.map((item) => item.value));
+    const extras = Array.from(this.#knownEntityFrames)
+      .filter((f) => f.length > 0 && !seen.has(f))
+      .sort()
+      .map((f) => ({ label: `${f} (no transform)`, value: f }));
+    return [...treeList, ...extras];
+  }
+
   public resolveRenderFrameId(requested: string | undefined): string {
     if (requested != undefined && requested.length > 0) {
-      return requested;
+      return normalizeFrameId(requested);
     }
     const available = this.getAvailableFrames();
     for (const preferred of DEFAULT_FRAME_PREFERENCE) {
@@ -289,8 +303,8 @@ export class DeckGeometryEngine {
 
     let changed = false;
     const addTf = (
-      childFrameId: string,
-      parentFrameId: string,
+      rawChildFrameId: string,
+      rawParentFrameId: string,
       stampNs: bigint,
       tx: number,
       ty: number,
@@ -300,6 +314,8 @@ export class DeckGeometryEngine {
       qz: number,
       qw: number,
     ) => {
+      const childFrameId = normalizeFrameId(rawChildFrameId);
+      const parentFrameId = normalizeFrameId(rawParentFrameId);
       if (!childFrameId || !parentFrameId) {
         return;
       }
@@ -547,7 +563,7 @@ export class DeckGeometryEngine {
     const wireframeColors = new Uint8Array(wireframeCount * 4);
     const wireframeEntityIndices = new Uint32Array(wireframeCount);
 
-    const pathStartIndices = new Uint32Array(pathCount);
+    const pathStartIndices = new Uint32Array(pathCount + 1);
     const pathPositions = new Float32Array(pathVertexCount * 3);
     const pathColors = new Uint8Array(pathVertexCount * 4);
     const pathWidths = new Float32Array(pathVertexCount);
@@ -730,6 +746,7 @@ export class DeckGeometryEngine {
       }
     }
 
+    pathStartIndices[pathCount] = vertexIdx;
     this.#batchVersion += 1;
 
     return {

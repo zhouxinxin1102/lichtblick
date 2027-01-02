@@ -105,10 +105,10 @@ describe("DeckGeometryEngine", () => {
     expect(batch.wireframes.count).toBe(12);
     expect(batch.wireframes.entityIndices[11]).toBe(0);
 
-    // Paths
+    // Paths (startIndices includes trailing vertexCount sentinel for deck.gl _pathType: "open")
     expect(batch.paths.pathCount).toBe(1);
     expect(batch.paths.vertexCount).toBe(3);
-    expect(batch.paths.startIndices[0]).toBe(0);
+    expect(Array.from(batch.paths.startIndices)).toEqual([0, 3]);
     expect(batch.paths.positions[0]).toBeCloseTo(5);
     expect(batch.paths.positions[6]).toBeCloseTo(11);
     expect(batch.paths.entityIndices[0]).toBe(0);
@@ -125,7 +125,7 @@ describe("DeckGeometryEngine", () => {
     expect(JSON.stringify(update)).toBe(frozenSnapshot);
   });
 
-  it("applies TF transforms at message time and reports missing transforms explicitly", () => {
+  it("applies TF transforms at message time, normalizes leading slashes, and reports missing transforms", () => {
     const engine = new DeckGeometryEngine();
     engine.applyTransformUpdate({
       schemaName: "foxglove.FrameTransforms",
@@ -134,8 +134,8 @@ describe("DeckGeometryEngine", () => {
         transforms: [
           {
             timestamp: { sec: 10, nsec: 0 },
-            parent_frame_id: "base_link",
-            child_frame_id: "lidar_front",
+            parent_frame_id: "/base_link",
+            child_frame_id: "/lidar_front",
             translation: { x: 2, y: 0, z: 1 },
             rotation: { x: 0, y: 0, z: 0, w: 1 },
           },
@@ -170,6 +170,11 @@ describe("DeckGeometryEngine", () => {
     expect(batch.cubes.positions[2]).toBeCloseTo(2);
     expect(batch.entities.map((e) => e.id)).toEqual(["known"]);
     expect(batch.missingTransformFrames).toEqual(["unknown_sensor"]);
+    expect(engine.getFrameOptions().map((f) => f.value)).toEqual([
+      "base_link",
+      "lidar_front",
+      "unknown_sensor",
+    ]);
   });
 
   it("clears old primitives on empty snapshot and handles incremental deletions in order", () => {
