@@ -101,12 +101,7 @@ export function encodePickId(stableId: number): [number, number, number, number]
   return [r, g, b, 255];
 }
 
-export function decodePickId(
-  r: number,
-  g: number,
-  b: number,
-  a: number,
-): PickedEntity | undefined {
+export function decodePickId(r: number, g: number, b: number, a: number): PickedEntity | undefined {
   if (a === 0) {
     return undefined;
   }

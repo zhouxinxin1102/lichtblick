@@ -22,6 +22,13 @@ vec4 encodePickId(float stableId) {
 }
 `;
 
+const QUAT_ROTATE_GLSL = `
+vec3 rotateByQuat(vec3 v, vec4 q) {
+  vec3 t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
+`;
+
 export interface Buffer3DRenderStats {
   drawCalls: number;
   activeCounts: Record<SlotKey, number>;
@@ -50,6 +57,7 @@ export class Buffer3DRenderer {
   readonly #lineGeo: THREE.BufferGeometry;
   readonly #boxGeo: THREE.InstancedBufferGeometry;
   readonly #arrowGeo: THREE.InstancedBufferGeometry;
+  readonly #disposables: { dispose(): void }[] = [];
 
   readonly #topicMaskData: Uint8Array;
   readonly #topicMaskTex: THREE.DataTexture;
@@ -94,7 +102,7 @@ export class Buffer3DRenderer {
     this.#pickScene = new THREE.Scene();
     this.#pickScene.background = new THREE.Color(0x000000);
 
-    this.#camera = new THREE.PerspectiveCamera(50, this.#width / this.#height, 0.5, 1000);
+    this.#camera = new THREE.PerspectiveCamera(50, this.#width / this.#height, 0.1, 5000);
     this.#camera.up.set(0, 0, 1);
     this.#updateCameraTransform();
 
@@ -136,17 +144,24 @@ export class Buffer3DRenderer {
     };
     this.#interleaved = {
       lines: new THREE.InterleavedBuffer(this.#arrays.lines, SLOT_LAYOUTS.lines.floatsPerRecord),
-      boxes: new THREE.InterleavedBuffer(this.#arrays.boxes, SLOT_LAYOUTS.boxes.floatsPerRecord),
-      arrows: new THREE.InterleavedBuffer(
+      // InstancedInterleavedBuffer with meshPerAttribute = 1 ensures WebGL advances
+      // box/arrow attributes once per instance rather than once per cube/cone vertex.
+      boxes: new THREE.InstancedInterleavedBuffer(
+        this.#arrays.boxes,
+        SLOT_LAYOUTS.boxes.floatsPerRecord,
+        1,
+      ),
+      arrows: new THREE.InstancedInterleavedBuffer(
         this.#arrays.arrows,
         SLOT_LAYOUTS.arrows.floatsPerRecord,
+        1,
       ),
     };
     this.#interleaved.lines.setUsage(THREE.DynamicDrawUsage);
     this.#interleaved.boxes.setUsage(THREE.DynamicDrawUsage);
     this.#interleaved.arrows.setUsage(THREE.DynamicDrawUsage);
 
-    // 1. Line ribbon batch
+    // 1. Line ribbon batch: x, y, z, s, side, r, g, b, packed, stableId, alpha
     this.#lineGeo = new THREE.BufferGeometry();
     this.#lineGeo.setAttribute(
       "position",
@@ -161,29 +176,34 @@ export class Buffer3DRenderer {
       new THREE.InterleavedBufferAttribute(this.#interleaved.lines, 1, 4),
     );
     this.#lineGeo.setAttribute(
+      "aColor",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.lines, 3, 5),
+    );
+    this.#lineGeo.setAttribute(
       "aPacked",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.lines, 1, 5),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.lines, 1, 8),
     );
     this.#lineGeo.setAttribute(
       "aStableId",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.lines, 1, 6),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.lines, 1, 9),
     );
     this.#lineGeo.setAttribute(
       "aAlpha",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.lines, 1, 7),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.lines, 1, 10),
     );
     this.#lineGeo.setDrawRange(0, 0);
 
-    const lineMesh = new THREE.Mesh(this.#lineGeo, this.#createLineMaterial({ forPicking: false }));
-    const linePickMesh = new THREE.Mesh(
-      this.#lineGeo,
-      this.#createLineMaterial({ forPicking: true }),
-    );
+    const lineMat = this.#createLineMaterial({ forPicking: false });
+    const linePickMat = this.#createLineMaterial({ forPicking: true });
+    this.#disposables.push(lineMat, linePickMat);
+    const lineMesh = new THREE.Mesh(this.#lineGeo, lineMat);
+    const linePickMesh = new THREE.Mesh(this.#lineGeo, linePickMat);
     lineMesh.frustumCulled = false;
     linePickMesh.frustumCulled = false;
 
-    // 2. Instanced boxes batch
+    // 2. Instanced boxes batch: center(3), scale(3), quat(4), color(3), stableId(1), packed(1)
     const baseBox = new THREE.BoxGeometry(1, 1, 1);
+    this.#disposables.push(baseBox);
     this.#boxGeo = new THREE.InstancedBufferGeometry();
     this.#boxGeo.index = baseBox.index;
     this.#boxGeo.attributes.position = baseBox.attributes.position;
@@ -197,65 +217,71 @@ export class Buffer3DRenderer {
       new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 3, 3),
     );
     this.#boxGeo.setAttribute(
-      "iYaw",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 1, 6),
+      "iQuat",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 4, 6),
     );
     this.#boxGeo.setAttribute(
       "iColor",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 3, 7),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 3, 10),
     );
     this.#boxGeo.setAttribute(
       "iStableId",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 1, 10),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 1, 13),
     );
     this.#boxGeo.setAttribute(
       "iPacked",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 1, 11),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.boxes, 1, 14),
     );
     this.#boxGeo.instanceCount = 0;
 
-    const boxMesh = new THREE.Mesh(this.#boxGeo, this.#createBoxMaterial({ forPicking: false }));
-    const boxPickMesh = new THREE.Mesh(this.#boxGeo, this.#createBoxMaterial({ forPicking: true }));
+    const boxMat = this.#createBoxMaterial({ forPicking: false });
+    const boxPickMat = this.#createBoxMaterial({ forPicking: true });
+    this.#disposables.push(boxMat, boxPickMat);
+    const boxMesh = new THREE.Mesh(this.#boxGeo, boxMat);
+    const boxPickMesh = new THREE.Mesh(this.#boxGeo, boxPickMat);
     boxMesh.frustumCulled = false;
     boxPickMesh.frustumCulled = false;
 
-    // 3. Instanced velocity/direction arrows batch
-    const baseArrow = new THREE.ConeGeometry(0.28, 1.0, 6);
+    // 3. Instanced velocity/direction arrows batch: center(3), lenRadius(2), quat(4), color(3), stableId(1), packed(1)
+    const baseArrow = new THREE.ConeGeometry(1.0, 1.0, 8);
     baseArrow.rotateZ(-Math.PI / 2);
     baseArrow.translate(0.5, 0, 0);
+    this.#disposables.push(baseArrow);
     this.#arrowGeo = new THREE.InstancedBufferGeometry();
     this.#arrowGeo.index = baseArrow.index;
     this.#arrowGeo.attributes.position = baseArrow.attributes.position;
+    this.#arrowGeo.attributes.normal = baseArrow.attributes.normal;
     this.#arrowGeo.setAttribute(
       "iCenter",
       new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 3, 0),
     );
     this.#arrowGeo.setAttribute(
-      "iLenYaw",
+      "iLenRadius",
       new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 2, 3),
     );
     this.#arrowGeo.setAttribute(
+      "iQuat",
+      new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 4, 5),
+    );
+    this.#arrowGeo.setAttribute(
       "iColor",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 3, 6),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 3, 9),
     );
     this.#arrowGeo.setAttribute(
       "iStableId",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 1, 9),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 1, 12),
     );
     this.#arrowGeo.setAttribute(
       "iPacked",
-      new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 1, 10),
+      new THREE.InterleavedBufferAttribute(this.#interleaved.arrows, 1, 13),
     );
     this.#arrowGeo.instanceCount = 0;
 
-    const arrowMesh = new THREE.Mesh(
-      this.#arrowGeo,
-      this.#createArrowMaterial({ forPicking: false }),
-    );
-    const arrowPickMesh = new THREE.Mesh(
-      this.#arrowGeo,
-      this.#createArrowMaterial({ forPicking: true }),
-    );
+    const arrowMat = this.#createArrowMaterial({ forPicking: false });
+    const arrowPickMat = this.#createArrowMaterial({ forPicking: true });
+    this.#disposables.push(arrowMat, arrowPickMat);
+    const arrowMesh = new THREE.Mesh(this.#arrowGeo, arrowMat);
+    const arrowPickMesh = new THREE.Mesh(this.#arrowGeo, arrowPickMat);
     arrowMesh.frustumCulled = false;
     arrowPickMesh.frustumCulled = false;
 
@@ -272,11 +298,13 @@ export class Buffer3DRenderer {
       vertexShader: `
         attribute float aS;
         attribute float aSide;
+        attribute vec3 aColor;
         attribute float aPacked;
         attribute float aStableId;
         attribute float aAlpha;
         varying float vS;
         varying float vSide;
+        varying vec3 vColor;
         varying float vTopicIdx;
         varying float vStyle;
         varying float vStableId;
@@ -284,6 +312,7 @@ export class Buffer3DRenderer {
         void main() {
           vS = aS;
           vSide = aSide;
+          vColor = aColor;
           float raw = floor(aPacked + 0.5);
           vTopicIdx = floor(raw / 16.0);
           vStyle = raw - vTopicIdx * 16.0;
@@ -299,6 +328,7 @@ export class Buffer3DRenderer {
         uniform sampler2D uTopicMask;
         varying float vS;
         varying float vSide;
+        varying vec3 vColor;
         varying float vTopicIdx;
         varying float vStyle;
         varying float vStableId;
@@ -315,7 +345,7 @@ export class Buffer3DRenderer {
           } else if (vStyle >= 1.5) {
             if (abs(vSide) < 0.28) discard;
           }
-          vec3 col = vec3(0.78, 0.88, 1.0);
+          vec3 col = vColor;
           if (mask.g > 0.5) col = mix(col, vec3(0.22, 0.98, 0.72), 0.75);
           bool isSel = abs(vStableId - uSelectedId) < 0.5;
           bool isHov = abs(vStableId - uHoveredId) < 0.5;
@@ -332,10 +362,13 @@ export class Buffer3DRenderer {
   #createBoxMaterial({ forPicking }: { forPicking: boolean }): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
       uniforms: this.#shaderUniforms,
+      transparent: !forPicking,
+      depthWrite: true,
       vertexShader: `
+        ${QUAT_ROTATE_GLSL}
         attribute vec3 iCenter;
         attribute vec3 iScale;
-        attribute float iYaw;
+        attribute vec4 iQuat;
         attribute vec3 iColor;
         attribute float iStableId;
         attribute float iPacked;
@@ -350,11 +383,9 @@ export class Buffer3DRenderer {
           vAlpha = (raw - vTopicIdx * 1024.0) / 1000.0;
           vColor = iColor;
           vStableId = iStableId;
-          float c = cos(iYaw);
-          float s = sin(iYaw);
           vec3 scaled = position * iScale;
-          vec3 rotated = vec3(c * scaled.x - s * scaled.y, s * scaled.x + c * scaled.y, scaled.z);
-          vNormal = normalize(vec3(c * normal.x - s * normal.y, s * normal.x + c * normal.y, normal.z));
+          vec3 rotated = rotateByQuat(scaled, iQuat);
+          vNormal = normalize(rotateByQuat(normal, iQuat));
           gl_Position = projectionMatrix * modelViewMatrix * vec4(iCenter + rotated, 1.0);
         }
       `,
@@ -393,26 +424,30 @@ export class Buffer3DRenderer {
   #createArrowMaterial({ forPicking }: { forPicking: boolean }): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
       uniforms: this.#shaderUniforms,
+      transparent: !forPicking,
+      depthWrite: true,
       vertexShader: `
+        ${QUAT_ROTATE_GLSL}
         attribute vec3 iCenter;
-        attribute vec2 iLenYaw;
+        attribute vec2 iLenRadius;
+        attribute vec4 iQuat;
         attribute vec3 iColor;
         attribute float iStableId;
         attribute float iPacked;
         varying vec3 vColor;
+        varying vec3 vNormal;
         varying float vStableId;
         varying float vTopicIdx;
+        varying float vAlpha;
         void main() {
           float raw = floor(iPacked + 0.5);
           vTopicIdx = floor(raw / 1024.0);
+          vAlpha = (raw - vTopicIdx * 1024.0) / 1000.0;
           vColor = iColor;
           vStableId = iStableId;
-          float len = iLenYaw.x;
-          float yaw = iLenYaw.y;
-          float c = cos(yaw);
-          float s = sin(yaw);
-          vec3 scaled = vec3(position.x * len, position.y, position.z);
-          vec3 rotated = vec3(c * scaled.x - s * scaled.y, s * scaled.x + c * scaled.y, scaled.z);
+          vec3 scaled = vec3(position.x * iLenRadius.x, position.y * iLenRadius.y, position.z * iLenRadius.y);
+          vec3 rotated = rotateByQuat(scaled, iQuat);
+          vNormal = normalize(rotateByQuat(normal, iQuat));
           gl_Position = projectionMatrix * modelViewMatrix * vec4(iCenter + rotated, 1.0);
         }
       `,
@@ -422,8 +457,10 @@ export class Buffer3DRenderer {
         uniform float uHoveredId;
         uniform sampler2D uTopicMask;
         varying vec3 vColor;
+        varying vec3 vNormal;
         varying float vStableId;
         varying float vTopicIdx;
+        varying float vAlpha;
         void main() {
           vec4 mask = texture2D(uTopicMask, vec2((vTopicIdx + 0.5) / 256.0, 0.5));
           if (mask.r < 0.5) discard;
@@ -431,13 +468,14 @@ export class Buffer3DRenderer {
             forPicking
               ? `gl_FragColor = encodePickId(vStableId);`
               : `
-          vec3 col = vColor * 1.15;
+          float shade = 0.65 + 0.35 * max(dot(vNormal, normalize(vec3(0.4, -0.3, 0.85))), 0.0);
+          vec3 col = vColor * shade;
           if (mask.g > 0.5) col = mix(col, vec3(0.22, 0.98, 0.72), 0.55);
           bool isSel = abs(vStableId - uSelectedId) < 0.5;
           bool isHov = abs(vStableId - uHoveredId) < 0.5;
           if (isSel) col = vec3(1.0, 0.35, 0.82);
           else if (isHov) col = vec3(0.45, 1.0, 0.95);
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(col, clamp(vAlpha, 0.2, 1.0));
           `
           }
         }
@@ -448,7 +486,8 @@ export class Buffer3DRenderer {
   public applyPacket(packet: FramePacket): void {
     const t0 = performance.now();
     const layout = SLOT_LAYOUTS[packet.slotKey];
-    const activeFloats = Math.min(packet.count, layout.capacity) * layout.floatsPerRecord;
+    const clampedCount = Math.max(0, Math.min(packet.count, layout.capacity));
+    const activeFloats = clampedCount * layout.floatsPerRecord;
     if (activeFloats > 0) {
       const src = new Float32Array(packet.buffer, 0, activeFloats);
       this.#arrays[packet.slotKey].set(src, 0);
@@ -458,13 +497,13 @@ export class Buffer3DRenderer {
       ib.needsUpdate = true;
     }
 
-    this.#activeCounts[packet.slotKey] = packet.count;
+    this.#activeCounts[packet.slotKey] = clampedCount;
     if (packet.slotKey === "lines") {
-      this.#lineGeo.setDrawRange(0, packet.count);
+      this.#lineGeo.setDrawRange(0, clampedCount);
     } else if (packet.slotKey === "boxes") {
-      this.#boxGeo.instanceCount = packet.count;
+      this.#boxGeo.instanceCount = clampedCount;
     } else {
-      this.#arrowGeo.instanceCount = packet.count;
+      this.#arrowGeo.instanceCount = clampedCount;
     }
     this.#lastCopyMs = performance.now() - t0;
   }
@@ -493,13 +532,24 @@ export class Buffer3DRenderer {
 
   public orbit(deltaX: number, deltaY: number): void {
     this.#camAzimuth -= deltaX * 0.007;
-    this.#camElevation = Math.max(0.1, Math.min(1.5, this.#camElevation + deltaY * 0.007));
+    this.#camElevation = Math.max(0.05, Math.min(1.52, this.#camElevation + deltaY * 0.007));
+    this.#updateCameraTransform();
+  }
+
+  public pan(deltaX: number, deltaY: number): void {
+    const scale = this.#camDistance * 0.0018;
+    const rightX = -Math.sin(this.#camAzimuth);
+    const rightY = Math.cos(this.#camAzimuth);
+    const fwdX = -Math.cos(this.#camAzimuth);
+    const fwdY = -Math.sin(this.#camAzimuth);
+    this.#camTarget.x += (-deltaX * rightX + deltaY * fwdX) * scale;
+    this.#camTarget.y += (-deltaX * rightY + deltaY * fwdY) * scale;
     this.#updateCameraTransform();
   }
 
   public zoom(deltaY: number): void {
     const factor = deltaY > 0 ? 1.09 : 0.92;
-    this.#camDistance = Math.max(6, Math.min(400, this.#camDistance * factor));
+    this.#camDistance = Math.max(2, Math.min(800, this.#camDistance * factor));
     this.#updateCameraTransform();
   }
 
@@ -577,6 +627,9 @@ export class Buffer3DRenderer {
     this.#lineGeo.dispose();
     this.#boxGeo.dispose();
     this.#arrowGeo.dispose();
+    for (const resource of this.#disposables) {
+      resource.dispose();
+    }
     this.#renderer.dispose();
   }
 }

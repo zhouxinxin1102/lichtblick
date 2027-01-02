@@ -71,7 +71,11 @@ describe("LiveSceneAdapter", () => {
     expect(boxView[1]).toBeCloseTo(2);
     expect(boxView[2]).toBeCloseTo(1);
 
-    const stableId = boxView[10]!;
+    const stableId = boxView[13]!;
+    expect(boxView[6]).toBeCloseTo(0);
+    expect(boxView[7]).toBeCloseTo(0);
+    expect(boxView[8]).toBeCloseTo(0);
+    expect(boxView[9]).toBeCloseTo(1);
     expect(adapter.inspect(stableId)).toMatchObject({
       topic: "/obstacles",
       entityId: "car-42",
@@ -98,6 +102,67 @@ describe("LiveSceneAdapter", () => {
     }
   });
 
+  it("interpolates multi-timestamp TF transforms using bigint nanoseconds and normalizes frame slashes", () => {
+    const adapter = new LiveSceneAdapter(new BufferPool(2));
+    adapter.addTransformMessage({
+      timestamp: { sec: 10, nsec: 0 },
+      parent_frame_id: "/map",
+      child_frame_id: "/base_link",
+      translation: { x: 0, y: 0, z: 0 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+    });
+    adapter.addTransformMessage({
+      timestamp: { sec: 12, nsec: 0 },
+      parent_frame_id: "/map",
+      child_frame_id: "/base_link",
+      translation: { x: 20, y: 0, z: 0 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+    });
+
+    const tMid = { sec: 11, nsec: 0 };
+    adapter.addSceneUpdateMessage(
+      "/traj",
+      {
+        entities: [
+          {
+            id: "v1",
+            frame_id: "base_link",
+            timestamp: tMid,
+            cubes: [{ pose: { position: { x: 1, y: 0, z: 0 } }, size: { x: 2, y: 1, z: 1 } }],
+            lines: [
+              {
+                type: 0,
+                thickness: 0.2,
+                color: { r: 0.1, g: 0.9, b: 0.3, a: 1 },
+                points: [
+                  { x: 0, y: 0, z: 0 },
+                  { x: 2, y: 0, z: 0 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      tMid,
+      "snapshot",
+    );
+
+    const packets = adapter.packFrame("map", tMid);
+    const boxView = new Float32Array(packets.find((p) => p.slotKey === "boxes")!.buffer);
+    // Midpoint TF at t=11s is x=10, plus local x=1 -> 11
+    expect(boxView[0]).toBeCloseTo(11, 3);
+
+    const lineView = new Float32Array(packets.find((p) => p.slotKey === "lines")!.buffer);
+    // Line RGB color stored at offsets 5, 6, 7
+    expect(lineView[5]).toBeCloseTo(0.1, 3);
+    expect(lineView[6]).toBeCloseTo(0.9, 3);
+    expect(lineView[7]).toBeCloseTo(0.3, 3);
+
+    for (const p of packets) {
+      adapter.recycle(p.slotKey, p.buffer);
+    }
+  });
+
   it("handles entity deletions and preserves stableId on updates", () => {
     const adapter = new LiveSceneAdapter(new BufferPool(2));
     const t0 = { sec: 1, nsec: 0 };
@@ -106,7 +171,7 @@ describe("LiveSceneAdapter", () => {
       entities: [{ id: "lane-1", frame_id: "ego", timestamp: t0, cubes: [{}] }],
     });
     const [lines1, boxes1, arrows1] = adapter.packFrame("ego", t0);
-    const id1 = new Float32Array(boxes1!.buffer)[10]!;
+    const id1 = new Float32Array(boxes1!.buffer)[13]!;
     adapter.recycle(lines1!.slotKey, lines1!.buffer);
     adapter.recycle(boxes1!.slotKey, boxes1!.buffer);
     adapter.recycle(arrows1!.slotKey, arrows1!.buffer);
@@ -115,7 +180,7 @@ describe("LiveSceneAdapter", () => {
       entities: [{ id: "lane-1", frame_id: "ego", timestamp: t0, cubes: [{}, {}] }],
     });
     const [lines2, boxes2, arrows2] = adapter.packFrame("ego", t0);
-    const id2 = new Float32Array(boxes2!.buffer)[10]!;
+    const id2 = new Float32Array(boxes2!.buffer)[13]!;
     expect(boxes2!.count).toBe(2);
     expect(id2).toBe(id1);
     adapter.recycle(lines2!.slotKey, lines2!.buffer);

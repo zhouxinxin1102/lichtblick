@@ -16,19 +16,16 @@ import {
   FRAME_TRANSFORMS_DATATYPES,
   SCENE_UPDATE_DATATYPES,
 } from "@lichtblick/suite-base/panels/ThreeDeeRender/foxglove";
-import { TF_DATATYPES, TRANSFORM_STAMPED_DATATYPES } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
+import {
+  TF_DATATYPES,
+  TRANSFORM_STAMPED_DATATYPES,
+} from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
 
 import { useStyles } from "./Buffer3DPanel.style";
 import { BUFFER_3D_DEFAULT_CONFIG, PICK_HOVER_THROTTLE_MS } from "./constants";
 import { LiveSceneAdapter, RawSceneUpdateMessage } from "./liveSceneAdapter";
 import { Buffer3DRenderer } from "./renderer";
-import type {
-  Buffer3DConfig,
-  EntityMetadata,
-  PickedEntity,
-  SlotKey,
-  TopicInfoItem,
-} from "./types";
+import type { Buffer3DConfig, EntityMetadata, PickedEntity, SlotKey, TopicInfoItem } from "./types";
 
 type Props = {
   context: BuiltinPanelExtensionContext;
@@ -133,9 +130,16 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
     tfTopicCount: 0,
   });
 
-  const dragRef = useRef<{ active: boolean; moved: boolean; lastX: number; lastY: number }>({
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    mode: "orbit" | "pan";
+    lastX: number;
+    lastY: number;
+  }>({
     active: false,
     moved: false,
+    mode: "orbit",
     lastX: 0,
     lastY: 0,
   });
@@ -241,14 +245,20 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
             continue;
           }
           if (isTransformSchema(topic.schemaName)) {
+            const isStatic = topic.name === "/tf_static" || topic.name === "tf_static";
             nextTfTopics.add(topic.name);
-            subscriptions.push({ topic: topic.name });
+            subscriptions.push({ topic: topic.name, preload: isStatic ? true : undefined });
             continue;
           }
           const tfConv = findConvertibleSchema(topic.convertibleTo, isTransformSchema);
           if (tfConv != undefined) {
+            const isStatic = topic.name === "/tf_static" || topic.name === "tf_static";
             nextTfTopics.add(topic.name);
-            subscriptions.push({ topic: topic.name, convertTo: tfConv });
+            subscriptions.push({
+              topic: topic.name,
+              convertTo: tfConv,
+              preload: isStatic ? true : undefined,
+            });
           }
         }
 
@@ -282,6 +292,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
               event.topic,
               event.message as RawSceneUpdateMessage,
               event.receiveTime,
+              event.sceneUpdateMode,
             );
             dirty = true;
           }
@@ -351,7 +362,8 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
   }, [selected, hovered]);
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
-    dragRef.current = { active: true, moved: false, lastX: e.clientX, lastY: e.clientY };
+    const mode = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
+    dragRef.current = { active: true, moved: false, mode, lastX: e.clientX, lastY: e.clientY };
     e.currentTarget.setPointerCapture(e.pointerId);
   }, []);
 
@@ -369,7 +381,11 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
       }
       dragRef.current.lastX = e.clientX;
       dragRef.current.lastY = e.clientY;
-      renderer.orbit(dx, dy);
+      if (dragRef.current.mode === "pan") {
+        renderer.pan(dx, dy);
+      } else {
+        renderer.orbit(dx, dy);
+      }
       return;
     }
     const now = performance.now();
@@ -402,6 +418,10 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
     rendererRef.current?.zoom(e.deltaY);
   }, []);
 
+  const handleContextMenu = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+  }, []);
+
   const hasAnyGeometry =
     hud.activeCounts.lines > 0 || hud.activeCounts.boxes > 0 || hud.activeCounts.arrows > 0;
 
@@ -414,6 +434,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onWheel={handleWheel}
+        onContextMenu={handleContextMenu}
       />
 
       {webglError && (
@@ -473,7 +494,9 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
               className={classes.select}
               value={config.fixedFrame ?? ""}
               onChange={(e) => {
-                updateConfig({ fixedFrame: e.target.value.length > 0 ? e.target.value : undefined });
+                updateConfig({
+                  fixedFrame: e.target.value.length > 0 ? e.target.value : undefined,
+                });
               }}
             >
               <option value="">Auto ({availableFrames[0] ?? "none"})</option>

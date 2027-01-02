@@ -13,22 +13,22 @@ export const BUFFER_3D_PANEL_TYPE = "Buffer3D";
  * Fixed-stride Float32Array slot layouts sized for live SceneUpdate streams.
  */
 export const SLOT_LAYOUTS: Record<SlotKey, SlotLayout> = {
-  // x, y, z, s, side, packedTopicStyle, stableId, alpha
+  // x, y, z, s, side, r, g, b, packedTopicStyle, stableId, alpha
   lines: {
-    strideBytes: 32,
-    floatsPerRecord: 8,
-    capacity: 120_000,
-  },
-  // x, y, z, sx, sy, sz, yaw, r, g, b, stableId, packedTopicAlpha
-  boxes: {
-    strideBytes: 48,
-    floatsPerRecord: 12,
-    capacity: 4_096,
-  },
-  // x, y, z, len, yaw, reserved, r, g, b, stableId, packedTopicAlpha
-  arrows: {
     strideBytes: 44,
     floatsPerRecord: 11,
+    capacity: 120_000,
+  },
+  // x, y, z, sx, sy, sz, qx, qy, qz, qw, r, g, b, stableId, packedTopicAlpha
+  boxes: {
+    strideBytes: 60,
+    floatsPerRecord: 15,
+    capacity: 4_096,
+  },
+  // x, y, z, len, radius, qx, qy, qz, qw, r, g, b, stableId, packedTopicAlpha
+  arrows: {
+    strideBytes: 56,
+    floatsPerRecord: 14,
     capacity: 4_096,
   },
 };

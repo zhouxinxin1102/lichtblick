@@ -121,6 +121,10 @@ interface StoredEntity {
   readonly metadata: ReadonlyArray<{ readonly key: string; readonly value: string }>;
 }
 
+function normalizeFrameId(frameId: string): string {
+  return frameId.startsWith("/") ? frameId.slice(1) : frameId;
+}
+
 function normalizeTime(raw?: Partial<Time>, fallback?: Time): Time {
   if (raw != undefined && typeof raw.sec === "number") {
     return { sec: raw.sec, nsec: typeof raw.nsec === "number" ? raw.nsec : 0 };
@@ -128,20 +132,34 @@ function normalizeTime(raw?: Partial<Time>, fallback?: Time): Time {
   return fallback ?? { sec: 0, nsec: 0 };
 }
 
-function quatToYaw(q: Quat): number {
-  const sinyCosp = 2 * (q.w * q.z + q.x * q.y);
-  const cosyCosp = 1 - 2 * (q.y * q.y + q.z * q.z);
-  return Math.atan2(sinyCosp, cosyCosp);
+function normalizeQuat(q: Quat): [number, number, number, number] {
+  const len = Math.hypot(q.x, q.y, q.z, q.w);
+  if (len < 1e-8) {
+    return [0, 0, 0, 1];
+  }
+  return [q.x / len, q.y / len, q.z / len, q.w / len];
 }
 
 function applyRawPose(out: Pose, pose?: RawPose): void {
   out.position.x = pose?.position?.x ?? 0;
   out.position.y = pose?.position?.y ?? 0;
   out.position.z = pose?.position?.z ?? 0;
-  out.orientation.x = pose?.orientation?.x ?? 0;
-  out.orientation.y = pose?.orientation?.y ?? 0;
-  out.orientation.z = pose?.orientation?.z ?? 0;
-  out.orientation.w = pose?.orientation?.w ?? 1;
+  const qx = pose?.orientation?.x ?? 0;
+  const qy = pose?.orientation?.y ?? 0;
+  const qz = pose?.orientation?.z ?? 0;
+  const qw = pose?.orientation?.w ?? 1;
+  const len = Math.hypot(qx, qy, qz, qw);
+  if (len < 1e-8) {
+    out.orientation.x = 0;
+    out.orientation.y = 0;
+    out.orientation.z = 0;
+    out.orientation.w = 1;
+  } else {
+    out.orientation.x = qx / len;
+    out.orientation.y = qy / len;
+    out.orientation.z = qz / len;
+    out.orientation.w = qw / len;
+  }
 }
 
 function rotatePointByQuat(x: number, y: number, z: number, q: Quat): [number, number, number] {
@@ -151,14 +169,15 @@ function rotatePointByQuat(x: number, y: number, z: number, q: Quat): [number, n
   const uuvx = q.y * uvz - q.z * uvy;
   const uuvy = q.z * uvx - q.x * uvz;
   const uuvz = q.x * uvy - q.y * uvx;
-  return [
-    x + 2 * (q.w * uvx + uuvx),
-    y + 2 * (q.w * uvy + uuvy),
-    z + 2 * (q.w * uvz + uuvz),
-  ];
+  return [x + 2 * (q.w * uvx + uuvx), y + 2 * (q.w * uvy + uuvy), z + 2 * (q.w * uvz + uuvz)];
 }
 
-function composePoint(localX: number, localY: number, localZ: number, pose: Pose): [number, number, number] {
+function composePoint(
+  localX: number,
+  localY: number,
+  localZ: number,
+  pose: Pose,
+): [number, number, number] {
   const [rx, ry, rz] = rotatePointByQuat(localX, localY, localZ, pose.orientation);
   return [pose.position.x + rx, pose.position.y + ry, pose.position.z + rz];
 }
@@ -264,9 +283,18 @@ export class LiveSceneAdapter {
   }
 
   #addSingleTransform(entry: RawTransformEntry, fallbackTime?: Time): void {
-    const parentFrameId = entry.parent_frame_id ?? entry.header?.frame_id;
-    const childFrameId = entry.child_frame_id;
-    if (parentFrameId == undefined || childFrameId == undefined || childFrameId.length === 0) {
+    const rawParentFrameId = entry.parent_frame_id ?? entry.header?.frame_id;
+    const rawChildFrameId = entry.child_frame_id;
+    if (
+      rawParentFrameId == undefined ||
+      rawChildFrameId == undefined ||
+      rawChildFrameId.length === 0
+    ) {
+      return;
+    }
+    const parentFrameId = normalizeFrameId(rawParentFrameId);
+    const childFrameId = normalizeFrameId(rawChildFrameId);
+    if (parentFrameId.length === 0 || childFrameId.length === 0) {
       return;
     }
     const t = entry.translation ?? entry.transform?.translation;
@@ -279,11 +307,16 @@ export class LiveSceneAdapter {
       [t.x ?? 0, t.y ?? 0, t.z ?? 0],
       [r.x ?? 0, r.y ?? 0, r.z ?? 0, r.w ?? 1],
     );
-    this.#transformTree.addTransform(childFrameId, parentFrameId, time, tf);
+    this.#transformTree.addTransform(childFrameId, parentFrameId, toNanoSec(time), tf);
     this.#tfUpdateCount += 1;
   }
 
-  public addSceneUpdateMessage(topic: string, msg: RawSceneUpdateMessage, fallbackTime?: Time): void {
+  public addSceneUpdateMessage(
+    topic: string,
+    msg: RawSceneUpdateMessage,
+    fallbackTime?: Time,
+    sceneUpdateMode?: "incremental" | "snapshot",
+  ): void {
     const topicIndex = this.#getOrCreateTopicIndex(topic);
     let bucket = this.#topicEntities.get(topic);
     if (!bucket) {
@@ -291,19 +324,26 @@ export class LiveSceneAdapter {
       this.#topicEntities.set(topic, bucket);
     }
 
-    const deletions = msg.deletions;
-    if (Array.isArray(deletions)) {
-      for (const del of deletions as ReadonlyArray<RawDeletion>) {
-        if (del.type === 1) {
-          for (const old of bucket.values()) {
-            this.#entityByStableId.delete(old.stableId);
-          }
-          bucket.clear();
-        } else if (del.id != undefined) {
-          const old = bucket.get(del.id);
-          if (old) {
-            this.#entityByStableId.delete(old.stableId);
-            bucket.delete(del.id);
+    if (sceneUpdateMode === "snapshot") {
+      for (const old of bucket.values()) {
+        this.#entityByStableId.delete(old.stableId);
+      }
+      bucket.clear();
+    } else {
+      const deletions = msg.deletions;
+      if (Array.isArray(deletions)) {
+        for (const del of deletions as ReadonlyArray<RawDeletion>) {
+          if (del.type === 1) {
+            for (const old of bucket.values()) {
+              this.#entityByStableId.delete(old.stableId);
+            }
+            bucket.clear();
+          } else if (del.id != undefined) {
+            const old = bucket.get(del.id);
+            if (old) {
+              this.#entityByStableId.delete(old.stableId);
+              bucket.delete(del.id);
+            }
           }
         }
       }
@@ -333,7 +373,7 @@ export class LiveSceneAdapter {
         topic,
         topicIndex,
         entityId,
-        frameId: raw.frame_id ?? "",
+        frameId: raw.frame_id != undefined ? normalizeFrameId(raw.frame_id) : "",
         timestamp,
         frameLocked: raw.frame_locked === true,
         cubes: Array.isArray(raw.cubes) ? raw.cubes : [],
@@ -351,7 +391,7 @@ export class LiveSceneAdapter {
     if (frames.length === 0) {
       return undefined;
     }
-    for (const preferred of ["world", "map", "odom", "base_link", "ego"]) {
+    for (const preferred of ["base_link", "odom", "map", "world", "ego"]) {
       if (frames.includes(preferred)) {
         return preferred;
       }
@@ -396,7 +436,10 @@ export class LiveSceneAdapter {
     let boxCount = 0;
     let arrCount = 0;
 
-    const resolvedFixed = fixedFrame ?? this.chooseDefaultFixedFrame();
+    const resolvedFixed =
+      fixedFrame != undefined && fixedFrame.length > 0
+        ? normalizeFrameId(fixedFrame)
+        : this.chooseDefaultFixedFrame();
 
     for (const entity of this.#entityByStableId.values()) {
       const paletteColor = DEFAULT_TOPIC_PALETTE[
@@ -410,16 +453,24 @@ export class LiveSceneAdapter {
         this.#transformTree.hasFrame(resolvedFixed) &&
         this.#transformTree.hasFrame(entity.frameId);
 
-      // Cubes -> instanced boxes
+      // Cubes -> instanced boxes: center(3), scale(3), quat(4), color(3), stableId(1), packed(1)
       for (const cube of entity.cubes) {
         if (boxCount >= boxCap) {
           break;
         }
         applyRawPose(this.#tmpInputPose, cube.pose);
-        const pose = this.#resolvePose(this.#tmpInputPose, entity.frameId, resolvedFixed, srcTime, currentTime, { canTransform });
+        const pose = this.#resolvePose(
+          this.#tmpInputPose,
+          entity.frameId,
+          resolvedFixed,
+          srcTime,
+          currentTime,
+          { canTransform },
+        );
         if (!pose) {
           continue;
         }
+        const [qx, qy, qz, qw] = normalizeQuat(pose.orientation);
         const off = boxCount * boxStride;
         const alpha = cube.color?.a ?? 1;
         boxView[off] = pose.position.x;
@@ -428,54 +479,79 @@ export class LiveSceneAdapter {
         boxView[off + 3] = cube.size?.x ?? 1;
         boxView[off + 4] = cube.size?.y ?? 1;
         boxView[off + 5] = cube.size?.z ?? 1;
-        boxView[off + 6] = quatToYaw(pose.orientation);
-        boxView[off + 7] = cube.color?.r ?? paletteColor[0];
-        boxView[off + 8] = cube.color?.g ?? paletteColor[1];
-        boxView[off + 9] = cube.color?.b ?? paletteColor[2];
-        boxView[off + 10] = entity.stableId;
-        boxView[off + 11] = packTopicAndAlpha(entity.topicIndex, alpha);
+        boxView[off + 6] = qx;
+        boxView[off + 7] = qy;
+        boxView[off + 8] = qz;
+        boxView[off + 9] = qw;
+        boxView[off + 10] = cube.color?.r ?? paletteColor[0];
+        boxView[off + 11] = cube.color?.g ?? paletteColor[1];
+        boxView[off + 12] = cube.color?.b ?? paletteColor[2];
+        boxView[off + 13] = entity.stableId;
+        boxView[off + 14] = packTopicAndAlpha(entity.topicIndex, alpha);
         boxCount += 1;
       }
 
-      // Arrows -> instanced cones
+      // Arrows -> instanced cones: center(3), len(1), radius(1), quat(4), color(3), stableId(1), packed(1)
       for (const arrow of entity.arrows) {
         if (arrCount >= arrCap) {
           break;
         }
         applyRawPose(this.#tmpInputPose, arrow.pose);
-        const pose = this.#resolvePose(this.#tmpInputPose, entity.frameId, resolvedFixed, srcTime, currentTime, { canTransform });
+        const pose = this.#resolvePose(
+          this.#tmpInputPose,
+          entity.frameId,
+          resolvedFixed,
+          srcTime,
+          currentTime,
+          { canTransform },
+        );
         if (!pose) {
           continue;
         }
+        const [qx, qy, qz, qw] = normalizeQuat(pose.orientation);
         const off = arrCount * arrStride;
         const len = Math.max(0.2, (arrow.shaft_length ?? 1.0) + (arrow.head_length ?? 0.35));
+        const radius = Math.max(0.05, (arrow.head_diameter ?? 0.56) * 0.5);
         const alpha = arrow.color?.a ?? 1;
         arrView[off] = pose.position.x;
         arrView[off + 1] = pose.position.y;
         arrView[off + 2] = pose.position.z;
         arrView[off + 3] = len;
-        arrView[off + 4] = quatToYaw(pose.orientation);
-        arrView[off + 5] = 0;
-        arrView[off + 6] = arrow.color?.r ?? paletteColor[0];
-        arrView[off + 7] = arrow.color?.g ?? paletteColor[1];
-        arrView[off + 8] = arrow.color?.b ?? paletteColor[2];
-        arrView[off + 9] = entity.stableId;
-        arrView[off + 10] = packTopicAndAlpha(entity.topicIndex, alpha);
+        arrView[off + 4] = radius;
+        arrView[off + 5] = qx;
+        arrView[off + 6] = qy;
+        arrView[off + 7] = qz;
+        arrView[off + 8] = qw;
+        arrView[off + 9] = arrow.color?.r ?? paletteColor[0];
+        arrView[off + 10] = arrow.color?.g ?? paletteColor[1];
+        arrView[off + 11] = arrow.color?.b ?? paletteColor[2];
+        arrView[off + 12] = entity.stableId;
+        arrView[off + 13] = packTopicAndAlpha(entity.topicIndex, alpha);
         arrCount += 1;
       }
 
-      // Lines -> ribbon triangles in lines slot
+      // Lines -> ribbon triangles in lines slot: x, y, z, s, side, r, g, b, packed, stableId, alpha
       for (const line of entity.lines) {
         const pts = line.points;
         if (!pts || pts.length < 2) {
           continue;
         }
         applyRawPose(this.#tmpInputPose, line.pose);
-        const pose = this.#resolvePose(this.#tmpInputPose, entity.frameId, resolvedFixed, srcTime, currentTime, { canTransform });
+        const pose = this.#resolvePose(
+          this.#tmpInputPose,
+          entity.frameId,
+          resolvedFixed,
+          srcTime,
+          currentTime,
+          { canTransform },
+        );
         if (!pose) {
           continue;
         }
         const halfWidth = Math.max(0.03, (line.thickness ?? 0.12) * 0.5);
+        const lr = line.color?.r ?? paletteColor[0];
+        const lg = line.color?.g ?? paletteColor[1];
+        const lb = line.color?.b ?? paletteColor[2];
         const alpha = line.color?.a ?? 1;
         const packed = packTopicAndStyle(entity.topicIndex, 0);
         const isList = line.type === 2;
@@ -516,9 +592,12 @@ export class LiveSceneAdapter {
             lineView[off + 2] = vz;
             lineView[off + 3] = vs;
             lineView[off + 4] = vside;
-            lineView[off + 5] = packed;
-            lineView[off + 6] = entity.stableId;
-            lineView[off + 7] = alpha;
+            lineView[off + 5] = lr;
+            lineView[off + 6] = lg;
+            lineView[off + 7] = lb;
+            lineView[off + 8] = packed;
+            lineView[off + 9] = entity.stableId;
+            lineView[off + 10] = alpha;
             lineVerts += 1;
           }
         }
@@ -543,29 +622,31 @@ export class LiveSceneAdapter {
     if (!canTransform || fixedFrameId == undefined || srcFrameId === fixedFrameId) {
       return input;
     }
+    const srcTimeNs = toNanoSec(srcTime);
+    const dstTimeNs = toNanoSec(dstTime);
     const transformed = this.#transformTree.apply(
       this.#tmpOutputPose,
       input,
       fixedFrameId,
       undefined,
       srcFrameId,
-      dstTime,
-      srcTime,
+      dstTimeNs,
+      srcTimeNs,
     );
     if (!transformed) {
       // Fallback: when timestamps differ wildly on static/sparse frames, try latest srcTime
-      if (toNanoSec(srcTime) !== toNanoSec(dstTime)) {
+      if (srcTimeNs !== dstTimeNs) {
         return this.#transformTree.apply(
           this.#tmpOutputPose,
           input,
           fixedFrameId,
           undefined,
           srcFrameId,
-          srcTime,
-          srcTime,
+          srcTimeNs,
+          srcTimeNs,
         );
       }
-      return input;
+      return undefined;
     }
     return transformed;
   }
