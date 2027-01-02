@@ -8,6 +8,9 @@
 export const panels = {
   "3D": "3D",
   "3DPanelDescription": "Display markers, camera images, meshes, URDFs, and more in a 3D scene.",
+  "3DDeck": "3D (deck.gl)",
+  "3DDeckPanelDescription":
+    "Experimental high-throughput 3D panel powered by deck.gl and Worker binary geometry.",
   callService: "Service Call",
   callServiceDescription: "Call a service and view the service call result",
   dataSourceInfo: "Data Source Info",

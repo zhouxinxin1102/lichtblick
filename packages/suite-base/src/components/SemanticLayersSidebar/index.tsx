@@ -56,7 +56,7 @@ export default function SemanticLayersSidebar(): React.JSX.Element {
     Object.keys(settingsTrees).some(
       (id) =>
         settingsTrees[id] != undefined &&
-        ["3D", "Buffer3D", "Image"].includes(getPanelTypeFromId(id)),
+        ["3D", "3DDeck", "Buffer3D", "Image"].includes(getPanelTypeFromId(id)),
     ),
   );
   const visibility = useCurrentLayoutSelector(selectVisibility);

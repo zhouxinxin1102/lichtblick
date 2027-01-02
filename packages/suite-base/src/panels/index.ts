@@ -41,6 +41,13 @@ export const getBuiltin: (t: TFunction<"panels">) => PanelInfo[] = (t) => [
     module: async () => await import("./ThreeDeeRender"),
   },
   {
+    title: t("3DDeck"),
+    type: "3DDeck",
+    description: t("3DDeckPanelDescription"),
+    thumbnail: threeDeeRenderThumbnail,
+    module: async () => await import("./ThreeDeeDeck"),
+  },
+  {
     title: "Buffer 3D",
     type: "Buffer3D",
     description: "Binary-buffer 3D panel with live SceneUpdate, TF, and GPU ID picking (RFC #85)",
