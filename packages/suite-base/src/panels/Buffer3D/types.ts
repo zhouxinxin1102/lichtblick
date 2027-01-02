@@ -38,9 +38,15 @@ export interface PickedEntity {
   readonly stableId: number;
 }
 
+export interface FrameOption {
+  readonly label: string;
+  readonly value: string;
+}
+
 export interface Buffer3DConfig {
   fixedFrame?: string;
   showGrid: boolean;
+  showHud?: boolean;
   topicVisible: Record<string, boolean>;
   topicHighlight: Record<string, boolean>;
 }

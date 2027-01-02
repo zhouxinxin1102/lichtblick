@@ -553,6 +553,11 @@ export class Buffer3DRenderer {
     this.#updateCameraTransform();
   }
 
+  public focusFrame(): void {
+    this.#camTarget.set(0, 0, 0);
+    this.#updateCameraTransform();
+  }
+
   public resetCamera(): void {
     this.#camTarget.set(0, 0, 0);
     this.#camAzimuth = Math.PI + 0.65;

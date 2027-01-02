@@ -18,6 +18,7 @@ import { BufferPool } from "./bufferPool";
 import { DEFAULT_TOPIC_PALETTE, SLOT_LAYOUTS } from "./constants";
 import {
   EntityMetadata,
+  FrameOption,
   FramePacket,
   packTopicAndAlpha,
   packTopicAndStyle,
@@ -205,6 +206,7 @@ export class LiveSceneAdapter {
   readonly #topicEntities = new Map<string, Map<string, StoredEntity>>();
   readonly #stableIdByKey = new Map<string, number>();
   readonly #entityByStableId = new Map<number, StoredEntity>();
+  readonly #knownEntityFrames = new Set<string>();
 
   readonly #tmpInputPose = makePose();
   readonly #tmpOutputPose = makePose();
@@ -222,7 +224,30 @@ export class LiveSceneAdapter {
   }
 
   public getAvailableFrames(): string[] {
-    return Array.from(this.#transformTree.frames().keys()).sort();
+    const frames = new Set<string>(this.#transformTree.frames().keys());
+    for (const frame of this.#knownEntityFrames) {
+      if (frame.length > 0) {
+        frames.add(frame);
+      }
+    }
+    return Array.from(frames).sort();
+  }
+
+  public getFrameOptions(): FrameOption[] {
+    const treeList = this.#transformTree.frameList();
+    const seen = new Set(treeList.map((item) => item.value));
+    const extras = Array.from(this.#knownEntityFrames)
+      .filter((f) => f.length > 0 && !seen.has(f))
+      .sort()
+      .map((f) => ({ label: `${f} (no transform)`, value: f }));
+    return [...treeList, ...extras];
+  }
+
+  public getResolvedFixedFrame(fixedFrame?: string): string | undefined {
+    if (fixedFrame != undefined && fixedFrame.length > 0) {
+      return normalizeFrameId(fixedFrame);
+    }
+    return this.chooseDefaultFixedFrame();
   }
 
   public getTopicInfos(): TopicInfoItem[] {
@@ -241,6 +266,7 @@ export class LiveSceneAdapter {
     this.#transformTree.clear();
     this.#topicEntities.clear();
     this.#entityByStableId.clear();
+    this.#knownEntityFrames.clear();
     this.#tfUpdateCount = 0;
   }
 
@@ -368,12 +394,17 @@ export class LiveSceneAdapter {
         }
       }
 
+      const frameId = raw.frame_id != undefined ? normalizeFrameId(raw.frame_id) : "";
+      if (frameId.length > 0) {
+        this.#knownEntityFrames.add(frameId);
+      }
+
       const stored: StoredEntity = {
         stableId,
         topic,
         topicIndex,
         entityId,
-        frameId: raw.frame_id != undefined ? normalizeFrameId(raw.frame_id) : "",
+        frameId,
         timestamp,
         frameLocked: raw.frame_locked === true,
         cubes: Array.isArray(raw.cubes) ? raw.cubes : [],

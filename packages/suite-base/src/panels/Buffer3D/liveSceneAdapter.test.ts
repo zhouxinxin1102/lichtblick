@@ -158,6 +158,10 @@ describe("LiveSceneAdapter", () => {
     expect(lineView[6]).toBeCloseTo(0.9, 3);
     expect(lineView[7]).toBeCloseTo(0.3, 3);
 
+    expect(adapter.getFrameOptions().map((f) => f.value)).toEqual(["map", "base_link"]);
+    expect(adapter.getResolvedFixedFrame(undefined)).toBe("base_link");
+    expect(adapter.getResolvedFixedFrame("/map")).toBe("map");
+
     for (const p of packets) {
       adapter.recycle(p.slotKey, p.buffer);
     }

@@ -8,7 +8,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Time } from "@lichtblick/rostime";
-import { Immutable, Subscription } from "@lichtblick/suite";
+import {
+  Immutable,
+  SettingsTreeAction,
+  SettingsTreeChildren,
+  SettingsTreeNodes,
+  Subscription,
+  Topic,
+} from "@lichtblick/suite";
 import { BuiltinPanelExtensionContext } from "@lichtblick/suite-base/components/PanelExtensionAdapter";
 import { BuiltinRenderState } from "@lichtblick/suite-base/components/PanelExtensionAdapter/types";
 import {
@@ -20,12 +27,20 @@ import {
   TF_DATATYPES,
   TRANSFORM_STAMPED_DATATYPES,
 } from "@lichtblick/suite-base/panels/ThreeDeeRender/ros";
+import { projectLayers } from "@lichtblick/suite-base/panels/ThreeDeeRender/semanticLayers";
 
 import { useStyles } from "./Buffer3DPanel.style";
 import { BUFFER_3D_DEFAULT_CONFIG, PICK_HOVER_THROTTLE_MS } from "./constants";
 import { LiveSceneAdapter, RawSceneUpdateMessage } from "./liveSceneAdapter";
 import { Buffer3DRenderer } from "./renderer";
-import type { Buffer3DConfig, EntityMetadata, PickedEntity, SlotKey, TopicInfoItem } from "./types";
+import type {
+  Buffer3DConfig,
+  EntityMetadata,
+  FrameOption,
+  PickedEntity,
+  SlotKey,
+  TopicInfoItem,
+} from "./types";
 
 type Props = {
   context: BuiltinPanelExtensionContext;
@@ -79,6 +94,7 @@ function mergeConfig(raw: unknown): Buffer3DConfig {
   return {
     fixedFrame: typeof partial.fixedFrame === "string" ? partial.fixedFrame : undefined,
     showGrid: partial.showGrid ?? BUFFER_3D_DEFAULT_CONFIG.showGrid,
+    showHud: partial.showHud ?? true,
     topicVisible: partial.topicVisible ?? {},
     topicHighlight: partial.topicHighlight ?? {},
   };
@@ -115,8 +131,10 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
   const [selected, setSelected] = useState<PickedEntity | undefined>(undefined);
   const [hovered, setHovered] = useState<PickedEntity | undefined>(undefined);
   const [inspectedMeta, setInspectedMeta] = useState<EntityMetadata | undefined>(undefined);
+  const [topics, setTopics] = useState<readonly Topic[]>([]);
   const [topicInfos, setTopicInfos] = useState<TopicInfoItem[]>([]);
-  const [availableFrames, setAvailableFrames] = useState<string[]>([]);
+  const [frameOptions, setFrameOptions] = useState<FrameOption[]>([]);
+  const [resolvedFixedFrame, setResolvedFixedFrame] = useState<string | undefined>(undefined);
 
   const [hud, setHud] = useState<HudMetrics>({
     fps: 0,
@@ -270,6 +288,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
           subscribedKeyRef.current = key;
           sceneTopicsRef.current = nextSceneTopics;
           tfTopicsRef.current = nextTfTopics;
+          setTopics(renderState.topics);
           context.subscribe(subscriptions);
         }
       }
@@ -316,7 +335,8 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
           });
         }
         setTopicInfos(infos);
-        setAvailableFrames(adapter.getAvailableFrames());
+        setFrameOptions(adapter.getFrameOptions());
+        setResolvedFixedFrame(adapter.getResolvedFixedFrame(configRef.current.fixedFrame));
       }
 
       done();
@@ -343,7 +363,7 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
     }
   }, [config, topicInfos]);
 
-  // Re-pack immediately when fixedFrame changes
+  // Re-pack immediately and focus camera on the new coordinate frame when fixedFrame changes
   useEffect(() => {
     const adapter = adapterRef.current;
     const renderer = rendererRef.current;
@@ -355,11 +375,163 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
       renderer.applyPacket(packet);
       adapter.recycle(packet.slotKey, packet.buffer);
     }
+    setResolvedFixedFrame(adapter.getResolvedFixedFrame(config.fixedFrame));
+    renderer.focusFrame();
   }, [config.fixedFrame]);
 
   useEffect(() => {
     rendererRef.current?.setSelection(selected, hovered);
   }, [selected, hovered]);
+
+  // Settings tree action handler (frame switching, focus/reset camera, grid/HUD, topic visibility/highlight)
+  const settingsActionHandler = useCallback(
+    (action: SettingsTreeAction) => {
+      if (action.action === "perform-node-action") {
+        if (action.payload.id === "focus-frame") {
+          rendererRef.current?.focusFrame();
+        } else if (action.payload.id === "reset-camera") {
+          rendererRef.current?.resetCamera();
+        }
+        return;
+      }
+      if (action.action !== "update") {
+        return;
+      }
+      const { path, value } = action.payload;
+      if (path[0] === "general") {
+        if (path[1] === "fixedFrame") {
+          updateConfig({
+            fixedFrame: typeof value === "string" && value.length > 0 ? value : undefined,
+          });
+        } else if (path[1] === "showGrid") {
+          updateConfig({ showGrid: value !== false });
+        } else if (path[1] === "showHud") {
+          updateConfig({ showHud: value !== false });
+        }
+        return;
+      }
+      if (path[0] === "topics" && path.length === 3) {
+        const topicName = path[1]!;
+        const field = path[2]!;
+        if (field === "visible") {
+          updateConfig({
+            topicVisible: { ...configRef.current.topicVisible, [topicName]: value === true },
+          });
+        } else if (field === "highlight") {
+          updateConfig({
+            topicHighlight: { ...configRef.current.topicHighlight, [topicName]: value === true },
+          });
+        }
+      }
+    },
+    [updateConfig],
+  );
+
+  // Project semantic layers & publish panel settings tree for Panel Settings + SemanticLayersSidebar sync
+  useEffect(() => {
+    const topicChildren: SettingsTreeChildren = {};
+    const sceneTopicNames = new Set<string>();
+    for (const topic of topics) {
+      if (
+        isSceneUpdateSchema(topic.schemaName) ||
+        findConvertibleSchema(topic.convertibleTo, isSceneUpdateSchema) != undefined
+      ) {
+        sceneTopicNames.add(topic.name);
+      }
+    }
+    for (const info of topicInfos) {
+      sceneTopicNames.add(info.topic);
+    }
+
+    for (const name of Array.from(sceneTopicNames).sort()) {
+      topicChildren[name] = {
+        label: name,
+        icon: "Shapes",
+        order: name.toLocaleLowerCase(),
+        visible: config.topicVisible[name] ?? true,
+        fields: {
+          highlight: {
+            label: "Highlight",
+            input: "boolean",
+            value: config.topicHighlight[name] ?? false,
+          },
+        },
+      };
+    }
+
+    const displayFrameOptions = [
+      { label: `Auto (${resolvedFixedFrame ?? "none"})`, value: "" },
+      ...frameOptions.map((item) => ({ label: item.label, value: item.value })),
+    ];
+
+    const baseNodes: SettingsTreeNodes = {
+      general: {
+        label: "General",
+        defaultExpansionState: "expanded",
+        actions: [
+          { type: "action", id: "focus-frame", label: "Focus followed frame" },
+          { type: "action", id: "reset-camera", label: "Reset camera" },
+        ],
+        fields: {
+          fixedFrame: {
+            label: "Display / Follow frame",
+            input: "select",
+            value: config.fixedFrame ?? "",
+            options: displayFrameOptions,
+          },
+          showGrid: {
+            label: "Show grid & axes",
+            input: "boolean",
+            value: config.showGrid,
+          },
+          showHud: {
+            label: "Show HUD overlay",
+            input: "boolean",
+            value: config.showHud !== false,
+          },
+        },
+      },
+      topics: {
+        label: "Topics",
+        enableVisibilityFilter: true,
+        defaultExpansionState: "expanded",
+        children: topicChildren,
+      },
+    };
+
+    const projected = projectLayers(
+      baseNodes,
+      topics,
+      undefined,
+      settingsActionHandler,
+      (names, { visible }) => {
+        const nextVisible = { ...configRef.current.topicVisible };
+        for (const name of names) {
+          nextVisible[name] = visible;
+        }
+        updateConfig({ topicVisible: nextVisible });
+      },
+      () => "topics",
+    );
+
+    context.updatePanelSettingsEditor({
+      ...projected,
+      enableFilter: true,
+    });
+  }, [
+    config.fixedFrame,
+    config.showGrid,
+    config.showHud,
+    config.topicHighlight,
+    config.topicVisible,
+    context,
+    frameOptions,
+    resolvedFixedFrame,
+    settingsActionHandler,
+    topicInfos,
+    topics,
+    updateConfig,
+  ]);
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     const mode = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
@@ -448,23 +620,25 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
 
       {!webglError && (
         <>
-          <div className={classes.hud}>
-            <div className={classes.hudTitle}>Buffer 3D (Live SceneUpdate + TF)</div>
-            <div>
-              FPS: {hud.fps.toFixed(1)} | Draws: {hud.drawCalls}
+          {config.showHud !== false && (
+            <div className={classes.hud}>
+              <div className={classes.hudTitle}>Buffer 3D (Live SceneUpdate + TF)</div>
+              <div>
+                FPS: {hud.fps.toFixed(1)} | Draws: {hud.drawCalls}
+              </div>
+              <div>
+                Topics: {hud.sceneTopicCount} scene / {hud.tfTopicCount} tf ({hud.tfUpdates})
+              </div>
+              <div>
+                Pack: {hud.packMs.toFixed(2)}ms | Copy: {hud.copyMs.toFixed(2)}ms
+              </div>
+              <div>Pick: {hud.pickMs.toFixed(2)}ms</div>
+              <div>
+                Lines: {hud.activeCounts.lines}v | Boxes: {hud.activeCounts.boxes} | Arrows:{" "}
+                {hud.activeCounts.arrows}
+              </div>
             </div>
-            <div>
-              Topics: {hud.sceneTopicCount} scene / {hud.tfTopicCount} tf ({hud.tfUpdates})
-            </div>
-            <div>
-              Pack: {hud.packMs.toFixed(2)}ms | Copy: {hud.copyMs.toFixed(2)}ms
-            </div>
-            <div>Pick: {hud.pickMs.toFixed(2)}ms</div>
-            <div>
-              Lines: {hud.activeCounts.lines}v | Boxes: {hud.activeCounts.boxes} | Arrows:{" "}
-              {hud.activeCounts.arrows}
-            </div>
-          </div>
+          )}
 
           <div className={classes.controls}>
             <div className={classes.controlRow}>
@@ -481,15 +655,26 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
               <button
                 type="button"
                 className={classes.button}
+                title="Focus followed coordinate frame origin"
+                onClick={() => {
+                  rendererRef.current?.focusFrame();
+                }}
+              >
+                Focus
+              </button>
+              <button
+                type="button"
+                className={classes.button}
+                title="Reset camera angle and distance"
                 onClick={() => {
                   rendererRef.current?.resetCamera();
                 }}
               >
-                Cam
+                Reset
               </button>
             </div>
 
-            <div className={classes.sectionLabel}>Fixed Frame</div>
+            <div className={classes.sectionLabel}>Display / Follow Frame</div>
             <select
               className={classes.select}
               value={config.fixedFrame ?? ""}
@@ -499,10 +684,10 @@ export default function Buffer3DPanel({ context }: Props): React.JSX.Element {
                 });
               }}
             >
-              <option value="">Auto ({availableFrames[0] ?? "none"})</option>
-              {availableFrames.map((frame) => (
-                <option key={frame} value={frame}>
-                  {frame}
+              <option value="">Auto ({resolvedFixedFrame ?? "none"})</option>
+              {frameOptions.map((frame) => (
+                <option key={frame.value} value={frame.value}>
+                  {frame.label}
                 </option>
               ))}
             </select>
